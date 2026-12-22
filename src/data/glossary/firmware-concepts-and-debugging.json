@@ -1,0 +1,14 @@
+[
+ {"id":"isr","term":"Interrupt service routine (ISR)","short":"A function that the hardware calls when an event occurs. It must be short and must not block, allocate memory or print."},
+ {"id":"dma","term":"Direct memory access (DMA)","short":"A hardware block that copies data between a peripheral and memory without the CPU. The buffer must stay valid until the transfer finishes."},
+ {"id":"rtos","term":"Real-time operating system (RTOS)","short":"A small operating system that runs tasks on a microcontroller by priority. FreeRTOS and Zephyr are common examples."},
+ {"id":"watchdog","term":"Watchdog timer","short":"A timer that acts when the program stops proving that it is alive. Depending on the settings, it prints a warning or resets the chip."},
+ {"id":"bootloader","term":"Bootloader","short":"A small program that runs before the app. It selects an app image in flash and starts it."},
+ {"id":"partition-table","term":"Partition table","short":"A list in flash that says where the apps, settings and other data are stored."},
+ {"id":"ota","term":"Over-the-air update (OTA)","short":"A firmware update that the device receives through a radio link. A safe design keeps the old image until the new one is confirmed."},
+ {"id":"efuse","term":"eFuse","short":"A one-time programmable bit inside a chip, used for keys and security settings. You cannot clear it after you set it."},
+ {"id":"jtag","term":"Joint Test Action Group interface (JTAG)","short":"A hardware interface for debugging a chip. It lets you stop the program, inspect memory and write firmware."},
+ {"id":"swd","term":"Serial Wire Debug (SWD)","short":"A two-wire debug interface for Arm chips. It does the same main jobs as JTAG with fewer pins."},
+ {"id":"ble","term":"Bluetooth Low Energy (BLE)","short":"A radio protocol for small amounts of data at low power. A device advertises, and a phone or computer connects to it."},
+ {"id":"gatt","term":"Generic Attribute Profile (GATT)","short":"The data model of a BLE connection. A device offers services, and each service has characteristics that you read, write or subscribe to."}
+]

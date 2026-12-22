@@ -1,0 +1,274 @@
+{
+  "advice": "Start with the first tier and add the others only when a task needs them. Prices are planning figures in USD from research dated 2026-12-22, mostly estimates, and they leave out shipping, tax and duty. Order early, because the Chinese New Year holiday is 5 to 13 February 2027 and China-based shops slow down before it.",
+  "tiers": [
+    {
+      "title": "Tier 1: solder, measure, first boards",
+      "when": "Order before 4 January 2027 if you can. Add the logic analyser, sensor and MOSFET at the same time. The iron, meter and parts alone cost near 100 to 150. The total includes everything for the first weeks.",
+      "total": "About USD 178",
+      "items": [
+        {
+          "name": "Soldering iron, Pinecil V2 class, with temperature control",
+          "price": "About USD 30",
+          "why": "Joins parts in week 4. The price covers the iron, not a power adapter. You need a USB-C charger that supplies 12 to 20 V at 3 A. Add 0 to 25 if you own none (estimate).",
+          "url": "https://pine64.com/?p=158078"
+        },
+        {
+          "name": "Iron stand with brass wool",
+          "price": "About USD 8",
+          "why": "A stand holds the hot iron. Brass wool cleans the tip."
+        },
+        {
+          "name": "Lead-free solder, flux and desoldering braid",
+          "price": "About USD 15",
+          "why": "Solder is the metal that makes the joint. Flux is a chemical that helps solder flow. Braid is copper mesh that removes solder."
+        },
+        {
+          "name": "Flush cutters, wire strippers and tweezers",
+          "price": "About USD 12",
+          "why": "Cutters trim part leads flat. Strippers remove wire insulation."
+        },
+        {
+          "name": "Safety glasses",
+          "price": "About USD 6",
+          "why": "Protect your eyes from solder spatter and cut leads."
+        },
+        {
+          "name": "Multimeter, low-cost model",
+          "price": "About USD 30",
+          "why": "Measures voltage, resistance and continuity (whether two points are connected). Use it on low voltage only."
+        },
+        {
+          "name": "Breadboard, jumper wires and parts kit",
+          "price": "About USD 20",
+          "why": "A breadboard connects parts without solder. Check that the kit has resistors, capacitors, LEDs, buttons, diodes and a potentiometer (a resistor you adjust by hand)."
+        },
+        {
+          "name": "Two ESP32-S3 development boards",
+          "price": "About USD 30",
+          "why": "A development board is a microcontroller (a small computer on one chip) with USB and pins. Buy two because you may damage one. DigiKey lists the DevKitC-1 at about USD 13 to 17 each.",
+          "url": "https://www.digikey.com/en/products/detail/espressif-systems/ESP32-S3-DEVKITC-1-N16/22320677"
+        },
+        {
+          "name": "USB cable that carries data",
+          "price": "About USD 5",
+          "why": "A charge-only cable cannot program the board."
+        },
+        {
+          "name": "Logic analyser, 8-channel 24 MHz clone",
+          "price": "About USD 12",
+          "why": "Records digital signals over time and decodes them. You need it in week 3. It works with the free PulseView software.",
+          "url": "https://learn.sparkfun.com/tutorials/using-the-usb-logic-analyzer-with-sigrok-pulseview/introduction"
+        },
+        {
+          "name": "I2C temperature sensor breakout",
+          "price": "About USD 7",
+          "why": "I2C is a two-wire bus between chips. A breakout is a small board that makes a chip easy to wire. You need it in week 3."
+        },
+        {
+          "name": "Logic-level MOSFET and a flyback diode",
+          "price": "About USD 3",
+          "why": "A MOSFET is an electronic switch. Logic-level means a 3.3 V or 5 V pin can drive it; check the datasheet for your voltage. A flyback diode absorbs the voltage spike from a motor."
+        }
+      ]
+    },
+    {
+      "title": "Tier 2: a usable bench",
+      "when": "Add in January. Order anything from China by 24 January. Buy the callipers by week 7.",
+      "total": "Adds USD 122. Total about USD 300",
+      "items": [
+        {
+          "name": "Perfboard, headers, connectors and helping hands",
+          "price": "About USD 25",
+          "why": "Perfboard is a board with a grid of holes for soldering. Headers are rows of pins. Helping hands are clips that hold work. Needed in week 4."
+        },
+        {
+          "name": "USB current meter",
+          "price": "About USD 10",
+          "why": "Shows how much current your board draws."
+        },
+        {
+          "name": "Two XIAO ESP32-S3 module boards",
+          "price": "About USD 17",
+          "why": "Small certified boards for your own circuit board from week 5. Seeed listed USD 8.49 each on 2026-12-22.",
+          "url": "https://www.seeedstudio.com/XIAO-Series-and-accessories.html"
+        },
+        {
+          "name": "Digital callipers",
+          "price": "About USD 20",
+          "why": "Measure parts to a fraction of a millimetre for case design in week 7."
+        },
+        {
+          "name": "Fume extractor with filter",
+          "price": "About USD 50",
+          "why": "Pulls solder fumes away from your face. Look for a HEPA filter (a fine particle filter).",
+          "url": "https://www.hse.gov.uk/asthma/solderers.htm"
+        }
+      ]
+    },
+    {
+      "title": "Tier 3: power, printer, your own board",
+      "when": "Add from February, one item at a time, when a task needs it.",
+      "total": "Adds USD 499. Total about USD 799",
+      "items": [
+        {
+          "name": "Bench power supply, Alientek DP100 class",
+          "price": "About USD 65",
+          "why": "Supplies an adjustable voltage with a current limit, so a wiring mistake does less damage. It needs a suitable USB-C adapter. Price not verified.",
+          "url": "https://eevblog.com/?p=74996"
+        },
+        {
+          "name": "ESD mat and wrist strap",
+          "price": "About USD 25",
+          "why": "ESD (electrostatic discharge) is a static spark that can damage a chip.",
+          "url": "https://www.ifixit.com/Wiki/ESD"
+        },
+        {
+          "name": "3D printer, Bambu Lab A1 mini class",
+          "price": "About USD 199",
+          "why": "Prints your case from week 8. A third-party price tracker showed USD 199 on 2026-12-22. A makerspace or print service also works.",
+          "url": "https://bambuhub.net/bambu-price-tracking"
+        },
+        {
+          "name": "Filament, heat-set inserts and screws",
+          "price": "About USD 30",
+          "why": "Filament is the plastic that the printer melts. A heat-set insert is a brass thread that you press into plastic with the iron."
+        },
+        {
+          "name": "Circuit board order with assembly, shipping and duty",
+          "price": "About USD 100",
+          "why": "Your own board in week 7. The plan budgets USD 60 to 150. This is an opinion-based estimate, so get live quotes."
+        },
+        {
+          "name": "Handheld oscilloscope",
+          "price": "About USD 80",
+          "why": "An oscilloscope draws voltage against time. Buy it when the multimeter and logic analyser cannot answer a question. About USD 60 to 90 in one comparison.",
+          "url": "https://www.atomic14.com/bench/scopes/"
+        }
+      ]
+    }
+  ],
+  "postpone": [
+    {
+      "name": "Mains-powered oscilloscope, such as the Rigol DHO804",
+      "why": "It costs about EUR 471 with 21% VAT. Its ground clip is usually connected to protective earth, so a wrong clip point can cause a short circuit."
+    },
+    {
+      "name": "Hot plate",
+      "why": "It melts solder paste under surface-mount parts (parts that sit flat on the board). A factory can assemble your first board."
+    },
+    {
+      "name": "Microscope",
+      "why": "Use a loupe or your phone camera first. Buy one when you solder fine surface-mount parts."
+    },
+    {
+      "name": "Premium logic analyser",
+      "why": "The Saleae Logic 8 is listed at USD 499. A cheap clone is enough to start."
+    },
+    {
+      "name": "Better multimeter",
+      "why": "A UNI-T UT139C or Brymen BM235 is worth it later, if the low-cost meter limits you."
+    },
+    {
+      "name": "Debug probe",
+      "why": "The ESP32-S3 can be debugged over its USB pins without an external adapter."
+    },
+    {
+      "name": "Hot air station, resin printer, CNC or laser machine",
+      "why": "Each needs skills and safety measures that the 12-week plan does not use."
+    },
+    {
+      "name": "Lithium battery projects",
+      "why": "A damaged or wrongly charged cell can catch fire. Build several USB-powered projects first."
+    }
+  ],
+  "shops": [
+    {
+      "name": "LCSC",
+      "url": "https://www.lcsc.com/",
+      "why": "Cheap parts from China, linked to the JLCPCB assembly service. You pay import duty and taxes."
+    },
+    {
+      "name": "DigiKey",
+      "url": "https://www.digikey.com/en/products/detail/espressif-systems/ESP32-S3-DEVKITC-1-N16/22320677",
+      "why": "Genuine parts with datasheets and exact part numbers. The link is the ESP32-S3 board."
+    },
+    {
+      "name": "Mouser",
+      "url": "https://www.mouser.com/",
+      "why": "Another large distributor of genuine parts."
+    },
+    {
+      "name": "Adafruit",
+      "url": "https://www.adafruit.com/",
+      "why": "Beginner boards with good tutorials, at a higher price."
+    },
+    {
+      "name": "SparkFun",
+      "url": "https://www.sparkfun.com/",
+      "why": "Beginner boards and tutorials."
+    },
+    {
+      "name": "Seeed Studio",
+      "url": "https://www.seeedstudio.com/XIAO-Series-and-accessories.html",
+      "why": "The maker of the XIAO boards."
+    },
+    {
+      "name": "AliExpress",
+      "url": "https://www.aliexpress.com/",
+      "why": "Cheap tools and modules. Quality varies. Do not buy loose lithium cells or mains adapters from unknown sellers."
+    },
+    {
+      "name": "Pimoroni EU",
+      "url": "https://shop.pimoroni.com/en-eu/collections/pico",
+      "why": "A UK company with an EU storefront."
+    },
+    {
+      "name": "TME",
+      "url": "https://www.tme.eu/gb/katalog/workplace-equipment_112607/p,brymen_258/",
+      "why": "A European distributor with tools and meters."
+    },
+    {
+      "name": "Reichelt",
+      "url": "https://www.reichelt.de/",
+      "why": "A German parts shop. Prices and stock not verified."
+    }
+  ],
+  "safety": [
+    {
+      "text": "Do not work on mains voltage (wall socket power). Build only low-voltage circuits powered by a certified adapter or bench supply.",
+      "url": "https://www.hse.gov.uk/Electricity/introduction.htm"
+    },
+    {
+      "text": "Do not open mains devices. Capacitors (parts that store charge) can stay charged after you remove the plug.",
+      "url": "https://www.hse.gov.uk/PUBNS/eis36.pdf"
+    },
+    {
+      "text": "Keep your head out of the solder fume and use extraction. Flux fume can cause occupational asthma, also with lead-free solder.",
+      "url": "https://www.hse.gov.uk/asthma/solderers.htm"
+    },
+    {
+      "text": "Wear safety glasses when you solder or cut leads. Hold the lead as you cut it. Return the iron to its stand.",
+      "url": "https://www.cmu.edu/ehs/Laboratory-Safety/chemical-safety/documents/ehs-guideline---soldering-safety.pdf"
+    },
+    {
+      "text": "Buy lead-free solder. If you touch leaded solder or old boards, wash your hands, do not eat at the bench and keep children away.",
+      "url": "https://www.vdh.virginia.gov/leadsafe/information-for-adults/"
+    },
+    {
+      "text": "Charge a lithium cell only with a charger made for it. Use protected cells. Do not short, pierce, crush or solder to a cell.",
+      "url": "https://learn.adafruit.com/li-ion-and-lipoly-batteries"
+    },
+    {
+      "text": "Do not leave charging lithium cells unattended.",
+      "url": "https://www.nfpa.org/education-and-research/home-fire-safety/lithium-ion-batteries"
+    },
+    {
+      "text": "Do not use loose 18650 cells (a common cylindrical lithium cell) taken from battery packs.",
+      "url": "https://www.cpsc.gov/content/cpsc-issues-consumer-safety-warning-serious-injury-or-death-can-occur-if-lithium-ion-battery"
+    },
+    {
+      "text": "Protect chips from static. Keep parts in anti-static bags and touch grounded metal before you handle a board.",
+      "url": "https://www.ifixit.com/Wiki/ESD"
+    }
+  ]
+}

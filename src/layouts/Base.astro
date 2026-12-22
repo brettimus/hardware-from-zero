@@ -1,0 +1,101 @@
+---
+import '@fontsource-variable/archivo/wdth.css';
+import '@fontsource-variable/atkinson-hyperlegible-next';
+import '../styles/global.css';
+import { site } from '../data';
+
+const { title, description = site.tagline } = Astro.props;
+const path = Astro.url.pathname.replace(/\/$/, '') || '/';
+const nav = [
+  ['/learn', 'Chapters'],
+  ['/plan', '12-week plan'],
+  ['/lab', 'Interactives'],
+  ['/projects', 'Projects'],
+  ['/scene', 'Scene'],
+  ['/kit', 'Kit'],
+  ['/glossary', 'Glossary'],
+];
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content={description} />
+    <title>{title ? `${title} | ${site.title}` : site.title}</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <script is:inline>
+      try { const t = localStorage.getItem('hardware-notes-theme'); if (t) document.documentElement.dataset.theme = t; } catch {}
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="/">{site.title}</a>
+        <nav aria-label="Main">
+          {nav.map(([href, label]) => <a href={href} aria-current={path.startsWith(href) ? 'page' : undefined}>{label}</a>)}
+        </nav>
+        <button class="icon-btn" id="open-search" type="button">Search</button>
+        <button class="icon-btn" id="theme" type="button">Dark</button>
+      </div>
+    </header>
+    <main id="main"><slot /></main>
+    <footer class="foot">
+      <div class="wrap small soft">
+        <p>Facts and prices were checked in December 2026 and will age. Progress is stored only in this browser. <a href="/notes">Read the research notes and sources</a>.</p>
+      </div>
+    </footer>
+    <dialog class="search" aria-label="Search">
+      <input type="search" placeholder="Search chapters, terms and projects" aria-label="Search" />
+      <ul></ul>
+    </dialog>
+    <script>
+      const root = document.documentElement;
+      const themeBtn = document.querySelector<HTMLButtonElement>('#theme')!;
+      const isDark = () => (root.dataset.theme ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
+      const label = () => (themeBtn.textContent = isDark() ? 'Light' : 'Dark');
+      themeBtn.addEventListener('click', () => {
+        root.dataset.theme = isDark() ? 'light' : 'dark';
+        localStorage.setItem('hardware-notes-theme', root.dataset.theme);
+        label();
+      });
+      label();
+
+      type Hit = { title: string; url: string; text: string; kind: string };
+      const dialog = document.querySelector<HTMLDialogElement>('dialog.search')!;
+      const input = dialog.querySelector('input')!;
+      const list = dialog.querySelector('ul')!;
+      let index: Hit[] | undefined;
+      const render = () => {
+        const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+        const hits = !words.length || !index ? [] : index
+          .map((e) => {
+            const t = e.title.toLowerCase(), b = e.text.toLowerCase();
+            return { e, score: words.every((w) => t.includes(w) || b.includes(w)) ? 1 + words.filter((w) => t.includes(w)).length * 5 : 0 };
+          })
+          .filter((x) => x.score).sort((a, b) => b.score - a.score).slice(0, 14);
+        list.replaceChildren(...hits.map(({ e }) => {
+          const li = document.createElement('li'), a = document.createElement('a'), span = document.createElement('span');
+          a.href = e.url; a.textContent = e.title;
+          const at = Math.max(0, e.text.toLowerCase().indexOf(words[0]) - 40);
+          span.textContent = `${e.kind}: ${e.text.slice(at, at + 130)}`;
+          a.append(span); li.append(a); return li;
+        }));
+        if (words.length && index && !hits.length) list.innerHTML = '<li style="padding:.7rem">No match. Try a shorter word.</li>';
+      };
+      const open = async () => {
+        dialog.showModal(); input.focus(); input.select();
+        index ??= await fetch('/search.json').then((r) => r.json());
+        render();
+      };
+      document.querySelector('#open-search')!.addEventListener('click', open);
+      input.addEventListener('input', render);
+      list.addEventListener('click', () => dialog.close());
+      dialog.addEventListener('click', (e) => e.target === dialog && dialog.close());
+      addEventListener('keydown', (e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key === 'k') { e.preventDefault(); open(); }
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,13 @@
+[
+  {"id": "landed-cost", "term": "Landed cost", "short": "The total that you pay to have goods at your door. It includes the goods, shipping, duty, tax and fees."},
+  {"id": "pcba", "term": "Printed circuit board assembly (PCBA)", "short": "A circuit board with its parts soldered on. A bare board has no parts."},
+  {"id": "extended-part", "term": "Extended part", "short": "At JLCPCB, a part that is not permanently loaded on the assembly machines. You pay a loading fee for each part type."},
+  {"id": "polarised-part", "term": "Polarised part", "short": "A part that works in one direction only, such as a diode or an LED. If its rotation is wrong, the circuit fails or the part can be damaged."},
+  {"id": "ddp", "term": "Delivered duty paid (DDP)", "short": "A shipping term. The seller collects or pays the import duty and tax, so you see the total at checkout."},
+  {"id": "de-minimis", "term": "De minimis", "short": "A value limit below which a parcel enters a country without duty. The US entry for parcels under $800 is suspended."},
+  {"id": "reflow", "term": "Reflow soldering", "short": "A method that melts solder paste under all the parts at the same time, with a hot plate or an oven."},
+  {"id": "solder-paste", "term": "Solder paste", "short": "Small solder balls mixed with flux. You apply it to the pads before you place surface-mount parts."},
+  {"id": "stencil", "term": "Solder stencil", "short": "A thin steel sheet with a hole above each pad. It puts the correct amount of solder paste in each position."},
+  {"id": "solder-bridge", "term": "Solder bridge", "short": "Solder that joins two pads or pins by accident and makes a short circuit."},
+  {"id": "power-rail", "term": "Power rail", "short": "A net that supplies one voltage to several parts of a circuit, for example 3.3 V."}
+]

@@ -1,0 +1,14 @@
+[
+{"id":"uart","term":"Universal asynchronous receiver-transmitter (UART)","short":"A serial link with one wire for each direction and no clock wire. Both sides must use the same baud rate."},
+{"id":"baud-rate","term":"Baud rate","short":"The number of symbol periods per second on a serial link. On a UART, one symbol is one bit."},
+{"id":"i2c","term":"Inter-integrated circuit (I2C)","short":"A bus with two shared wires, data (SDA) and clock (SCL). Each device has an address, and pull-up resistors create the high level."},
+{"id":"spi","term":"Serial peripheral interface (SPI)","short":"A fast bus with a clock, one data wire for each direction and one chip select wire for each device."},
+{"id":"i2s","term":"Inter-IC sound (I2S)","short":"A bus that carries digital audio samples between chips. It is not related to I2C in use."},
+{"id":"cc-pin","term":"Configuration channel pin (CC)","short":"One of two USB-C pins that let a source detect a device. A device that takes 5 V needs a 5.1 kohm resistor from each CC pin to ground."},
+{"id":"differential-pair","term":"Differential pair","short":"Two traces that carry opposite versions of one signal. The receiver uses the difference between them, which rejects noise common to both."},
+{"id":"logic-analyser","term":"Logic analyser","short":"A tool that records wires as high or low over time and decodes protocols. It does not show the voltage shape."},
+{"id":"net","term":"Net","short":"A set of pins in a schematic that are electrically connected. Wires with the same net label belong to the same net."},
+{"id":"datasheet","term":"Datasheet","short":"The manufacturer's document for a part. It gives the limits, electrical values, pinout, example circuit and dimensions."},
+{"id":"absolute-maximum-ratings","term":"Absolute maximum ratings","short":"The limits above which a part can be permanently damaged. They are not operating values."},
+{"id":"errata","term":"Errata","short":"The manufacturer's list of known faults in a chip, often with workarounds for each chip revision."}
+]

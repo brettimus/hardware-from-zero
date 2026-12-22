@@ -1,0 +1,47 @@
+[
+  {
+    "id": "led-resistor",
+    "title": "LED series resistor calculator",
+    "teaches": "Ohm's law on a real circuit: the resistor takes the voltage the LED does not, and that sets the current."
+  },
+  {
+    "id": "voltage-divider",
+    "title": "Voltage divider with load and ADC reading",
+    "teaches": "A divider gives the calculated voltage only when the load is light, and an ADC turns that voltage into a code."
+  },
+  {
+    "id": "rc-curve",
+    "title": "RC charge curve and decoupling sag",
+    "teaches": "A capacitor voltage cannot jump: it follows an exponential set by R x C, and supply sag depends on capacitance and on connection inductance."
+  },
+  {
+    "id": "power-budget",
+    "title": "Battery life from a duty cycle",
+    "teaches": "Battery life is capacity divided by average current, and a device that sleeps most of the time is controlled by its sleep current."
+  },
+  {
+    "id": "regulator-heat",
+    "title": "Regulator heat: LDO against buck",
+    "teaches": "A linear regulator turns the voltage difference into heat, and a switching regulator does not."
+  },
+  {
+    "id": "bus-waveform",
+    "title": "One byte on the wire: UART, I2C and SPI",
+    "teaches": "How the same byte looks as a timing diagram on each bus, and what a wrong baud rate, a missing device or a wrong SPI mode looks like."
+  },
+  {
+    "id": "ppg-signal",
+    "title": "Pulse signal, motion noise and filtering",
+    "teaches": "Why motion breaks optical heart-rate sensing when its frequency is inside the heart-rate band, and why an accelerometer reference helps."
+  },
+  {
+    "id": "fit-clearance",
+    "title": "Tolerance and clearance: will the board fit the pocket?",
+    "teaches": "A drawn dimension is a range in the real part, so a fit needs a designed gap that is larger than the combined error."
+  },
+  {
+    "id": "build-cost",
+    "title": "Cost calculators: assembled boards, mould break-even, unit margin",
+    "teaches": "Which inputs drive the price of a small board order, when a mould pays for itself, and how fees and distributor prices reduce the margin."
+  }
+]

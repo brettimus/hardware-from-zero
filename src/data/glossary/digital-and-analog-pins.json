@@ -1,0 +1,14 @@
+[
+  {"id": "gpio", "term": "General-purpose input/output (GPIO)", "short": "A chip pin that software can set high or low, or read as an input. It supplies only milliamps."},
+  {"id": "logic-threshold", "term": "Logic threshold", "short": "The voltage below which an input always reads 0 (VIL), or above which it always reads 1 (VIH). Between the two, the result is not defined."},
+  {"id": "absolute-maximum-rating", "term": "Absolute maximum rating", "short": "A stress limit in a datasheet. Beyond it, the part can be damaged permanently. It is not a value to design to."},
+  {"id": "floating-input", "term": "Floating input", "short": "An input that nothing drives to a known voltage. It can read 0 or 1 and can change without a cause that you can see."},
+  {"id": "pull-up-resistor", "term": "Pull-up resistor", "short": "A resistor from a signal to the supply. It makes the signal high when nothing else drives it."},
+  {"id": "pull-down-resistor", "term": "Pull-down resistor", "short": "A resistor from a signal to ground. It makes the signal low when nothing else drives it."},
+  {"id": "open-drain", "term": "Open-drain output", "short": "An output that can pull a line low or release it, but cannot drive it high. It needs a pull-up resistor to make the high level."},
+  {"id": "strapping-pin", "term": "Strapping pin", "short": "A pin that the chip reads at reset to select a mode, for example normal start or firmware download. A part that holds it at the wrong level can stop the board from starting."},
+  {"id": "voltage-divider", "term": "Voltage divider", "short": "Two resistors in series that give a fixed fraction of a voltage: Vout = Vin × R2 / (R1 + R2). It is accurate only with a light load and is not a power supply."},
+  {"id": "level-shifter", "term": "Level shifter", "short": "A circuit that converts a signal from one logic voltage to another, for example from 5 V to 3.3 V."},
+  {"id": "adc", "term": "Analog-to-digital converter (ADC)", "short": "A circuit that measures a voltage and returns an integer. A 12-bit ADC has 4096 possible values."},
+  {"id": "pwm", "term": "Pulse-width modulation (PWM)", "short": "A method that switches a pin on and off quickly to set an average value. The duty cycle is the fraction of time that the pin is on."}
+]

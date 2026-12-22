@@ -1,0 +1,14 @@
+[
+{"id":"reverse-engineering","term":"Reverse engineering","short":"Working out how a product was built and what it does from the product itself, without the maker's documents."},
+{"id":"soc","term":"System-on-chip (SoC)","short":"One chip that contains a processor, memory and other functions, often a radio."},
+{"id":"spi-flash","term":"SPI flash","short":"A memory chip that keeps data without power and connects over the SPI bus. It often holds a device's firmware."},
+{"id":"swd","term":"Serial wire debug (SWD)","short":"ARM's two-wire debug interface. With a debug probe, you can halt the processor, read memory and program it."},
+{"id":"jtag","term":"Joint Test Action Group interface (JTAG)","short":"A test and debug interface with four or more wires. It is used to control processors and to test connections on boards."},
+{"id":"read-out-protection","term":"Read-out protection","short":"A chip setting that blocks memory reads through the debug port. On many chips, you can remove it only by erasing the firmware."},
+{"id":"entropy","term":"Entropy","short":"A measure of how random data looks, from 0 to 8 bits per byte. Encrypted and compressed data are both close to 8."},
+{"id":"gatt","term":"Generic Attribute Profile (GATT)","short":"The structure that a Bluetooth Low Energy device uses to offer data. Services contain characteristics that a client can read, write or subscribe to."},
+{"id":"sdr","term":"Software-defined radio (SDR)","short":"A radio that does most of its signal processing in software. Some models only receive."},
+{"id":"fault-injection","term":"Fault injection","short":"Disturbing a chip for a very short time so that it skips or corrupts an operation, such as a security check."},
+{"id":"side-channel-analysis","term":"Side-channel analysis","short":"Inferring secrets from physical effects of a chip, such as its power use or emissions, without disturbing it."},
+{"id":"coordinated-disclosure","term":"Coordinated vulnerability disclosure (CVD)","short":"Reporting a vulnerability to the vendor privately and allowing time for a fix before you publish the details."}
+]

@@ -1,0 +1,12 @@
+[
+ {"id":"mcu-module","term":"Microcontroller module","short":"A small circuit board that holds a microcontroller and the parts it needs, such as flash and an antenna. You solder it onto your own board as one part."},
+ {"id":"peripheral","term":"Peripheral (on a chip)","short":"A hardware block inside a microcontroller that does one job, such as a timer, a serial port or an analog input."},
+ {"id":"flash-memory","term":"Flash memory","short":"Storage that keeps its content without power. It holds the firmware of a microcontroller."},
+ {"id":"psram","term":"Pseudo-static RAM (PSRAM)","short":"Extra RAM added beside the microcontroller's own RAM. It is larger but slower."},
+ {"id":"pio","term":"Programmable input/output (PIO)","short":"Small programmable blocks in Raspberry Pi chips that create or read pin signals with exact timing, without the main processor."},
+ {"id":"ble","term":"Bluetooth Low Energy (BLE)","short":"A radio protocol for short messages at low power. It is separate from Bluetooth Classic."},
+ {"id":"esp-idf","term":"Espressif IoT Development Framework (ESP-IDF)","short":"The official C and C++ software development kit for Espressif chips such as the ESP32-S3."},
+ {"id":"rtos","term":"Real-time operating system (RTOS)","short":"A small operating system that switches between tasks by priority. FreeRTOS and Zephyr are examples."},
+ {"id":"micropython","term":"MicroPython","short":"A Python interpreter that runs on a microcontroller and gives you an interactive prompt."},
+ {"id":"zephyr","term":"Zephyr","short":"An open-source real-time operating system that supports chips from many makers. Nordic's software development kit uses it."}
+]

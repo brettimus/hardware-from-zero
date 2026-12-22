@@ -1,0 +1,14 @@
+[
+ {"id":"pcb","term":"Printed circuit board (PCB)","short":"A flat board with copper tracks that connect electronic parts. The parts are soldered to it."},
+ {"id":"bring-up","term":"Bring-up","short":"The first power-on of a new board, with a check of one block at a time."},
+ {"id":"firmware","term":"Firmware","short":"The software that runs on the device itself, usually on a microcontroller."},
+ {"id":"mcu","term":"Microcontroller (MCU)","short":"One chip with a processor, a little memory, and circuits that control its electrical pins."},
+ {"id":"errata","term":"Errata","short":"Published faults in a chip. The maker lists them for each chip revision, often with a workaround."},
+ {"id":"stepping","term":"Stepping","short":"A revision of the silicon of a chip. Two chips with the same name can have different steppings and different faults."},
+ {"id":"schematic","term":"Schematic","short":"The diagram that shows which pins of which parts connect to each other. It does not show physical positions."},
+ {"id":"erc","term":"Electrical rule check (ERC)","short":"An automatic check of the schematic that finds problems such as an unconnected pin. It does not prove that the circuit works."},
+ {"id":"drc","term":"Design rule check (DRC)","short":"An automatic check of the board layout against rules such as the minimum distance between tracks. It does not prove that the board works."},
+ {"id":"datasheet","term":"Datasheet","short":"The maker's document for a part. It gives the pins, limits, dimensions and often an example circuit."},
+ {"id":"logic-analyser","term":"Logic analyser","short":"An instrument that records high and low signals on several wires over time and decodes them into bytes."},
+ {"id":"development-board","term":"Development board (dev board)","short":"A ready-made board that holds a chip, a USB connector and pin headers, so that you can use the chip without your own PCB."}
+]

@@ -1,0 +1,18 @@
+---
+import Base from '../layouts/Base.astro';
+import widgets from '../data/widgets.json';
+import { chapters } from '../data';
+---
+<Base title="Interactives">
+  <div class="wrap" style="max-width: 56rem">
+    <div class="intro">
+      <h1>Interactives</h1>
+      <p>Change a value and watch what happens. Each one comes from a chapter.</p>
+    </div>
+    {widgets.map((w) => {
+      const from = chapters.find((c) => c.widgets.includes(w.id));
+      return <Fragment><hw-widget name={w.id} id={w.id}></hw-widget>{from && <p class="small soft">From <a href={`/learn/${from.slug}`}>{from.title}</a></p>}</Fragment>;
+    })}
+  </div>
+</Base>
+<script>import '../widgets/index.js';</script>

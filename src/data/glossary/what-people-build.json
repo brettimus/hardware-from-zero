@@ -1,0 +1,11 @@
+[
+{"id":"servo","term":"Servo","short":"A motor with position control. It moves to a commanded position and holds it."},
+{"id":"mcp","term":"Model Context Protocol (MCP)","short":"A standard way to offer tools and data to a language model. A device can use it to let a model read a sensor or move a motor."},
+{"id":"lora","term":"LoRa","short":"A radio method with long range and a very low data rate. It suits short messages and sensor values, not audio or video."},
+{"id":"mesh-network","term":"Mesh network","short":"A network in which devices forward messages for each other. Two devices can communicate even when they are out of direct range."},
+{"id":"switch-matrix","term":"Switch matrix","short":"A circuit in which switches share row and column wires. A chip can then read many keys with few pins."},
+{"id":"sbc","term":"Single-board computer (SBC)","short":"A complete small computer on one circuit board, such as a Raspberry Pi. It usually runs Linux."},
+{"id":"cern-ohl","term":"CERN Open Hardware Licence (CERN-OHL)","short":"A family of licences for hardware designs. The P version is permissive, W requires you to share changes to the licensed part, and S requires you to share the complete design."},
+{"id":"copyleft","term":"Copyleft licence","short":"A licence that lets you use and change a work, but requires you to share your version under the same terms when you distribute it. GPL-3.0 is an example."},
+{"id":"permissive-license","term":"Permissive licence","short":"A licence with few conditions, usually to keep the copyright and licence notice. MIT and Apache-2.0 are examples."}
+]

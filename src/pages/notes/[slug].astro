@@ -1,0 +1,15 @@
+---
+import { getCollection, render } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+export async function getStaticPaths() {
+  return (await getCollection('notes')).map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
+}
+const { entry } = Astro.props;
+const { Content } = await render(entry);
+---
+<Base title="Research note">
+  <div class="wrap" style="max-width: 54rem">
+    <p style="margin-block: 2rem"><a href="/notes">All research notes</a></p>
+    <div class="prose"><Content /></div>
+  </div>
+</Base>

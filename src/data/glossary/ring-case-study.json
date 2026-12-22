@@ -1,0 +1,12 @@
+[
+ {"id":"ppg","term":"Photoplethysmography (PPG)","short":"A method that measures the pulse with light. An LED lights the skin, and a photodiode measures how the returned light changes with each heartbeat."},
+ {"id":"afe","term":"Analog front end (AFE)","short":"A chip that connects a sensor to digital electronics. In a pulse sensor it drives the LEDs and converts the small photodiode current to numbers."},
+ {"id":"fuel-gauge","term":"Fuel gauge","short":"A chip that estimates how much charge remains in a battery."},
+ {"id":"flex-pcb","term":"Flexible printed circuit board (flex PCB)","short":"A circuit board made of copper on a thin plastic film, so that it can bend."},
+ {"id":"rigid-flex","term":"Rigid-flex PCB","short":"One circuit board with stiff sections that hold parts and flexible sections that join them."},
+ {"id":"microvia","term":"Microvia","short":"A very small plated hole, usually made with a laser, that connects nearby copper layers of a circuit board. It costs more than a normal drilled via."},
+ {"id":"bend-radius","term":"Bend radius","short":"The radius of the curve that a flexible board follows. A smaller radius puts more strain on the copper and the solder joints."},
+ {"id":"erc","term":"Electrical rule check (ERC)","short":"An automated check of a schematic for errors such as unconnected pins. It does not prove that the circuit works."},
+ {"id":"drc","term":"Design rule check (DRC)","short":"An automated check of a board layout against rules such as minimum track width and spacing. It does not prove that the board works."},
+ {"id":"fmea","term":"Failure modes and effects analysis (FMEA)","short":"A table that lists what can fail, what happens then, how serious it is and what limits the damage."}
+]

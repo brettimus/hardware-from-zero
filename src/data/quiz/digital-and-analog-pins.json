@@ -1,0 +1,57 @@
+[
+  {
+    "q": "An ESP32-S3 runs at 3.3 V. A sensor drives its input pin to 2.0 V for \"high\". Its thresholds are 0.25 × VDD and 0.75 × VDD. What do you expect?",
+    "options": [
+      "It always reads 1, because 2.0 V is more than half of the supply",
+      "It always reads 0, because 2.0 V is below the 2.48 V threshold",
+      "It can read 0 or 1, because 2.0 V is between the two thresholds",
+      "It damages the pin, because 2.0 V is not a permitted input voltage"
+    ],
+    "answer": 2,
+    "why": "Below 0.83 V always reads 0, and above 2.48 V always reads 1. Between them the datasheet promises nothing. The voltage is safe for the pin, but the result is not reliable."
+  },
+  {
+    "q": "You divide 5 V with 10 kΩ (top) over 10 kΩ (bottom) and measure 2.5 V. Then you connect a 10 kΩ load from the output to ground. What is the output now?",
+    "options": [
+      "About 1.67 V",
+      "About 2.50 V",
+      "About 1.25 V",
+      "About 3.33 V"
+    ],
+    "answer": 0,
+    "why": "The load is in parallel with the bottom resistor: 10 kΩ and 10 kΩ make 5 kΩ. The output is 5 × 5 / (10 + 5) = 1.67 V. The formula without a load applies only when the load is light."
+  },
+  {
+    "q": "A 1 MΩ over 1 MΩ divider feeds an ADC with a calibrated error of ±50 mV and a step size of 0.8 mV. How well do you know the battery voltage, if the resistors are perfect and the pin draws no current?",
+    "options": [
+      "To about ±0.8 mV",
+      "To about ±25 mV",
+      "To about ±50 mV",
+      "To about ±100 mV"
+    ],
+    "answer": 3,
+    "why": "The step size is resolution, not accuracy. The error at the pin is ±50 mV. You multiply the pin voltage by 2 to get the battery voltage, so the error also doubles."
+  },
+  {
+    "q": "A button connects GPIO0 of an ESP32-S3 to ground. The firmware compiles and the button works. Sometimes the board does not run the program after a reset. What is the most likely cause?",
+    "options": [
+      "The internal pull-up uses too much current for the board to start",
+      "The button was held during reset, so the chip entered download mode",
+      "The firmware reads the button too often and blocks the start code",
+      "The button puts more than 3.6 V on the pin and stops the processor"
+    ],
+    "answer": 1,
+    "why": "GPIO0 is a strapping pin. The chip reads it at reset. If it is low (and GPIO46 is low), the chip waits for a download and does not run your program. The compiler cannot detect this."
+  },
+  {
+    "q": "A pin runs PWM at 40% duty from 3.3 V. You connect it directly to the input of another 3.3 V digital chip. What does that input receive?",
+    "options": [
+      "A steady 1.32 V, which is in the undefined region",
+      "A steady 3.3 V, because the pulses are too fast to see",
+      "Pulses between 0 V and 3.3 V, high for 40% of the time",
+      "Pulses between 0 V and 1.32 V, high for half of the time"
+    ],
+    "answer": 2,
+    "why": "The pin has only two levels, 0 V and 3.3 V. The value 0.40 × 3.3 V = 1.32 V is an average. It exists as a real voltage only if a filter does the averaging."
+  }
+]

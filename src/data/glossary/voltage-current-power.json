@@ -1,0 +1,13 @@
+[
+  {"id": "voltage", "term": "Voltage (V)", "short": "The difference in electrical potential between two points, measured in volts. A voltage given for one point is relative to ground."},
+  {"id": "ohms-law", "term": "Ohm's law", "short": "For a resistor, voltage equals current times resistance: V = I x R. If you know two of the values, you can calculate the third."},
+  {"id": "kvl", "term": "Kirchhoff's voltage law (KVL)", "short": "In a closed loop, the voltages across the loads add up to the supply voltage. Use it to find the voltage that remains for one part."},
+  {"id": "kcl", "term": "Kirchhoff's current law (KCL)", "short": "The current that enters a node is equal to the current that leaves it. In a single loop, the current is therefore the same everywhere."},
+  {"id": "led", "term": "Light-emitting diode (LED)", "short": "A part that gives light when current flows through it in one direction. Its current rises very steeply with voltage, so the circuit must limit the current."},
+  {"id": "forward-voltage", "term": "Forward voltage (Vf)", "short": "The voltage across a diode or LED when it conducts at a stated current. The datasheet of the part gives the value."},
+  {"id": "series-resistor", "term": "Series resistor", "short": "A resistor in the same loop as another part, so that the same current flows through both. With an LED, it sets the current."},
+  {"id": "e12-series", "term": "E12 series", "short": "A standard set of 12 resistor values in each factor of ten, for example 220, 270 and 330 ohm. You calculate an exact value and then choose a standard one."},
+  {"id": "gnd", "term": "Ground (GND)", "short": "The node that you choose as 0 V. It is also the real conductor that carries current back to the supply."},
+  {"id": "return-path", "term": "Return path", "short": "The route that current takes back to its source. If two circuits share part of it, the current of one can change the ground voltage of the other."},
+  {"id": "ground-plane", "term": "Ground plane", "short": "A large area of copper on a circuit board that is connected to ground. It gives fast signals a short return path directly under their traces."}
+]

@@ -1,0 +1,14 @@
+[
+ {"id":"capacitor","term":"Capacitor","short":"A part that stores electric charge. The voltage across it cannot jump, so it smooths a supply or creates a delay."},
+ {"id":"decoupling-capacitor","term":"Decoupling capacitor","short":"A capacitor placed next to a chip's power pin. It supplies short current pulses that the distant regulator cannot deliver in time."},
+ {"id":"inductance","term":"Inductance","short":"The property of a conductor that opposes a change in current. A fast change in current creates a voltage across it."},
+ {"id":"rc-time-constant","term":"RC time constant","short":"Resistance times capacitance, in seconds. After one time constant, a charging capacitor reaches about 63% of the final voltage."},
+ {"id":"dc-bias-loss","term":"DC bias loss","short":"The loss of capacitance in many ceramic capacitors when a DC voltage is applied. The real value can be far below the label."},
+ {"id":"diode","term":"Diode","short":"A part that conducts current in one direction, from anode to cathode, and blocks it in the other."},
+ {"id":"schottky-diode","term":"Schottky diode","short":"A diode with a lower voltage drop than a normal silicon diode, so it wastes less power."},
+ {"id":"tvs-diode","term":"Transient voltage suppressor (TVS)","short":"A diode made to limit fast voltage pulses, such as static discharge, before they reach a chip."},
+ {"id":"flyback-diode","term":"Flyback diode","short":"A diode across a coil, with its cathode to the positive supply. It gives the coil current a safe path when the switch turns off."},
+ {"id":"mosfet","term":"Metal-oxide-semiconductor field-effect transistor (MOSFET)","short":"A transistor that uses the voltage on its gate to control current between drain and source. It is often used as an electronic switch."},
+ {"id":"rds-on","term":"Drain-source on-resistance (RDS(on))","short":"The resistance of a MOSFET when it is on. It depends on the gate voltage, so read the value at the voltage that you use."},
+ {"id":"gate-threshold-voltage","term":"Gate threshold voltage (VGS(th))","short":"The gate voltage at which a MOSFET barely starts to conduct. It is not the voltage at which the switch is fully on."}
+]

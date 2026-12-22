@@ -1,0 +1,14 @@
+[
+ {"id":"ppg","term":"Photoplethysmography (PPG)","short":"A method that shines light into the skin and measures the light that returns. The returned light changes with each heartbeat."},
+ {"id":"photodiode","term":"Photodiode","short":"A part that produces a small current in proportion to the light that hits it."},
+ {"id":"afe","term":"Analog front end (AFE)","short":"A chip that prepares a weak sensor signal and converts it to numbers. In an optical pulse sensor it also drives the LEDs and subtracts room light."},
+ {"id":"spo2","term":"Blood oxygen saturation (SpO2)","short":"The percentage of haemoglobin that carries oxygen. An optical sensor estimates it from red and infrared light and needs calibration."},
+ {"id":"aliasing","term":"Aliasing","short":"An error where a fast signal appears as a false slow one because the sample rate is too low. A later software filter cannot remove it."},
+ {"id":"band-pass-filter","term":"Band-pass filter","short":"A filter that keeps a range of frequencies and reduces the frequencies below and above it."},
+ {"id":"snr","term":"Signal-to-noise ratio (SNR)","short":"The size of the signal that you want compared with the size of the unwanted noise."},
+ {"id":"adaptive-filter","term":"Adaptive filter","short":"A filter that adjusts itself while it runs. With a noise reference, such as a motion sensor, it can estimate the noise in a signal and subtract it."},
+ {"id":"optical-leakage","term":"Optical leakage","short":"Light that goes from the LED to the photodiode without passing through the skin. It hides the pulse and must be reduced in the mechanical design."},
+ {"id":"accelerometer","term":"Accelerometer","short":"A sensor that measures acceleration, usually along three axes. At rest it reads about 1 g because of gravity."},
+ {"id":"gyroscope","term":"Gyroscope","short":"A sensor that measures the rate of rotation. It typically uses much more power than an accelerometer."},
+ {"id":"imu","term":"Inertial measurement unit (IMU)","short":"A sensor that combines motion sensors in one package. A 6-axis IMU has a three-axis accelerometer and a three-axis gyroscope."}
+]

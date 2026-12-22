@@ -1,0 +1,14 @@
+[
+ {"id":"evt-dvt-pvt","term":"Engineering, design and production validation tests (EVT, DVT, PVT)","short":"Three build stages before mass production. They check that the design functions, that it survives real use, and that the factory can repeat the build."},
+ {"id":"golden-sample","term":"Golden sample","short":"An approved unit that the factory and the inspector use as the reference for production units."},
+ {"id":"bom","term":"Bill of materials (BOM)","short":"The list of every part in one unit, with quantity, supplier and price."},
+ {"id":"landed-cost","term":"Landed cost","short":"The full cost of one finished unit when it reaches you. It includes parts, assembly, test, failed units, packaging, freight and duty."},
+ {"id":"nre","term":"Non-recurring engineering (NRE)","short":"Costs that you pay once, such as design work, a mould, a test fixture or certification."},
+ {"id":"odm","term":"Original design manufacturer (ODM)","short":"A factory that sells you a product based on its own design, often with changes and your brand."},
+ {"id":"aql","term":"Acceptable quality limit (AQL)","short":"A sampling method for inspection. The number of defects in a random sample decides if the whole lot passes."},
+ {"id":"test-jig","term":"Test jig","short":"A fixture that holds a board, connects to its test points, writes the firmware and reports pass or fail."},
+ {"id":"pogo-pin","term":"Pogo pin","short":"A spring-loaded metal contact that presses on a pad to make a temporary electrical connection."},
+ {"id":"emc","term":"Electromagnetic compatibility (EMC)","short":"The ability of a device to work near other electronics without disturbing them or being disturbed by them."},
+ {"id":"ce-mark","term":"CE mark","short":"A maker's statement that a product meets the EU rules that apply to it. The maker supports it with technical documents and a signed declaration."},
+ {"id":"un38-3","term":"UN38.3","short":"A set of transport safety tests for lithium cells and batteries. Shippers can ask for the test summary."}
+]

@@ -1,0 +1,14 @@
+[
+ {"id":"impedance","term":"Impedance","short":"Opposition to a changing current, measured in ohms. It depends on frequency."},
+ {"id":"characteristic-impedance","term":"Characteristic impedance","short":"The ratio of voltage to current in a wave that travels along a trace or cable. It comes from geometry and material, and a multimeter cannot measure it."},
+ {"id":"stackup","term":"Stackup","short":"The list of copper and insulation layers in a circuit board, with their thicknesses. You need it to calculate the trace width for a given impedance."},
+ {"id":"antenna-keep-out","term":"Antenna keep-out","short":"The area around an antenna that must stay free of copper, parts and metal."},
+ {"id":"matching-network","term":"Matching network","short":"A few small capacitors and inductors that make an antenna look like the impedance the radio chip needs."},
+ {"id":"vna","term":"Vector network analyser (VNA)","short":"An instrument that measures how much of a signal reflects or passes through at each frequency. It is used to tune antennas and coils."},
+ {"id":"decibel","term":"Decibel (dB)","short":"A logarithmic ratio. For power, -3 dB is half and -10 dB is one tenth."},
+ {"id":"rssi","term":"Received signal strength indicator (RSSI)","short":"The strength of a received radio signal as the radio reports it, usually in dBm. A value closer to zero is stronger."},
+ {"id":"resonance","term":"Resonance","short":"The natural frequency at which a coil and a capacitor exchange energy. Wireless chargers tune both coils near the same frequency."},
+ {"id":"ferrite","term":"Ferrite","short":"A magnetic material that conducts electricity poorly. A sheet of it guides a charging field away from nearby metal."},
+ {"id":"esd","term":"Electrostatic discharge (ESD)","short":"A fast spark from a charged person or object. It can damage a chip even when you do not feel it."},
+ {"id":"tvs-diode","term":"Transient voltage suppressor (TVS) diode","short":"A diode that conducts when the voltage is too high and sends a static pulse to ground. It belongs beside the connector."}
+]

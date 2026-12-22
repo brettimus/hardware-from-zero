@@ -1,0 +1,14 @@
+[
+ {"id":"ldo","term":"Low-dropout regulator (LDO)","short":"A regulator that holds a steady lower voltage and turns the extra voltage into heat. It is simple and quiet, but inefficient when the input is much higher than the output."},
+ {"id":"dropout-voltage","term":"Dropout voltage","short":"The minimum difference between input and output that a linear regulator needs. Below it, the output is no longer regulated."},
+ {"id":"buck-converter","term":"Buck converter","short":"A regulator that steps a voltage down by fast switching through an inductor. It wastes less power than an LDO in most cases, but needs more parts and careful layout."},
+ {"id":"quiescent-current","term":"Quiescent current (Iq)","short":"The current that a chip such as a regulator uses for its own operation. It matters most when the device sleeps."},
+ {"id":"mah","term":"Milliamp-hour (mAh)","short":"A unit of battery capacity. A 500 mAh cell can ideally supply 500 mA for one hour or 50 mA for ten hours."},
+ {"id":"cc-cv","term":"Constant current, constant voltage (CC/CV)","short":"The standard method to charge a lithium cell. The charger first holds the current constant, then holds the voltage constant while the current falls."},
+ {"id":"c-rate","term":"C-rate","short":"Charge or discharge current relative to battery capacity. For a 500 mAh cell, 1C is 500 mA."},
+ {"id":"battery-protection-circuit","term":"Battery protection circuit","short":"A circuit that disconnects a cell when its voltage or current goes outside safe limits. It does not replace a charger."},
+ {"id":"fuel-gauge","term":"Fuel gauge","short":"A chip that estimates the remaining charge in a battery and reports it to the processor."},
+ {"id":"light-sleep","term":"Light sleep","short":"A low-power mode that keeps the memory, so the program continues from the same place after wake-up."},
+ {"id":"deep-sleep","term":"Deep sleep","short":"A very low-power mode that turns off most of the chip. On an ESP32, the program starts again from the beginning after wake-up."},
+ {"id":"power-profiler","term":"Power profiler","short":"An instrument that records current against time. It shows both sleep current and short bursts."}
+]

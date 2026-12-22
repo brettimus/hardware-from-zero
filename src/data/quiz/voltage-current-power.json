@@ -1,0 +1,52 @@
+[
+  {
+    "q": "You power a red LED from 5.0 V. Assume that the LED has 2.0 V across it and that you want 10 mA. Which resistor do you calculate?",
+    "options": ["200 ohm", "500 ohm", "300 ohm", "700 ohm"],
+    "answer": 2,
+    "why": "The resistor takes the voltage that remains: 5.0 - 2.0 = 3.0 V. Then R = 3.0 / 0.010 = 300 ohm. The answer 500 ohm ignores the LED voltage, and 200 ohm uses the LED voltage in place of the resistor voltage."
+  },
+  {
+    "q": "Your board draws 0.2 A at 5 V. You replace its 5 V, 1 A adapter with a 5 V, 3 A adapter. What changes for the board?",
+    "options": [
+      "Nothing. It still draws 0.2 A",
+      "It draws 3 A and can overheat",
+      "It draws 0.6 A, three times more",
+      "It draws less, so it can reset"
+    ],
+    "answer": 0,
+    "why": "The current rating is the most that the adapter can deliver. The voltage is the same, so the board draws the same current as before."
+  },
+  {
+    "q": "A pump draws 2 A. It shares a ground wire of 0.05 ohm with a sensor. The analog input measures against the ground at the supply. What happens to the sensor reading when the pump runs?",
+    "options": [
+      "It does not change, because ground is 0 V",
+      "It rises by about 0.1 V while the pump runs",
+      "It rises by about 0.025 V while the pump runs",
+      "It becomes noisy, but the average stays correct"
+    ],
+    "answer": 1,
+    "why": "V = I x R = 2 x 0.05 = 0.1 V. The sensor's ground rises by 0.1 V, and its output rises with it. The error is a steady offset, so an average does not remove it."
+  },
+  {
+    "q": "Two boards exchange data correctly while both are plugged into one laptop. You move one board to a battery and the data becomes random. Only the signal wire connects the boards. What is the most likely cause?",
+    "options": [
+      "The battery gives the signal too much current",
+      "The signal wire needs a series resistor",
+      "The battery board runs its code more slowly",
+      "The boards lost the ground they shared by USB"
+    ],
+    "answer": 3,
+    "why": "The USB cables connected the two grounds. On battery, that connection is gone, so the receiver has no reference for the signal. Add a wire from ground to ground."
+  },
+  {
+    "q": "You built the 3.3 V LED circuit with a 270 ohm resistor. You measure 1.5 V across the resistor. What do you conclude?",
+    "options": [
+      "About 5.6 mA flows, and the LED has about 1.8 V across it",
+      "About 4.8 mA flows, and the LED has about 2.0 V across it",
+      "About 12 mA flows, and the LED has about 3.3 V across it",
+      "About 6.7 mA flows, and the LED has about 1.5 V across it"
+    ],
+    "answer": 0,
+    "why": "I = 1.5 / 270 = 5.6 mA. The loop voltages add up to 3.3 V, so the LED has 3.3 - 1.5 = 1.8 V across it. The assumed LED voltage of 2.0 V was slightly too high for this part."
+  }
+]

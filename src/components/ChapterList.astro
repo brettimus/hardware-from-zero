@@ -1,0 +1,25 @@
+---
+import { sections, chaptersIn } from '../data';
+---
+{sections.map((sec) => (
+  <section class="section-block" id={sec.id}>
+    <div><h2>{sec.title}</h2><p>{sec.purpose}</p></div>
+    <ol class="ch-list">
+      {chaptersIn(sec.id).map((c) => (
+        <li>
+          <span class="dot" data-done={c.slug}></span>
+          <a href={`/learn/${c.slug}`}>{c.title}</a>
+          <span class="soft small">{c.minutes} min</span>
+          <p>{c.summary}</p>
+        </li>
+      ))}
+    </ol>
+  </section>
+))}
+<script>
+  import { load } from '../scripts/store';
+  const { done } = load();
+  document.querySelectorAll<HTMLElement>('[data-done]').forEach((d) => {
+    if (done.includes(d.dataset.done!)) { d.classList.add('done'); d.title = 'Completed'; }
+  });
+</script>

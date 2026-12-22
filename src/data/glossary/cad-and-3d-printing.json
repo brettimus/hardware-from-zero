@@ -1,0 +1,14 @@
+[
+ {"id":"parametric-cad","term":"Parametric CAD","short":"Computer-aided design in which dimensions and ordered operations build the model. Change a dimension and the shape rebuilds."},
+ {"id":"b-rep","term":"Boundary representation (B-rep)","short":"A way to store a solid as exact surfaces and edges. It is the normal form for engineering CAD."},
+ {"id":"step-file","term":"STEP file","short":"The neutral exchange file for exact CAD solids. Factories often ask for it."},
+ {"id":"stl","term":"STL file","short":"A file that describes a shape as a mesh of triangles. It is good for printing and poor for later edits."},
+ {"id":"dfm","term":"Design for manufacturing (DFM)","short":"Changing a design so that the chosen process can make it reliably and cheaply."},
+ {"id":"tolerance","term":"Dimensional tolerance","short":"How far a made dimension may differ from the drawn one, for example ±0.3 mm."},
+ {"id":"clearance","term":"Mechanical clearance","short":"A gap that you design on purpose so that two parts fit together or move."},
+ {"id":"test-coupon","term":"Test coupon","short":"A small print that answers one question, such as which gap gives a good fit on your printer."},
+ {"id":"fdm","term":"Fused deposition modelling (FDM)","short":"3D printing in which a nozzle lays down melted plastic filament in layers. It is also called FFF."},
+ {"id":"sla","term":"Stereolithography (SLA)","short":"3D printing in which light hardens liquid resin in layers. It gives fine detail, but the parts need washing and curing."},
+ {"id":"mjf","term":"Multi Jet Fusion (MJF)","short":"A 3D printing process that fuses nylon powder in layers. The powder supports the part, so no support structures are necessary."},
+ {"id":"hdt","term":"Heat deflection temperature (HDT)","short":"The temperature at which a loaded plastic test bar bends by a set amount. It is a test value and not a safe working temperature."}
+]

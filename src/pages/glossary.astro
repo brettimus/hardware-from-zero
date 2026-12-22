@@ -1,0 +1,68 @@
+---
+import Base from '../layouts/Base.astro';
+import { glossary, chapter } from '../data';
+---
+<Base title="Glossary">
+  <div class="wrap">
+    <div class="intro">
+      <h1>Glossary</h1>
+      <p>{glossary.length} terms. Use the cards for a few minutes each day. Cards that you know come back later, and cards that you miss come back in the same session.</p>
+    </div>
+    <section class="deck" aria-label="Flashcards">
+      <div id="card"><p class="term"></p><p class="def" aria-live="polite" hidden></p></div>
+      <div class="w-btns">
+        <button class="btn main" id="flip" type="button">Show definition</button>
+        <button class="btn" id="miss" type="button" hidden>Did not know it</button>
+        <button class="btn main" id="hit" type="button" hidden>Knew it</button>
+      </div>
+      <p class="small" id="left"></p>
+    </section>
+    <div class="filters" style="margin-top:3rem"><input type="search" placeholder="Search terms" aria-label="Search terms" /><span class="soft small" data-count aria-live="polite"></span></div>
+    <dl class="terms" data-filterable>
+      {glossary.map((t) => <div class="entry" data-group="term" id={t.id}><dt>{t.term}</dt><dd>{t.short} <a class="small" href={`/learn/${t.chapter}`}>{chapter(t.chapter)?.title}</a></dd></div>)}
+    </dl>
+  </div>
+  <script type="application/json" id="terms" set:html={JSON.stringify(glossary).replace(/</g, '\\u003c')} />
+</Base>
+<style>
+  .deck { background: var(--pink); border-radius: 4px 4px 28px 4px; padding: 1.8rem; max-width: 46rem; }
+  #card { min-height: 9rem; }
+  .term { font: 740 1.8rem/1.2 var(--display); }
+  .def { margin-top: 0.8rem; font-size: 1.12rem; max-width: 60ch; }
+  #left { margin-top: 1rem; }
+  .terms { columns: 2 24rem; column-gap: 3rem; margin: 0; }
+  .terms .entry { break-inside: avoid; }
+  dt { font-weight: 700; } dd { margin: 0; }
+</style>
+<script>
+  import '../scripts/filter';
+  import { load, save } from '../scripts/store';
+  const terms = JSON.parse(document.querySelector('#terms')!.textContent!);
+  const DAY = 86400000, gaps = [0, 1, 3, 7, 21, 60];
+  const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!;
+  const cards = load().cards, now = Date.now();
+  const due = terms.filter((t: any) => cards[t.id] && cards[t.id].due <= now);
+  const fresh = terms.filter((t: any) => !cards[t.id]).sort(() => Math.random() - 0.5);
+  // One session: everything due, plus up to 10 new terms.
+  const queue = [...due, ...fresh.slice(0, 10)];
+  const draw = () => {
+    const t = queue[0];
+    $('.term').textContent = t ? t.term : 'Session complete';
+    $('.def').textContent = t ? t.short : 'Reload the page to start 10 more new terms, or come back tomorrow for review.';
+    $('.def').hidden = !!t;
+    $('#flip').hidden = !t; $('#hit').hidden = $('#miss').hidden = true;
+    $('#left').textContent = `${queue.length} ${queue.length === 1 ? 'card' : 'cards'} left in this session`;
+  };
+  $('#flip').addEventListener('click', () => { $('.def').hidden = false; $('#flip').hidden = true; $('#hit').hidden = $('#miss').hidden = false; $('#hit').focus(); });
+  const answer = (ok: boolean) => {
+    const t = queue.shift(), state = load();
+    const box = ok ? Math.min((state.cards[t.id]?.box ?? 0) + 1, gaps.length - 1) : 0;
+    state.cards[t.id] = { box, due: Date.now() + gaps[box] * DAY };
+    save(state);
+    if (!ok) queue.push(t);
+    draw(); $('#flip').focus({ preventScroll: true });
+  };
+  $('#hit').addEventListener('click', () => answer(true));
+  $('#miss').addEventListener('click', () => answer(false));
+  draw();
+</script>

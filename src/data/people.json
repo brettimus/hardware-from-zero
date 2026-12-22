@@ -1,0 +1,402 @@
+[
+  {
+    "name": "Andrew \"bunnie\" Huang",
+    "kind": "person",
+    "region": "Global",
+    "what": "They develop the Baochip-1x, a mostly open microcontroller (a small computer on one chip). They also write about chips, teardowns (taking products apart to study them) and manufacturing.",
+    "why": "Follow them for deep and honest writing on how hardware is made and where AI tools fail.",
+    "url": "https://www.bunniestudios.com/blog/"
+  },
+  {
+    "name": "Scotty Allen (Strange Parts)",
+    "kind": "person",
+    "region": "Global",
+    "what": "They publish videos about factories, machines and hardware builds, including work in Shenzhen.",
+    "why": "Watch them to see what factory floors look like before you visit one.",
+    "url": "https://www.strangeparts.com/category/videos/"
+  },
+  {
+    "name": "Eric Pan",
+    "kind": "person",
+    "region": "Shenzhen and China",
+    "what": "They founded Seeed Studio, a Shenzhen company that sells development boards and makes small batches of hardware.",
+    "why": "Hear them explain why Shenzhen factory relationships and process knowledge matter.",
+    "url": "https://theamphour.com/736-seeed-in-shenzhen-with-eric-pan/"
+  },
+  {
+    "name": "Henk Werner",
+    "kind": "person",
+    "region": "Shenzhen and China",
+    "what": "They run Trouble Maker, a hardware makerspace and incubator in Huaqiangbei, the Shenzhen electronics market district.",
+    "why": "They are a practical first contact if you visit Shenzhen.",
+    "url": "https://en.sedaily.com/international/2026/07/07/shenzhen-speed-from-design-to-launch-in-two-weeks"
+  },
+  {
+    "name": "Mitxela",
+    "kind": "person",
+    "region": "Europe",
+    "what": "They build small, detailed electronics and mechanical projects and write them up.",
+    "why": "They also record failed projects, which shows you how real design work goes.",
+    "url": "https://mitxela.com/projects/hardware"
+  },
+  {
+    "name": "Chris Gammell",
+    "kind": "person",
+    "region": "North America",
+    "what": "They co-host The Amp Hour, a podcast of long interviews with working engineers.",
+    "why": "The interviews show you how engineers think about design and manufacturing.",
+    "url": "https://theamphour.com/"
+  },
+  {
+    "name": "Dave Jones (EEVblog)",
+    "kind": "person",
+    "region": "Asia-Pacific",
+    "what": "They co-host The Amp Hour and publish EEVblog videos on electronics fundamentals and teardowns.",
+    "why": "The fundamentals series explains basics that a software background does not cover.",
+    "url": "https://www.eevblog.com/fundamentals/"
+  },
+  {
+    "name": "Eric Migicovsky",
+    "kind": "person",
+    "region": "North America",
+    "what": "They run Core Devices, which makes Pebble watches and the Index 01, a ring with one button for voice notes.",
+    "why": "Their products show how to keep a wearable small and focused on one job.",
+    "url": "https://techcrunch.com/2025/12/09/pebbles-founder-introduces-a-75-ai-smart-ring-for-recording-brief-notes-with-a-press-of-a-button"
+  },
+  {
+    "name": "Ben Eater",
+    "kind": "person",
+    "region": "North America",
+    "what": "They publish a course that builds an 8-bit computer on breadboards (boards where you connect parts without solder). Recent activity is not verified.",
+    "why": "It teaches digital logic in a way that suits programmers.",
+    "url": "https://eater.net/8bit"
+  },
+  {
+    "name": "Phil's Lab",
+    "kind": "person",
+    "region": "Global",
+    "what": "They publish videos about PCB (printed circuit board) and hardware design. Recent activity is not verified.",
+    "why": "Watch after you know the basics and want to design your own board.",
+    "url": "https://www.youtube.com/@PhilsLab"
+  },
+  {
+    "name": "Hackaday",
+    "kind": "publication",
+    "region": "Global",
+    "what": "A daily blog about hardware projects, explanations and event news.",
+    "why": "It is the easiest way to see what people build and how.",
+    "url": "https://hackaday.com/"
+  },
+  {
+    "name": "Hackaday Podcast",
+    "kind": "publication",
+    "region": "Global",
+    "what": "An audio review of recent hardware projects. The latest episode date was not checked.",
+    "why": "It gives you a weekly summary when you have no time to read.",
+    "url": "https://hackaday.com/category/podcasts/"
+  },
+  {
+    "name": "The Amp Hour",
+    "kind": "publication",
+    "region": "Global",
+    "what": "A podcast of long interviews with electronics engineers.",
+    "why": "You learn the vocabulary and habits of working engineers.",
+    "url": "https://theamphour.com/"
+  },
+  {
+    "name": "Adafruit blog",
+    "kind": "publication",
+    "region": "North America",
+    "what": "A blog about parts, boards and maker news. Much of it covers other topics.",
+    "why": "Its hardware posts are friendly to beginners.",
+    "url": "https://blog.adafruit.com/"
+  },
+  {
+    "name": "Hackster",
+    "kind": "publication",
+    "region": "Global",
+    "what": "A site with hardware news, projects and tutorials.",
+    "why": "It shows new boards with example builds you can copy.",
+    "url": "https://www.hackster.io/"
+  },
+  {
+    "name": "Interrupt (Memfault)",
+    "kind": "publication",
+    "region": "North America",
+    "what": "A blog about firmware, the software that runs on a device. Current posting frequency is not verified.",
+    "why": "It is written for software engineers and includes a smart ring development series.",
+    "url": "https://interrupt.memfault.com/blog/smart-ring-development-part-1"
+  },
+  {
+    "name": "The New Essential Guide to Electronics in Shenzhen",
+    "kind": "publication",
+    "region": "Shenzhen and China",
+    "what": "A book by bunnie Huang, updated by Naomi Wu, with maps and point-to-translate phrases. It was published in 2024.",
+    "why": "Read it before you buy parts or talk to suppliers in Shenzhen.",
+    "url": "https://www.crowdsupply.com/machinery-enchantress/the-new-essential-guide-to-electronics-in-shenzhen"
+  },
+  {
+    "name": "SparkFun tutorials",
+    "kind": "publication",
+    "region": "North America",
+    "what": "Short practical tutorials on basic electronics.",
+    "why": "Start here when you meet a term such as pull-up resistor or voltage divider.",
+    "url": "https://www.sparkfun.com/tutorials"
+  },
+  {
+    "name": "All About Circuits textbook",
+    "kind": "publication",
+    "region": "Global",
+    "what": "A free online textbook on circuits, semiconductors and digital logic.",
+    "why": "Use it as a reference when a tutorial is too shallow.",
+    "url": "https://www.allaboutcircuits.com/textbook/"
+  },
+  {
+    "name": "KiCad forum",
+    "kind": "community",
+    "region": "Global",
+    "what": "The forum for KiCad, a free tool for designing printed circuit boards.",
+    "why": "Ask here when you are stuck on your first board design.",
+    "url": "https://forum.kicad.info/"
+  },
+  {
+    "name": "KiCad chat",
+    "kind": "community",
+    "region": "Global",
+    "what": "Discord and IRC chat channels listed by the KiCad project.",
+    "why": "They are useful for quick questions.",
+    "url": "https://www.kicad.org/community/chat"
+  },
+  {
+    "name": "EEVblog forum",
+    "kind": "community",
+    "region": "Global",
+    "what": "A forum about test equipment and general electronics.",
+    "why": "Experienced members can help you choose and use instruments.",
+    "url": "https://www.eevblog.com/"
+  },
+  {
+    "name": "Hackaday.io",
+    "kind": "community",
+    "region": "Global",
+    "what": "A site where people publish build logs, which are diaries of a project.",
+    "why": "Post your own log there and ask for feedback.",
+    "url": "https://hackaday.io/"
+  },
+  {
+    "name": "Hackaday Discord",
+    "kind": "community",
+    "region": "Global",
+    "what": "A chat server linked to Hackaday. Its activity level was not checked.",
+    "why": "It is a place to ask informal questions.",
+    "url": "https://discord.gg/hackaday"
+  },
+  {
+    "name": "Electronics Stack Exchange",
+    "kind": "community",
+    "region": "Global",
+    "what": "A question and answer site for electronics.",
+    "why": "It is good for precise questions with a schematic (a diagram of the circuit).",
+    "url": "https://electronics.stackexchange.com/"
+  },
+  {
+    "name": "Hackerspaces wiki",
+    "kind": "community",
+    "region": "Global",
+    "what": "A wiki that lists hackerspaces, which are shared workshops run by members.",
+    "why": "A local space gives you tools and people who can check your board.",
+    "url": "https://wiki.hackerspaces.org/"
+  },
+  {
+    "name": "mapall.space",
+    "kind": "community",
+    "region": "Global",
+    "what": "A live map of hackerspaces.",
+    "why": "Use it to find a workshop near you.",
+    "url": "https://mapall.space/"
+  },
+  {
+    "name": "SZDIY",
+    "kind": "community",
+    "region": "Shenzhen and China",
+    "what": "A community hackerspace in Nanshan, Shenzhen, listed with Thursday evening meetings.",
+    "why": "It is probably the cheapest way to meet local builders.",
+    "url": "https://www.shenzhenmakers.com/community"
+  },
+  {
+    "name": "Meshtastic",
+    "kind": "community",
+    "region": "Global",
+    "what": "An open source project for long-range, low-power radio messaging on small boards.",
+    "why": "It gives you a finished project to flash onto a cheap board and then study.",
+    "url": "https://github.com/meshtastic/firmware"
+  },
+  {
+    "name": "OSHWA (Open Source Hardware Association)",
+    "kind": "community",
+    "region": "North America",
+    "what": "It runs the Open Hardware Summit and a certification directory of open hardware.",
+    "why": "The directory lets you study complete published designs.",
+    "url": "https://certification.oshwa.org/"
+  },
+  {
+    "name": "Huaqiangbei",
+    "kind": "place",
+    "region": "Shenzhen and China",
+    "what": "A district of electronics market buildings in Futian, Shenzhen.",
+    "why": "You can see and buy parts, tools and finished goods in one walk.",
+    "url": "http://en.people.cn/n3/2026/1031/c90000-20514309.html"
+  },
+  {
+    "name": "SEG Electronics Market",
+    "kind": "place",
+    "region": "Shenzhen and China",
+    "what": "A Huaqiangbei market for components, development boards, tools and instruments.",
+    "why": "It is a good first stop for parts.",
+    "url": "https://www.startinchina.com/shopping/huaqiangbei-electronics-market/"
+  },
+  {
+    "name": "Huaqiang Electronics World",
+    "kind": "place",
+    "region": "Shenzhen and China",
+    "what": "A set of Huaqiangbei market buildings for chips, components, cables, connectors and repair stalls.",
+    "why": "Use it to match the parts on your list to real suppliers.",
+    "url": "https://www.hqbguide.com/guide/ultimate-huaqiangbei-guide"
+  },
+  {
+    "name": "Trouble Maker",
+    "kind": "place",
+    "region": "Shenzhen and China",
+    "what": "A hardware makerspace and incubator in Huaqiangbei with a lab and a machining workshop. Confirm the current address and prices before you go.",
+    "why": "It offers paid memberships and visits to people who are new to Shenzhen.",
+    "url": "https://troublemakershenzhen.com/why-a-3-month-lab-rat-rebel-membership-is-the-smartest-way-to-start-hardware-development-in-shenzhen/"
+  },
+  {
+    "name": "Chaihuo makerspace",
+    "kind": "place",
+    "region": "Shenzhen and China",
+    "what": "A Nanshan makerspace founded by Eric Pan of Seeed. It organizes Maker Faire Shenzhen.",
+    "why": "It is a way into the local maker scene.",
+    "url": "https://github.com/chaihuo-makerspace"
+  },
+  {
+    "name": "Seeed Studio",
+    "kind": "company",
+    "region": "Shenzhen and China",
+    "what": "It sells small development boards and sensor modules, and it makes and assembles boards to order.",
+    "why": "Its XIAO boards are a low-cost start, and you can later order your own design from it.",
+    "url": "https://www.seeedstudio.com/"
+  },
+  {
+    "name": "M5Stack",
+    "kind": "company",
+    "region": "Shenzhen and China",
+    "what": "It makes stackable ESP32 modules in cases. ESP32 is a family of chips with Wi-Fi. Espressif bought a majority stake in 2024.",
+    "why": "You can build a working device without soldering.",
+    "url": "https://www.elektormagazine.com/news/espressif-acquires-majority-stake-in-m5stack-enhancing-aiot-ecosystem"
+  },
+  {
+    "name": "Espressif",
+    "kind": "company",
+    "region": "Shenzhen and China",
+    "what": "A Shanghai company that makes the ESP32 chips.",
+    "why": "Your first connected project will probably use its chips and documentation.",
+    "url": "https://developer.espressif.com/blog/2026/03/idf-v6-0-release/"
+  },
+  {
+    "name": "JLCPCB",
+    "kind": "company",
+    "region": "Shenzhen and China",
+    "what": "It makes and assembles printed circuit boards ordered online.",
+    "why": "You can order your first board from home.",
+    "url": "https://jlcpcb.com/news/jlc-spark-conference-2026"
+  },
+  {
+    "name": "Bambu Lab",
+    "kind": "company",
+    "region": "Shenzhen and China",
+    "what": "It makes 3D printers. In 2026 the open source community criticized its legal demands to a developer.",
+    "why": "Its printers are an easy way to make enclosures, and the dispute is worth knowing before you buy.",
+    "url": "https://technode.com/2026/10/30/how-bambu-lab-turned-3d-printing-into-a-consumer-hit/"
+  },
+  {
+    "name": "DJI",
+    "kind": "company",
+    "region": "Shenzhen and China",
+    "what": "A Shenzhen maker of drones and cameras. Its new models face US sales limits.",
+    "why": "Many Shenzhen hardware founders worked there first.",
+    "url": "https://en.wikipedia.org/wiki/DJI"
+  },
+  {
+    "name": "Crowd Supply",
+    "kind": "company",
+    "region": "North America",
+    "what": "A crowdfunding site and store for open hardware.",
+    "why": "Its project pages show how small makers explain and sell real products.",
+    "url": "https://crowdsupply.com/events"
+  },
+  {
+    "name": "Adafruit",
+    "kind": "company",
+    "region": "North America",
+    "what": "It sells boards and parts and publishes tutorials.",
+    "why": "Its battery and charging guides are a sound place to learn safety.",
+    "url": "https://learn.adafruit.com/li-ion-and-lipoly-batteries"
+  },
+  {
+    "name": "OSH Park",
+    "kind": "company",
+    "region": "North America",
+    "what": "A board fabrication service, which means it makes printed circuit boards from your design files.",
+    "why": "It is an option for small board orders outside China.",
+    "url": "https://docs.oshpark.com/services/two-layer/"
+  },
+  {
+    "name": "Wokwi",
+    "kind": "company",
+    "region": "Global",
+    "what": "A simulator for microcontroller boards that runs in your browser.",
+    "why": "You can write and test firmware before you own any hardware.",
+    "url": "https://wokwi.com/"
+  },
+  {
+    "name": "Core Devices (Pebble)",
+    "kind": "company",
+    "region": "North America",
+    "what": "It makes open, hackable wearables, including a ring with open source software.",
+    "why": "Read its work if you want to build for the wrist or finger.",
+    "url": "https://www.techdirt.com/2025/12/11/repebble-creates-an-open-source-99-voice-recorder-ring-you-can-hack/"
+  },
+  {
+    "name": "PINE64",
+    "kind": "company",
+    "region": "Global",
+    "what": "It offers the PineTime, a smartwatch that runs open firmware.",
+    "why": "It is a finished wearable whose software you can change.",
+    "url": "https://pine64.org/devices/pinetime/"
+  },
+  {
+    "name": "Chaihuo Maker Residency",
+    "kind": "program",
+    "region": "Shenzhen and China",
+    "what": "A stay of one to three months announced in a 2025 call. A 2027 call is not verified.",
+    "why": "It is worth checking if you want a longer stay in Shenzhen.",
+    "url": "https://www.seeedstudio.com/blog/2025/05/29/chaihuo-maker-space-global-call%EF%BD%9Cmaker-residency-program/"
+  },
+  {
+    "name": "MIT Research at Scale",
+    "kind": "program",
+    "region": "Shenzhen and China",
+    "what": "A January university program in Shenzhen, mainly for MIT and selected affiliates. A 2027 run is not verified.",
+    "why": "Its project pages show what a team can build in one month.",
+    "url": "https://www.media.mit.edu/posts/research-at-scale-2026/"
+  },
+  {
+    "name": "HAX (SOSV)",
+    "kind": "program",
+    "region": "Global",
+    "what": "A venture program for hardware start-ups that takes company shares. Its main site is in Newark, with a facility in Shenzhen.",
+    "why": "Consider it only if you plan to start a company.",
+    "url": "https://hax.co/program/"
+  }
+]

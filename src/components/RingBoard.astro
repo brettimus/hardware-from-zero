@@ -1,0 +1,95 @@
+---
+// Simplified drawing. Part names come from the published Aura Ring files; positions are not the real layout.
+import { chapter } from '../data';
+const parts = [
+  { id: 'antenna', x: 70, y: 92, w: 92, h: 96, label: 'Antenna', title: 'Antenna, 2.4 GHz', text: 'Sends Bluetooth through a titanium shell and a finger. Both absorb or block radio, so this is one of the hard parts.', to: 'radio-and-antennas' },
+  { id: 'mcu', x: 196, y: 84, w: 152, h: 112, label: 'nRF54L15', sub: 'computer + radio', title: 'Microcontroller, nRF54L15', text: 'The computer and the Bluetooth radio in one chip. It runs your firmware directly, without an operating system like Linux.', to: 'microcontrollers-and-frameworks' },
+  { id: 'accel', x: 384, y: 102, w: 96, h: 76, label: 'BMA530', sub: 'motion', title: 'Accelerometer, BMA530', text: 'Measures movement. It also tells the firmware when movement makes the pulse signal unreliable.', to: 'sensors-and-signals' },
+  { id: 'afe', x: 516, y: 84, w: 150, h: 112, label: 'ADPD4101', sub: 'light to numbers', title: 'Optical front end, ADPD4101', text: 'Drives the LEDs and converts a very small light signal to numbers. Your pulse is a change of a few percent or less in that signal.', to: 'sensors-and-signals' },
+  { id: 'optics', x: 702, y: 92, w: 118, h: 96, label: 'LEDs, sensors', title: 'LEDs and photodiodes', text: 'The LEDs shine into the finger. The photodiodes measure the light that comes back.', to: 'sensors-and-signals' },
+  { id: 'temp', x: 856, y: 102, w: 84, h: 76, label: 'TMP117', sub: 'skin temp', title: 'Temperature sensor, TMP117', text: 'Reports skin temperature on a two-wire bus. The chip is easy to use. Good contact with the skin is not.', to: 'sensors-and-signals' },
+  { id: 'power', x: 976, y: 84, w: 150, h: 112, label: 'TPS62840', sub: '1.8 V supply', title: 'Regulator, TPS62840', text: 'Turns the changing battery voltage into a steady 1.8 V and wastes little energy as heat.', to: 'power-and-batteries' },
+  { id: 'battery', x: 620, y: 268, w: 420, h: 62, label: '18 mAh curved lithium cell', title: 'Battery, 18 mAh', text: 'To run for six days, the complete ring can use 0.125 mA on average. This number controls almost every other decision.', to: 'power-and-batteries' },
+  { id: 'coil', x: 196, y: 268, w: 330, h: 62, label: 'Charging coil, 13.56 MHz', title: 'Charging coil, 13.56 MHz', text: 'Receives energy from a coil in the dock, so the ring needs no open metal contacts.', to: 'radio-and-antennas' },
+];
+const first = parts[1];
+---
+<div class="board">
+  <div class="scroll" tabindex="0" role="region" aria-label="Diagram of the ring circuit">
+    <svg viewBox="24 54 1152 282" aria-label="An open smart ring circuit, unrolled flat">
+      <path class="film" d="M54 62 H1146 Q1172 62 1172 88 V192 Q1172 218 1146 218 H54 Q28 218 28 192 V88 Q28 62 54 62 Z" />
+      <g class="trace">
+        <path d="M162 140 H196" /><path d="M348 122 H384" /><path d="M348 134 H384" /><path d="M480 122 H516" /><path d="M480 134 H516" />
+        <path d="M666 118 H702 M666 130 H702 M666 142 H702 M666 154 H702" />
+        <path d="M898 102 V88 Q898 74 884 74 H288 Q274 74 274 84" />
+        <path d="M940 140 H976" />
+        <path d="M1050 196 V206 H272 V196 M591 196 V206 M432 178 V206" />
+        <path d="M1000 268 V196 M526 299 H620" />
+      </g>
+      <g class="holes"><circle cx="46" cy="140" r="6" /><circle cx="1154" cy="140" r="6" /></g>
+      {parts.map((p) => (
+        <a href={`/learn/${p.to}`} class:list={['part', p.id, { on: p === first }]} data-title={p.title} data-text={p.text} data-to={chapter(p.to)?.title} aria-label={`${p.title}. Opens the chapter ${chapter(p.to)?.title}`}>
+          <rect x={p.x} y={p.y} width={p.w} height={p.h} rx={p.id === 'battery' || p.id === 'coil' ? 31 : 5} />
+          {p.id === 'antenna' && <path class="glyph" d="M86 168 V112 H102 V152 H118 V112 H134 V152 H148" />}
+          {p.id === 'optics' && <g class="lens"><circle cx="732" cy="122" r="13" /><circle class="lit" cx="761" cy="122" r="11" /><circle cx="790" cy="122" r="13" /></g>}
+          <text x={p.x + p.w / 2} y={p.id === 'antenna' ? 242 : p.id === 'optics' ? 166 : p.y + p.h / 2 + (p.sub ? -2 : 6)}>{p.label}</text>
+          {p.sub && <text class="sub" x={p.x + p.w / 2} y={p.y + p.h / 2 + 18}>{p.sub}</text>}
+        </a>
+      ))}
+    </svg>
+  </div>
+  <div class="info" aria-live="polite">
+    <h2>{first.title}</h2>
+    <p class="text">{first.text}</p>
+    <p><a class="go" href={`/learn/${first.to}`}>{chapter(first.to)?.title}</a></p>
+  </div>
+</div>
+<p class="small credit">Simplified from the published <a href="https://heypcb.ai/ring">Aura Ring</a> design files. Part positions are not the real layout. As of 22 December 2026, no built unit has been reported. <a href="/learn/ring-case-study">Read the case study</a>.</p>
+
+<style>
+  .board { display: grid; gap: 1rem; margin-top: 2.2rem; }
+  .scroll { overflow-x: auto; }
+  svg { display: block; width: 100%; min-width: 56rem; height: auto; }
+  .film { fill: #f0b02e; stroke: #9a5a10; stroke-width: 2; }
+  .trace path { fill: none; stroke: #9a5a10; stroke-width: 3; stroke-linejoin: round; }
+  .holes circle { fill: var(--pink); stroke: #9a5a10; stroke-width: 3; }
+  .part { text-decoration: none; }
+  .part rect { fill: #1a1b3a; stroke: transparent; stroke-width: 5; paint-order: stroke; }
+  .part.antenna rect { fill: #f7d488; }
+  .part.optics rect { fill: #fffdf6; }
+  .part.battery rect, .part.coil rect { fill: #cfd3e4; }
+  .part text { font: 650 17px var(--body); fill: #fff; text-anchor: middle; }
+  .part .sub { font-weight: 400; font-size: 15px; }
+  .part.antenna text { fill: var(--ink); }
+  .part.optics text, .part.battery text, .part.coil text { fill: #1a1b3a; }
+  .part.optics text { font-size: 15px; }
+  .glyph { fill: none; stroke: #9a5a10; stroke-width: 5; }
+  .lens circle { fill: #1a1b3a; }
+  .lens .lit { fill: #3fbf6b; }
+  .part.on rect, .part:hover rect, .part:focus-visible rect { stroke: var(--mat-fill); }
+  .part:focus-visible { outline: none; }
+  .info { min-height: 8.2rem; max-width: 42rem; }
+  .info h2 { font-size: 1.35rem; }
+  .info p { margin-top: 0.4rem; }
+  .info a, .credit a { color: var(--ink); font-weight: 650; }
+  .credit { margin-top: 0.8rem; }
+</style>
+<script>
+  const info = document.querySelector<HTMLElement>('.info')!;
+  const parts = [...document.querySelectorAll<SVGAElement>('.part')];
+  const touch = matchMedia('(hover: none)').matches;
+  const pick = (p: SVGAElement) => {
+    parts.forEach((x) => x.classList.toggle('on', x === p));
+    info.querySelector('h2')!.textContent = p.dataset.title!;
+    info.querySelector('.text')!.textContent = p.dataset.text!;
+    const go = info.querySelector<HTMLAnchorElement>('.go')!;
+    go.textContent = p.dataset.to!;
+    go.href = p.getAttribute('href')!;
+  };
+  parts.forEach((p) => {
+    p.addEventListener('mouseenter', () => pick(p));
+    p.addEventListener('focus', () => pick(p));
+    // On touch screens a tap shows the text first. The link below the board opens the chapter.
+    p.addEventListener('click', (e) => { if (touch) { e.preventDefault(); pick(p); } });
+  });
+</script>

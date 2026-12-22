@@ -1,0 +1,140 @@
+---
+import { getCollection, render } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import { chapters, chaptersIn, chapter, sections, quizFor, glossary } from '../../data';
+
+export async function getStaticPaths() {
+  const entries = await getCollection('chapters');
+  return entries.map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
+}
+const { entry } = Astro.props;
+const meta = chapter(entry.id)!;
+const { Content, headings } = await render(entry);
+const at = chapters.indexOf(meta);
+const prev = chapters[at - 1];
+const next = chapters[at + 1];
+const quiz = quizFor(meta.slug);
+const needs = meta.prerequisites.map(chapter).filter((c) => c !== undefined);
+const terms = glossary.map(({ id, term, short }) => ({ id, term, short }));
+---
+<Base title={meta.title} description={meta.summary}>
+  <div class="wrap reader">
+    <aside class="side chapters">
+      {sections.map((s) => (
+        <Fragment>
+          <h2>{s.title}</h2>
+          <ol>{chaptersIn(s.id).map((c) => <li><a href={`/learn/${c.slug}`} aria-current={c === meta ? 'page' : undefined}><span class="dot" data-done={c.slug}></span>{c.title}</a></li>)}</ol>
+        </Fragment>
+      ))}
+    </aside>
+    <article>
+      <div class="intro">
+        <h1>{meta.title}</h1>
+        <p>{meta.summary}</p>
+      </div>
+      <div class="outcomes">
+        <h2>After this chapter you can</h2>
+        <ul>{meta.outcomes.map((o) => <li>{o}</li>)}</ul>
+      </div>
+      {needs.length > 0 && <p class="small soft">Read first: {needs.map((c, i) => <Fragment>{i > 0 && ', '}<a href={`/learn/${c.slug}`}>{c.title}</a></Fragment>)}</p>}
+      <div class="prose" id="prose"><Content /></div>
+      {quiz.length > 0 && (
+        <section class="quiz" id="quiz">
+          <h2>Check yourself</h2>
+          {quiz.map((q) => (
+            <fieldset data-answer={q.answer}>
+              <legend>{q.q}</legend>
+              {q.options.map((o) => <button type="button" class="opt">{o}</button>)}
+              <p class="why note" aria-live="polite" hidden>{q.why}</p>
+            </fieldset>
+          ))}
+        </section>
+      )}
+      <div class="endbar">
+        {prev ? <a href={`/learn/${prev.slug}`}>Previous: {prev.title}</a> : <span />}
+        <button class="btn main" id="done" data-slug={meta.slug} type="button">Mark as complete</button>
+        {next && <a href={`/learn/${next.slug}`}>Next: {next.title}</a>}
+      </div>
+    </article>
+    <aside class="side toc">
+      <h2>On this page</h2>
+      <ul>{headings.filter((h) => h.depth === 2).map((h) => <li><a href={`#${h.slug}`}>{h.text}</a></li>)}{quiz.length > 0 && <li><a href="#quiz">Check yourself</a></li>}</ul>
+    </aside>
+  </div>
+  <script type="application/json" id="terms" set:html={JSON.stringify(terms).replace(/</g, '\\u003c')} />
+</Base>
+<script>
+  import '../../widgets/index.js';
+  import { load, toggle } from '../../scripts/store';
+
+  const paint = () => {
+    const { done } = load();
+    document.querySelectorAll<HTMLElement>('[data-done]').forEach((d) => d.classList.toggle('done', done.includes(d.dataset.done!)));
+    btn.textContent = done.includes(btn.dataset.slug!) ? 'Completed. Click to undo' : 'Mark as complete';
+  };
+  const btn = document.querySelector<HTMLButtonElement>('#done')!;
+  btn.addEventListener('click', () => { toggle('done', btn.dataset.slug!, !load().done.includes(btn.dataset.slug!)); paint(); });
+  paint();
+
+  document.querySelectorAll<HTMLFieldSetElement>('.quiz fieldset').forEach((f) => {
+    const opts = [...f.querySelectorAll<HTMLButtonElement>('.opt')];
+    const right = Number(f.dataset.answer);
+    opts.forEach((o, i) => o.addEventListener('click', () => {
+      opts.forEach((x) => (x.disabled = true));
+      opts[right].classList.add('right');
+      if (i !== right) o.classList.add('wrong');
+      const why = f.querySelector<HTMLElement>('.why')!;
+      why.prepend(i === right ? 'Correct. ' : 'Not quite. ');
+      why.hidden = false;
+    }));
+  });
+
+  // Turn the first use of each glossary term into a definition popover.
+  type T = { id: string; term: string; short: string };
+  const terms: T[] = JSON.parse(document.querySelector('#terms')!.textContent!);
+  const names = new Map<string, T>();
+  for (const t of terms) {
+    // "Pulse-width modulation (PWM)" matches as the full name and as "PWM".
+    const m = t.term.match(/^(.*?)\s*\((.+)\)$/);
+    for (const n of m ? [m[1], m[2]] : [t.term]) if (n.length > 1) names.set(n.toLowerCase(), t);
+  }
+  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`(?<![\\w-])(${[...names.keys()].sort((a, b) => b.length - a.length).map(esc).join('|')})(?![\\w-])`, 'gi');
+  const seen = new Set<string>();
+  const walker = document.createTreeWalker(document.querySelector('#prose')!, NodeFilter.SHOW_TEXT, (n) =>
+    n.parentElement!.closest('p, li') && !n.parentElement!.closest('a, code, svg, button, hw-widget, h2, h3, table') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT);
+  const nodes: Text[] = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode as Text);
+  if (names.size) for (const node of nodes) {
+    const out: (string | Node)[] = [];
+    let last = 0;
+    for (const m of node.data.matchAll(re)) {
+      const t = names.get(m[0].toLowerCase())!;
+      if (seen.has(t.id)) continue;
+      seen.add(t.id);
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'gl'; b.textContent = m[0];
+      b.addEventListener('click', (e) => { e.stopPropagation(); show(b, t); });
+      out.push(node.data.slice(last, m.index), b);
+      last = m.index + m[0].length;
+    }
+    if (out.length) node.replaceWith(...out, node.data.slice(last));
+  }
+  let pop: HTMLElement | undefined;
+  const hide = () => { pop?.remove(); pop = undefined; };
+  function show(b: HTMLElement, t: T) {
+    hide();
+    pop = document.createElement('div');
+    pop.className = 'gl-pop';
+    pop.setAttribute('role', 'status');
+    const strong = document.createElement('strong');
+    strong.textContent = t.term;
+    pop.append(strong, `: ${t.short}`);
+    document.body.append(pop);
+    const r = b.getBoundingClientRect();
+    pop.style.top = `${r.bottom + scrollY + 6}px`;
+    pop.style.left = `${Math.max(12, Math.min(r.left, innerWidth - pop.offsetWidth - 12))}px`;
+  }
+  document.addEventListener('click', hide);
+  document.addEventListener('keydown', (e) => e.key === 'Escape' && hide());
+</script>

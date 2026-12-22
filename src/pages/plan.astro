@@ -1,0 +1,66 @@
+---
+import Base from '../layouts/Base.astro';
+import { plan, chapter, chapters } from '../data';
+import widgets from '../data/widgets.json';
+
+// The plan text names chapters and interactives by id. Show their titles as links.
+const links = new Map([
+  ...chapters.map((c) => [c.slug, { href: `/learn/${c.slug}`, title: c.title }] as const),
+  ...widgets.map((w) => [w.id, { href: `/lab#${w.id}`, title: w.title }] as const),
+]);
+const ids = new RegExp(`(?<![\\w-])(${[...links.keys()].sort((a, b) => b.length - a.length).join('|')})(?![\\w-])`);
+const parts = (text: string) => text.replace(/ widgets?\b/g, '').split(ids).map((s) => links.get(s) ?? s);
+---
+<Base title="12-week plan">
+  <div class="wrap">
+    <div class="intro">
+      <h1>12-week plan</h1>
+      <p>About five hours each week, starting in January 2027. Each week ends with something you can see or measure. If a week takes two weeks, move the rest back.</p>
+      <p class="small" id="count"></p>
+    </div>
+    {plan.map((w) => (
+      <section class="week" id={`week-${w.week}`}>
+        <div class="num" aria-hidden="true">{w.week}</div>
+        <div>
+          <h2><span class="skip">Week {w.week}: </span>{w.title}</h2>
+          <p class="goal">{w.goal}</p>
+          <ul class="tasks">
+            {w.tasks.map((t, i) => <li><label><input type="checkbox" data-task={`w${w.week}-${i}`} /><span>{parts(t).map((x) => typeof x === 'string' ? x : <a href={x.href}>{x.title}</a>)}</span></label></li>)}
+          </ul>
+          <dl>
+            <dt>Done when</dt><dd>{w.done_when}</dd>
+            <dt>Spend</dt><dd>{w.spend}</dd>
+            <dt>Read</dt><dd>{w.chapters.map(chapter).filter((c) => c !== undefined).map((c, i) => <Fragment>{i > 0 && ', '}<a href={`/learn/${c.slug}`}>{c.title}</a></Fragment>)}</dd>
+          </dl>
+        </div>
+      </section>
+    ))}
+  </div>
+</Base>
+<style>
+  .week { display: grid; grid-template-columns: 6rem minmax(0, 1fr); border-top: 1px solid var(--line); padding-block: 2rem; }
+  .num { font: 780 3.6rem/0.9 var(--display); font-stretch: 100%; color: var(--pink-line); }
+  .week.done .num { color: var(--ink); }
+  .goal { margin-top: 0.4rem; max-width: 65ch; }
+  .tasks { list-style: none; padding: 0; margin: 1rem 0; max-width: 72ch; }
+  .tasks label { display: grid; grid-template-columns: auto 1fr; gap: 0.7rem; padding-block: 0.35rem; cursor: pointer; }
+  .tasks input { width: 1.1rem; height: 1.1rem; margin-top: 0.3rem; accent-color: var(--mat-fill); }
+  .tasks input:checked + span { color: var(--soft); text-decoration: line-through; }
+  dl { display: grid; grid-template-columns: 6rem 1fr; gap: 0.3rem 1rem; margin: 0; max-width: 72ch; }
+  dt { color: var(--soft); } dd { margin: 0; }
+  @media (max-width: 40rem) { .week { grid-template-columns: 1fr; gap: 0.6rem; } }
+</style>
+<script>
+  import { load, toggle } from '../scripts/store';
+  const boxes = [...document.querySelectorAll<HTMLInputElement>('[data-task]')];
+  const paint = () => {
+    document.querySelectorAll('.week').forEach((w) => w.classList.toggle('done', [...w.querySelectorAll('input')].every((i) => i.checked)));
+    document.querySelector('#count')!.textContent = `${boxes.filter((b) => b.checked).length} of ${boxes.length} tasks done`;
+  };
+  const { tasks } = load();
+  boxes.forEach((b) => {
+    b.checked = tasks.includes(b.dataset.task!);
+    b.addEventListener('change', () => { toggle('tasks', b.dataset.task!, b.checked); paint(); });
+  });
+  paint();
+</script>

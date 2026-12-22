@@ -1,0 +1,15 @@
+---
+import Base from '../../layouts/Base.astro';
+import ChapterList from '../../components/ChapterList.astro';
+import { chapters } from '../../data';
+const hours = Math.round(chapters.reduce((n, c) => n + c.minutes, 0) / 60);
+---
+<Base title="Chapters">
+  <div class="wrap">
+    <div class="intro">
+      <h1>Chapters</h1>
+      <p>{chapters.length} chapters, about {hours} hours of reading. The order matters most in the electronics section. You can read the other sections in any order.</p>
+    </div>
+    <ChapterList />
+  </div>
+</Base>

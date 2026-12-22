@@ -1,0 +1,13 @@
+[
+ {"id":"efuse","term":"Electronic fuse (eFuse)","short":"A one-time setting inside a chip. A bit can change from 0 to 1 but can never change back."},
+ {"id":"secure-boot","term":"Secure boot","short":"A chip feature that runs only firmware with a valid signature. On ESP32 chips, enabling it writes eFuses and is permanent."},
+ {"id":"pretooluse-hook","term":"PreToolUse hook","short":"A script that a coding agent's host program runs before each tool call. The script can inspect the request and block it."},
+ {"id":"stop-hook","term":"Stop hook","short":"A script that runs when a coding agent tries to finish. It can send the agent back to work, for example to measure a new build."},
+ {"id":"deny-rule","term":"Deny rule","short":"A permission setting that refuses tool calls that match a pattern. It matches the text of a command and not its intent."},
+ {"id":"closed-loop-firmware","term":"Closed firmware loop","short":"A cycle in which an agent edits, builds, flashes, observes the real device and repeats."},
+ {"id":"firmware-hash","term":"Firmware hash","short":"A short fingerprint calculated from a firmware file. It shows whether the board runs the build that you think it runs."},
+ {"id":"planted-fault","term":"Planted fault (fault-injection test)","short":"A test method in which you cause a fault on purpose to see if the system detects or survives it."},
+ {"id":"footprint","term":"Footprint","short":"The copper pad pattern on a circuit board for one part. It must match the real part."},
+ {"id":"netlist","term":"Netlist","short":"The list of all electrical connections in a design. It shows which pins connect to each other."},
+ {"id":"code-as-pcb","term":"Code-as-PCB","short":"A way to describe a circuit board in a text language, so that you can diff it and an agent can edit it."}
+]

@@ -1,0 +1,826 @@
+{
+  "site_title": "Hardware From Zero",
+  "tagline": "A field guide to electronics, boards, firmware, enclosures and the Shenzhen scene, for people who write software.",
+  "sections": [
+    {
+      "id": "scene",
+      "title": "The scene",
+      "purpose": "Why hardware work feels different from software work, what Shenzhen is, what people build in 2026, and the open smart ring that returns in every later section."
+    },
+    {
+      "id": "concepts",
+      "title": "Physical concepts",
+      "purpose": "The electrical ideas, in the order that you need them. You start with a safe bench and one LED, and finish with sensors and radio."
+    },
+    {
+      "id": "boards-and-firmware",
+      "title": "Boards and firmware",
+      "purpose": "How a breadboard circuit becomes a board that a factory makes, and how to write, flash and debug the firmware that runs on it."
+    },
+    {
+      "id": "objects",
+      "title": "Mechanical design",
+      "purpose": "CAD, 3D printing and tolerances: how a bare board becomes a finished object, and what changes when a factory makes the case."
+    },
+    {
+      "id": "agents-and-reverse-engineering",
+      "title": "Agents and reverse engineering",
+      "purpose": "Where coding agents help with hardware, where they fail, and how to control them. Then how to study devices that you own."
+    },
+    {
+      "id": "product-and-shenzhen",
+      "title": "Products and Shenzhen",
+      "purpose": "The steps from one prototype to a small batch, and how to plan a useful first visit to Shenzhen."
+    }
+  ],
+  "chapters": [
+    {
+      "slug": "start-here",
+      "section": "scene",
+      "title": "How hardware work differs from software work",
+      "summary": "The mental model for the whole site: slow and costly iteration, faults outside the code, measurement as proof, and the rules for year one.",
+      "outcomes": [
+        "Explain why a hardware iteration costs days and money, and how that changes working habits",
+        "Name the five places a fault can be: code, wiring, power, solder joint, chip revision",
+        "State the year-one safety limits: low voltage only, no mains, no lithium cells at first",
+        "State the main agent rule: no hardware claim without a measurement that the agent cannot edit"
+      ],
+      "research_files": [
+        "firmware-and-mcus.md",
+        "agents-for-hardware.md",
+        "lab-kit-and-safety.md",
+        "pcb-design-and-fab.md"
+      ],
+      "prerequisites": [],
+      "widgets": [],
+      "minutes": 15
+    },
+    {
+      "slug": "shenzhen-scene",
+      "section": "scene",
+      "title": "Shenzhen: why supplier density matters",
+      "summary": "What Shenzhen and Huaqiangbei are, the history of shanzhai and gongkai, the companies and spaces to know, and the 2026 AI hardware boom, with source quality stated.",
+      "outcomes": [
+        "Explain why short distance between suppliers shortens the test loop",
+        "Define shanzhai and gongkai and say why gongkai is not open source",
+        "Name the main companies and what each shows a beginner",
+        "Describe the 2026 AI-device trend and how agents appear in it",
+        "Say why you do not need to travel to start"
+      ],
+      "research_files": [
+        "shenzhen-scene-now.md",
+        "people-and-communities.md"
+      ],
+      "prerequisites": [
+        "start-here"
+      ],
+      "widgets": [],
+      "minutes": 20
+    },
+    {
+      "slug": "what-people-build",
+      "section": "scene",
+      "title": "What people build in 2026, and what 'open' means",
+      "summary": "Five patterns in current open hardware, a way to read any project by its four layers and its difficulty, and which projects make good first steps.",
+      "outcomes": [
+        "Name the five 2026 patterns with one example each",
+        "Check the four layers of openness (firmware, software, electronics, mechanics) and the licence of a project",
+        "Rate a project on the 1 to 4 difficulty scale and pick a first one",
+        "Describe three ways agents appear: device brain, control surface, firmware author"
+      ],
+      "research_files": [
+        "ai-gadgets-and-what-people-build.md",
+        "oura-clone-and-open-wearables.md"
+      ],
+      "prerequisites": [
+        "start-here"
+      ],
+      "widgets": [],
+      "minutes": 18
+    },
+    {
+      "slug": "ring-case-study",
+      "section": "scene",
+      "title": "Case study: the open smart ring",
+      "summary": "The Aura Ring by HeyPCB (released 2026-12-21) and the other open rings: what is published, what is not proven, and a map of its nine subsystems to the chapters of this site.",
+      "outcomes": [
+        "State which project is the likely 'open-source Oura clone' and how sure that is",
+        "Separate what Aura publishes from what has been built and tested (nothing has)",
+        "List the nine subsystems of a smart ring and the concept behind each",
+        "Explain why a ring is a difficulty-4 object and not a first build",
+        "Use the Onion Ring, smart-ring and Open Ring projects as comparison reading"
+      ],
+      "research_files": [
+        "oura-clone-and-open-wearables.md",
+        "people-and-communities.md",
+        "ai-gadgets-and-what-people-build.md"
+      ],
+      "prerequisites": [
+        "start-here"
+      ],
+      "widgets": [],
+      "minutes": 22
+    },
+    {
+      "slug": "bench-and-safety",
+      "section": "concepts",
+      "title": "Your bench: tools, measurement and safety",
+      "summary": "How to use the first tools (multimeter, breadboard, soldering iron), in which order to buy the others and why, and the safety rules for fumes, lead, batteries, mains and static.",
+      "outcomes": [
+        "Measure voltage, resistance and continuity with a multimeter and say what each mode does to the circuit",
+        "Draw which breadboard holes are connected",
+        "Make and inspect a through-hole solder joint",
+        "Explain why a current-limited bench supply protects a new board",
+        "Apply the safety rules for fumes, lead, eyes, lithium cells, mains and ESD"
+      ],
+      "research_files": [
+        "lab-kit-and-safety.md"
+      ],
+      "prerequisites": [
+        "start-here"
+      ],
+      "widgets": [],
+      "minutes": 20
+    },
+    {
+      "slug": "voltage-current-power",
+      "section": "concepts",
+      "title": "Voltage, current, resistance, power and ground",
+      "summary": "The four quantities and the idea of a current loop, taught with one LED, one resistor and a multimeter.",
+      "outcomes": [
+        "Use V = I x R and P = V x I on a real circuit",
+        "Calculate and choose a series resistor for an LED",
+        "Explain ground as a chosen 0 V reference and as a return conductor",
+        "Predict the error caused by shared ground resistance",
+        "Explain why two boards need a common ground"
+      ],
+      "research_files": [
+        "electronics-fundamentals.md",
+        "lab-kit-and-safety.md"
+      ],
+      "prerequisites": [
+        "bench-and-safety"
+      ],
+      "widgets": [
+        "led-resistor"
+      ],
+      "minutes": 18
+    },
+    {
+      "slug": "digital-and-analog-pins",
+      "section": "concepts",
+      "title": "Pins: logic levels, pull-ups, dividers, ADC and PWM",
+      "summary": "How a microcontroller pin reads and drives the outside world, what damages it, and how to convert between voltages and numbers.",
+      "outcomes": [
+        "Read logic thresholds and absolute maximum values from a datasheet",
+        "Add a pull-up or pull-down and explain a floating input",
+        "Design a voltage divider and predict the effect of a load",
+        "Choose a level-shifting method for a given signal",
+        "Convert an ADC code to volts and state why resolution is not accuracy",
+        "Explain PWM duty cycle and why a pin cannot drive a motor directly"
+      ],
+      "research_files": [
+        "electronics-fundamentals.md",
+        "firmware-and-mcus.md",
+        "agents-for-hardware.md",
+        "pcb-design-and-fab.md"
+      ],
+      "prerequisites": [
+        "voltage-current-power"
+      ],
+      "widgets": [
+        "voltage-divider"
+      ],
+      "minutes": 22
+    },
+    {
+      "slug": "capacitors-diodes-mosfets",
+      "section": "concepts",
+      "title": "Capacitors, diodes and MOSFET switches",
+      "summary": "The three part types that make real boards stable and let a small pin control a larger load: decoupling and RC timing, one-way conduction and clamping, and low-side switching.",
+      "outcomes": [
+        "Explain what a decoupling capacitor does and why its position matters more than its value",
+        "Calculate an RC time constant and a reset delay",
+        "Place a flyback diode correctly across a coil",
+        "Choose a logic-level N-channel MOSFET from RDS(on) at the real gate voltage",
+        "Explain DC-bias loss in ceramic capacitors as a known agent failure"
+      ],
+      "research_files": [
+        "electronics-fundamentals.md",
+        "agents-for-hardware.md",
+        "oura-clone-and-open-wearables.md"
+      ],
+      "prerequisites": [
+        "digital-and-analog-pins"
+      ],
+      "widgets": [
+        "rc-curve"
+      ],
+      "minutes": 22
+    },
+    {
+      "slug": "power-and-batteries",
+      "section": "concepts",
+      "title": "Power: regulators, lithium cells and the power budget",
+      "summary": "How a device gets a steady voltage, how lithium cells are charged and protected, and how average current decides battery life. The ring shows why sleep current controls the whole design.",
+      "outcomes": [
+        "Calculate LDO heat and efficiency and compare with a buck converter",
+        "Describe the five power blocks: cell, protection, charger, regulator, fuel gauge",
+        "Compute average current and battery life from a duty cycle",
+        "State the lithium handling rules and why the first projects are USB powered",
+        "Explain the ring's 18 mAh over 6 days arithmetic"
+      ],
+      "research_files": [
+        "electronics-fundamentals.md",
+        "firmware-and-mcus.md",
+        "oura-clone-and-open-wearables.md",
+        "lab-kit-and-safety.md"
+      ],
+      "prerequisites": [
+        "capacitors-diodes-mosfets"
+      ],
+      "widgets": [
+        "regulator-heat",
+        "power-budget"
+      ],
+      "minutes": 24
+    },
+    {
+      "slug": "buses-and-datasheets",
+      "section": "concepts",
+      "title": "Buses, schematics and datasheets",
+      "summary": "How chips talk over UART, I2C, SPI and USB, how to see the traffic with a logic analyser, and how to read the two documents every design depends on.",
+      "outcomes": [
+        "Compare UART, I2C, SPI and USB by wires, use and speed",
+        "Size I2C pull-ups from the specification formulas",
+        "Add the two 5.1 kohm CC resistors a USB-C device needs",
+        "Capture and decode a bus with a logic analyser",
+        "Read a datasheet in the correct order and a schematic by nets"
+      ],
+      "research_files": [
+        "electronics-fundamentals.md",
+        "firmware-and-mcus.md",
+        "agents-for-hardware.md",
+        "lab-kit-and-safety.md"
+      ],
+      "prerequisites": [
+        "digital-and-analog-pins"
+      ],
+      "widgets": [
+        "bus-waveform"
+      ],
+      "minutes": 24
+    },
+    {
+      "slug": "sensors-and-signals",
+      "section": "concepts",
+      "title": "Sensors and signals: what the ring measures",
+      "summary": "Optical pulse sensing, motion and temperature, explained through the ring's sensor chain. Sampling, noise and filtering are mostly software, so this is where a developer contributes first.",
+      "outcomes": [
+        "Explain how PPG turns light into a pulse signal and what the analog front end does",
+        "Explain why motion noise and optical leakage are the hard problems",
+        "Tell an accelerometer from a 6-axis IMU and say why one stays off",
+        "Explain why the chip is the easy part of skin temperature",
+        "Read real ring data from a USD 20 Colmi ring with no soldering"
+      ],
+      "research_files": [
+        "oura-clone-and-open-wearables.md"
+      ],
+      "prerequisites": [
+        "buses-and-datasheets",
+        "ring-case-study"
+      ],
+      "widgets": [
+        "ppg-signal"
+      ],
+      "minutes": 22
+    },
+    {
+      "slug": "radio-and-antennas",
+      "section": "concepts",
+      "title": "Radio, antennas, wireless charging and ESD",
+      "summary": "Why frequency changes how copper behaves, why beginners use certified radio modules, what the ring's antenna and charging coil must solve, and where static protection goes.",
+      "outcomes": [
+        "Explain impedance as frequency-dependent and name the two controlled values on a hobby board",
+        "Apply antenna keep-out rules for a module",
+        "Explain why a metal ring shell is a hard radio and charging problem",
+        "Say what a module's certification does and does not cover",
+        "Place ESD protection at the connector"
+      ],
+      "research_files": [
+        "electronics-fundamentals.md",
+        "oura-clone-and-open-wearables.md",
+        "prototype-to-product-and-visiting.md",
+        "firmware-and-mcus.md"
+      ],
+      "prerequisites": [
+        "capacitors-diodes-mosfets",
+        "buses-and-datasheets"
+      ],
+      "widgets": [],
+      "minutes": 22
+    },
+    {
+      "slug": "pcb-design",
+      "section": "boards-and-firmware",
+      "title": "PCB design: from schematic to layout",
+      "summary": "The vocabulary, the KiCad workflow, layer stackups, design rules and the mistakes that kill first boards. The ring's flex board shows the far end of the difficulty range.",
+      "outcomes": [
+        "Define schematic, footprint, layout, ERC, DRC, Gerber, BOM and CPL",
+        "Follow the ten-step workflow from requirements to export",
+        "Set beginner design rules above the factory minimum",
+        "Check a footprint against a datasheet drawing",
+        "Explain 2-layer, 4-layer, flex and rigid-flex boards and why the ring is hard to make",
+        "Design for bring-up: test points, power LED, isolating link, debug header"
+      ],
+      "research_files": [
+        "pcb-design-and-fab.md",
+        "oura-clone-and-open-wearables.md",
+        "electronics-fundamentals.md",
+        "agents-for-hardware.md"
+      ],
+      "prerequisites": [
+        "buses-and-datasheets",
+        "radio-and-antennas"
+      ],
+      "widgets": [],
+      "minutes": 28
+    },
+    {
+      "slug": "ordering-and-bring-up",
+      "section": "boards-and-firmware",
+      "title": "Ordering, assembly and first power-on",
+      "summary": "Where to order boards, how factory assembly is priced, what customs and the Chinese New Year do to a schedule, how to solder surface-mount parts, and a safe bring-up procedure.",
+      "outcomes": [
+        "Choose between a China fab, AISLER and OSH Park for your country",
+        "Estimate a JLCPCB Economic assembly order and reduce it by part choice",
+        "Plan an order around the 2027 Spring Festival",
+        "Assemble a one-sided SMD board with stencil, paste and hot plate",
+        "Run the eight-step bring-up procedure with a current limit"
+      ],
+      "research_files": [
+        "pcb-design-and-fab.md",
+        "lab-kit-and-safety.md",
+        "prototype-to-product-and-visiting.md",
+        "shenzhen-scene-now.md",
+        "agents-for-hardware.md"
+      ],
+      "prerequisites": [
+        "pcb-design"
+      ],
+      "widgets": [
+        "build-cost"
+      ],
+      "minutes": 26
+    },
+    {
+      "slug": "microcontrollers-and-frameworks",
+      "section": "boards-and-firmware",
+      "title": "Microcontrollers: chips, boards and frameworks",
+      "summary": "What an MCU, a module and a dev board are, how the main chip families differ, and which framework to start with and why.",
+      "outcomes": [
+        "Tell an MCU from a module and from a dev board",
+        "Choose between ESP32, RP2350, nRF, STM32 and CH32V for a given goal",
+        "Explain why this site starts with ESP32-S3 and ESP-IDF, and its weaknesses",
+        "Describe ESP-IDF, Arduino, PlatformIO, MicroPython, Zephyr, Embassy and TinyGo in one line each",
+        "Pin the chip, chip revision, board and SDK version for an agent"
+      ],
+      "research_files": [
+        "firmware-and-mcus.md",
+        "oura-clone-and-open-wearables.md"
+      ],
+      "prerequisites": [
+        "start-here"
+      ],
+      "widgets": [],
+      "minutes": 22
+    },
+    {
+      "slug": "firmware-concepts-and-debugging",
+      "section": "boards-and-firmware",
+      "title": "Firmware concepts, debugging, BLE and Wi-Fi",
+      "summary": "The ideas that are new for a web developer (interrupts, RTOS tasks, watchdog, bootloader, OTA, sleep), a debugging ladder from serial output to power profiler, and the data models of BLE and Wi-Fi.",
+      "outcomes": [
+        "Write a correct interrupt handler pattern and explain why it must be short",
+        "Explain RTOS tasks, stack sizes and priority starvation",
+        "Describe the boot sequence, partitions and safe OTA with rollback",
+        "Use the debugging ladder in order and stop at the lowest step that answers the question",
+        "Describe a BLE device as services and characteristics and inspect it from a phone",
+        "List the commands an agent must never run without review"
+      ],
+      "research_files": [
+        "firmware-and-mcus.md",
+        "agents-for-hardware.md",
+        "oura-clone-and-open-wearables.md"
+      ],
+      "prerequisites": [
+        "microcontrollers-and-frameworks",
+        "buses-and-datasheets"
+      ],
+      "widgets": [],
+      "minutes": 28
+    },
+    {
+      "slug": "cad-and-3d-printing",
+      "section": "objects",
+      "title": "CAD and 3D printing for people who write code",
+      "summary": "The mental model of mechanical design, the CAD tools and their licence limits, code CAD with agents, print processes and materials, and the idea with no software equivalent: tolerance.",
+      "outcomes": [
+        "Answer the five questions of an enclosure design",
+        "Choose a CAD tool with its licence limits in view",
+        "Explain B-rep, mesh, STEP and STL and why STEP is kept in the repo",
+        "Choose a print process and material for a part",
+        "Design a fit with clearance from a measured tolerance and a test coupon"
+      ],
+      "research_files": [
+        "mechanical-cad-and-enclosures.md",
+        "agents-for-hardware.md"
+      ],
+      "prerequisites": [
+        "start-here"
+      ],
+      "widgets": [
+        "fit-clearance"
+      ],
+      "minutes": 25
+    },
+    {
+      "slug": "enclosures",
+      "section": "objects",
+      "title": "Enclosures: fit, fasteners, features and factory processes",
+      "summary": "How to hold the board, pass ports, buttons and light through the wall, manage heat, and what changes when the case is machined or injection moulded. The ring's titanium shell is the extreme example.",
+      "outcomes": [
+        "Design board and case together from a STEP export",
+        "Choose between self-tapping screws, captive nuts, heat-set inserts and snap fits",
+        "Design a button plunger, a light pipe and a port opening",
+        "Estimate and measure device heat against skin-contact limits",
+        "Explain draft, uniform walls, undercuts, T1 samples and MOQ for moulding",
+        "Apply the seven-point DFM checklist"
+      ],
+      "research_files": [
+        "mechanical-cad-and-enclosures.md",
+        "oura-clone-and-open-wearables.md",
+        "prototype-to-product-and-visiting.md",
+        "agents-for-hardware.md"
+      ],
+      "prerequisites": [
+        "cad-and-3d-printing",
+        "pcb-design"
+      ],
+      "widgets": [
+        "build-cost"
+      ],
+      "minutes": 28
+    },
+    {
+      "slug": "agents-for-hardware",
+      "section": "agents-and-reverse-engineering",
+      "title": "Coding agents for hardware: what works and how to control it",
+      "summary": "The evidence for agents in firmware, PCB design and CAD in late 2026, the failure modes that damage hardware, and a workflow with checks the agent cannot edit.",
+      "outcomes": [
+        "State which hardware tasks agents do well and which they do badly, with evidence quality",
+        "Build a closed firmware loop: build, flash one named board, capture serial, measure",
+        "Write deny rules and hooks for eFuse, erase, recover and power-output commands",
+        "Review an agent-made schematic and layout so that a clean DRC is not taken as proof",
+        "Read benchmark numbers with their limits"
+      ],
+      "research_files": [
+        "agents-for-hardware.md",
+        "firmware-and-mcus.md",
+        "people-and-communities.md",
+        "electronics-fundamentals.md",
+        "prototype-to-product-and-visiting.md"
+      ],
+      "prerequisites": [
+        "firmware-concepts-and-debugging",
+        "pcb-design"
+      ],
+      "widgets": [],
+      "minutes": 30
+    },
+    {
+      "slug": "reverse-engineering",
+      "section": "agents-and-reverse-engineering",
+      "title": "Reverse engineering devices that you own",
+      "summary": "The usual sequence from teardown to firmware analysis and Bluetooth capture, the tools, the legal limits, and cheap gadgets that make good first targets.",
+      "outcomes": [
+        "Follow the seven-step sequence on a cheap connected gadget",
+        "Find and use a UART console safely",
+        "Read an SPI flash chip and inspect the image with binwalk and Ghidra",
+        "Capture BLE traffic from your own device",
+        "State the legal limits in the US and EU at overview level and the practical rules",
+        "Describe coordinated disclosure"
+      ],
+      "research_files": [
+        "hardware-security-and-reverse-engineering.md",
+        "oura-clone-and-open-wearables.md"
+      ],
+      "prerequisites": [
+        "buses-and-datasheets",
+        "firmware-concepts-and-debugging"
+      ],
+      "widgets": [],
+      "minutes": 28
+    },
+    {
+      "slug": "prototype-to-product",
+      "section": "product-and-shenzhen",
+      "title": "From one prototype to a small batch",
+      "summary": "Build stages, the money words, one real set of numbers from a 300-unit product, how to work with factories, what certification and battery rules require, and how small makers sell.",
+      "outcomes": [
+        "Name the stages from proof of concept to mass production and scale them to a 100 to 500 unit run",
+        "Calculate landed cost and explain why price should be a multiple of it",
+        "Describe a test jig and why test points go on the first board",
+        "State what a certified radio module covers in the US and EU, and what it does not",
+        "List the EU dates that affect a connected product (RED cybersecurity, CRA, Battery Regulation)",
+        "Choose a licence for hardware, firmware and documentation"
+      ],
+      "research_files": [
+        "prototype-to-product-and-visiting.md",
+        "shenzhen-scene-now.md",
+        "mechanical-cad-and-enclosures.md",
+        "pcb-design-and-fab.md",
+        "oura-clone-and-open-wearables.md"
+      ],
+      "prerequisites": [
+        "ordering-and-bring-up",
+        "enclosures"
+      ],
+      "widgets": [
+        "build-cost"
+      ],
+      "minutes": 28
+    },
+    {
+      "slug": "visiting-shenzhen",
+      "section": "product-and-shenzhen",
+      "title": "A first trip to Shenzhen in 2027",
+      "summary": "When to go, how entry works for different passports, payments and internet, how to use Huaqiangbei and factory visits, what a week costs, and what you may carry home.",
+      "outcomes": [
+        "Decide whether and when a trip is useful for you",
+        "Find the entry route for your passport and know what to confirm officially",
+        "Prepare payments, connectivity and offline material before arrival",
+        "Shop at Huaqiangbei with a parts list and visit a factory with correct manners",
+        "Plan a one-week programme and a budget",
+        "Apply battery and export rules when you pack"
+      ],
+      "research_files": [
+        "prototype-to-product-and-visiting.md",
+        "shenzhen-scene-now.md",
+        "people-and-communities.md"
+      ],
+      "prerequisites": [
+        "shenzhen-scene",
+        "prototype-to-product"
+      ],
+      "widgets": [],
+      "minutes": 26
+    }
+  ],
+  "plan": [
+    {
+      "week": 1,
+      "title": "First light (4 to 10 January 2027)",
+      "goal": "Have a working bench and a real circuit: an LED on a breadboard that blinks from firmware you flashed, with a current that you predicted and measured.",
+      "tasks": [
+        "Before 4 January if possible: order the first tier of the kit list from a shop in your own country (iron, stand, lead-free solder, cutters, safety glasses, multimeter, breadboard, jumper wires, parts kit, two ESP32-S3 dev boards, data-capable USB cable). Add an 8-channel logic analyser, an I2C temperature sensor breakout and a logic-level MOSFET now, because shops in China slow down from mid-January",
+        "Read: start-here, ring-case-study, bench-and-safety, voltage-current-power",
+        "Set up the bench: fume fan or open window, glasses, heat-proof surface",
+        "Meter exercise: measure the USB 5 V pin, five resistors and breadboard continuity; draw which holes connect before you test",
+        "Flash the board (MicroPython is acceptable this week) and read the complete boot log",
+        "Use the led-resistor widget, build the LED circuit, measure the resistor voltage, compute the current",
+        "Create the project git repository with HARDWARE.md (board, chip revision, SDK version, pin table) and the agent rules file"
+      ],
+      "done_when": "The LED blinks from your own firmware, the measured current is within 10% of the predicted value, and a photo plus the two numbers are committed to the repository.",
+      "chapters": [
+        "start-here",
+        "ring-case-study",
+        "bench-and-safety",
+        "voltage-current-power"
+      ],
+      "spend": "About USD 150 to 200: starter kit about 125 to 160 (planning figure with estimates), plus logic analyser about 10 to 15, sensor breakout and MOSFET about 10 (estimates)."
+    },
+    {
+      "week": 2,
+      "title": "Pins and the agent loop (11 to 17 January)",
+      "goal": "Understand what a pin can do and set up a closed build, flash and observe loop for your coding agent with safety rules.",
+      "tasks": [
+        "Read: digital-and-analog-pins, microcontrollers-and-frameworks, shenzhen-scene",
+        "Install ESP-IDF 6.x, pin the version in HARDWARE.md, and add the ESP-IDF MCP server to your agent",
+        "Write a capture script that resets the board, records serial output for N seconds and exits; give it to the agent",
+        "Add deny rules and a PreToolUse hook for eFuse, erase-flash, recover and secure-boot commands",
+        "Build a voltage divider, predict and measure; then read a potentiometer with the ADC and compare code with volts",
+        "Button with pull-up; then remove the pull-up and record what the input does",
+        "PWM dimming of the LED; rebuild week 1 blink in ESP-IDF through the agent loop"
+      ],
+      "done_when": "The agent can build, flash and show serial output without your help, a blocked eFuse command is logged by the hook, and your divider and ADC measurements are within a few percent of prediction.",
+      "chapters": [
+        "digital-and-analog-pins",
+        "microcontrollers-and-frameworks",
+        "shenzhen-scene"
+      ],
+      "spend": "USD 0."
+    },
+    {
+      "week": 3,
+      "title": "Buses, a sensor and the logic analyser (18 to 24 January)",
+      "goal": "Read a real sensor over I2C, see the traffic on the wire, and read a datasheet in the correct order.",
+      "tasks": [
+        "Read: buses-and-datasheets, sensors-and-signals, what-people-build",
+        "Read the sensor datasheet in order: absolute maximum, operating conditions, pinout, application circuit",
+        "Wire the I2C temperature sensor, scan the bus, read a value; then unplug SDA and study the error",
+        "Capture I2C and UART with the logic analyser in PulseView and match the bytes to your log; then set a wrong baud rate",
+        "Use the bus-waveform and ppg-signal widgets",
+        "Optional: buy a Colmi R02 ring and log its heart-rate data with the Python client",
+        "Last date to order anything from China that you need before late February"
+      ],
+      "done_when": "A PulseView capture with decoded I2C bytes that match the firmware log is saved in the repository, with a short note on the fault you caused on purpose.",
+      "chapters": [
+        "buses-and-datasheets",
+        "sensors-and-signals",
+        "what-people-build"
+      ],
+      "spend": "USD 0 to 25 (optional Colmi ring about USD 20)."
+    },
+    {
+      "week": 4,
+      "title": "Solder, switch a load, build version 0 (25 to 31 January)",
+      "goal": "Learn to solder and build the first complete version of the project on perfboard: a USB-powered desk status light with one sensor and one button. This unit is also the fallback if the custom board is late.",
+      "tasks": [
+        "Read: capacitors-diodes-mosfets, power-and-batteries",
+        "Soldering practice: headers, then 30 perfboard joints; desolder five with braid",
+        "MOSFET exercise: switch a small motor or LED strip with a flyback diode; name the maximum ratings that matter",
+        "Build version 0 on perfboard: ESP32-S3 board in sockets, I2C sensor, one button, one to three LEDs with resistors",
+        "Check each joint with continuity before power; power from USB",
+        "Use the regulator-heat and power-budget widgets with your board's values; measure USB current if you have a USB meter",
+        "Write the specification of the final device in the repository: functions, pass criteria, pin table"
+      ],
+      "done_when": "The perfboard unit runs for one hour from a USB charger with no computer attached, shows sensor state on the LEDs and reacts to the button.",
+      "chapters": [
+        "capacitors-diodes-mosfets",
+        "power-and-batteries"
+      ],
+      "spend": "USD 0 to 20 (perfboard, headers, USB current meter: estimates)."
+    },
+    {
+      "week": 5,
+      "title": "Schematic week (1 to 7 February; Chinese New Year is 6 February)",
+      "goal": "Draw the schematic of a 2-layer carrier board for a small certified module board (for example a XIAO ESP32-S3) with the sensor, button, LEDs, test points and mounting holes.",
+      "tasks": [
+        "Read: radio-and-antennas, pcb-design, firmware-concepts-and-debugging",
+        "Complete a KiCad LED tutorial board by hand, no autorouting",
+        "Study the Raspberry Pi 'Hardware design with RP2350' document and your module board's schematic; explain each part",
+        "Choose parts first: check stock at LCSC, prefer Basic parts, save every datasheet in the repository",
+        "Draw the schematic, run ERC, assign footprints and check each against the datasheet drawing",
+        "Add test points on each rail, a power LED and a debug or serial header",
+        "Firmware in parallel: expose the sensor as a BLE GATT service and read it from a phone",
+        "Do not order from a China fab this week: the official holiday is 5 to 13 February"
+      ],
+      "done_when": "ERC is clean with no disabled checks, every footprint has a datasheet page reference in the repository, and the BLE service is readable from a phone.",
+      "chapters": [
+        "radio-and-antennas",
+        "pcb-design",
+        "firmware-concepts-and-debugging"
+      ],
+      "spend": "USD 0."
+    },
+    {
+      "week": 6,
+      "title": "Layout and review (8 to 14 February; holiday until 13 February)",
+      "goal": "Finish the layout and get it reviewed by a second model, by a person and by a paper test.",
+      "tasks": [
+        "Read: ordering-and-bring-up, agents-for-hardware",
+        "Set design rules first: 0.2 mm trace and space, 0.3 mm via hole, 0.5 mm copper to edge; add a ground plane on the bottom layer",
+        "Place connectors and mounting holes first, then the module with its antenna at the board edge and no copper in the keep-out",
+        "Route by hand; run DRC with the schematic parity check from kicad-cli and confirm that no rule is disabled",
+        "Review 1: a second model in a fresh session checks the netlist pin by pin against the datasheets, with page citations",
+        "Review 2: post schematic and layout on the KiCad forum or another review community",
+        "Review 3: print the board at 1:1 on paper and place the real parts on it",
+        "Export Gerbers, drill, BOM and position files; inspect the 3D view"
+      ],
+      "done_when": "DRC is clean, the paper test shows that every part fits its footprint, and all review findings are fixed or written down as accepted.",
+      "chapters": [
+        "ordering-and-bring-up",
+        "agents-for-hardware"
+      ],
+      "spend": "USD 0."
+    },
+    {
+      "week": 7,
+      "title": "Order the board, start CAD (15 to 21 February)",
+      "goal": "Order five boards and begin mechanical design while they are made.",
+      "tasks": [
+        "Read the current holiday and lead-time notices of the fab on the day you order; expect a queue after the holiday",
+        "Get two live quotes with shipping and duty to your address: one China fab (JLCPCB or similar) and one local fab (OSH Park in the US, AISLER in the EU); record both",
+        "Decide: factory assembly of the SMD parts (2 to 5 boards, Economic) or bare boards plus stencil. If the China quote shows delivery after 12 March, use the local fab",
+        "Check the Gerber preview and the placement preview for rotation of polarised parts, then order",
+        "Use the build-cost widget (panel A) and compare with the real quote",
+        "Read: cad-and-3d-printing; measure the perfboard unit and the module board with callipers",
+        "Learn sketch, constraint, extrude and fillet in one GUI CAD tool for two evenings"
+      ],
+      "done_when": "An order confirmation for five boards is in the repository with the two quotes, and you have a calliper-measured dimension table for the board and parts.",
+      "chapters": [
+        "ordering-and-bring-up",
+        "cad-and-3d-printing"
+      ],
+      "spend": "About USD 60 to 150 for the board order with assembly, shipping and duty (opinion-based budget; bare boards cost much less), plus digital callipers about USD 15 to 30 (estimate)."
+    },
+    {
+      "week": 8,
+      "title": "Enclosure version 1 (22 to 28 February)",
+      "goal": "Design and print a first case around the board's STEP export, and learn your printer's real tolerance.",
+      "tasks": [
+        "Read: enclosures",
+        "Decide how to print: own printer (for example a Bambu Lab A1 mini at about USD 199), a makerspace, or a print service",
+        "Print the tolerance coupon (pins and holes with 0.1 to 0.5 mm gaps) and record the result; enter it in the fit-clearance widget",
+        "Export the board from KiCad as STEP and import it into the CAD model",
+        "Write the case in build123d with the agent: every dimension a named variable with its source; assert wall thickness and no overlap with the board solid",
+        "Version 1: tray, lid with four M3 heat-set inserts or screws, USB opening sized for the plug body, button plunger, thin light spot",
+        "Look at cross-sections before printing; print and fit the perfboard unit or a paper dummy of the board"
+      ],
+      "done_when": "A printed case closes with screws, a USB cable plugs in fully, and the repository holds the CAD source, the STEP export and the coupon result.",
+      "chapters": [
+        "enclosures"
+      ],
+      "spend": "USD 20 to 60 for filament, inserts and screws, or a print service order (estimates); plus about USD 200 to 260 if you buy a printer."
+    },
+    {
+      "week": 9,
+      "title": "Buffer week: firmware complete, first reverse engineering (1 to 7 March)",
+      "goal": "Finish the firmware on the version 0 unit while the boards are in transit, and try reverse engineering on a safe target.",
+      "tasks": [
+        "Read: reverse-engineering",
+        "Finish firmware features against the specification: status display, button, BLE service, self-test log with pass and fail lines",
+        "Add OTA with rollback and ship one deliberately broken build to prove recovery",
+        "Write the bring-up test programs in advance: LED, button, I2C scan, sensor, radio",
+        "Do the first three Microcorruption levels",
+        "On a Colmi ring or another BLE device you own, list the GATT services and match two characteristics to documented fields",
+        "If the boards have arrived early, start week 10"
+      ],
+      "done_when": "All specification items pass on the version 0 unit with measured evidence, rollback works, and the bring-up programs are ready.",
+      "chapters": [
+        "reverse-engineering"
+      ],
+      "spend": "USD 0 to 45 (optional Bus Pirate 5 at about USD 42.50; not needed for the plan)."
+    },
+    {
+      "week": 10,
+      "title": "Bring-up (8 to 14 March)",
+      "goal": "Power the custom board for the first time in a controlled way and get every block working.",
+      "tasks": [
+        "Inspect all boards for bridges, missing parts and rotation before power",
+        "Continuity check: no power rail shorted to ground",
+        "Solder headers and any hand-placed parts; if you chose stencil assembly, paste and reflow now",
+        "First power with a current limit (bench supply at about 100 mA, or a USB current meter and a finger on the regulator); watch current and heat",
+        "Measure every rail; read the chip ID before flashing",
+        "Run the bring-up programs one block at a time",
+        "Write a fault log: each fault, cause, fix and the change for revision 2",
+        "If the boards are not here by 12 March: finish the project with the version 0 unit in the case and do this week when they arrive"
+      ],
+      "done_when": "At least one custom board passes every bring-up program, and the fault log lists each difference from the design.",
+      "chapters": [
+        "ordering-and-bring-up",
+        "firmware-concepts-and-debugging"
+      ],
+      "spend": "USD 0 to 75 (optional DP100-class bench supply at about USD 60 to 75, price UNVERIFIED)."
+    },
+    {
+      "week": 11,
+      "title": "Integrate board and case (15 to 21 March)",
+      "goal": "Fit the working board into case version 2 and check it as a product: fit, heat, radio and cost.",
+      "tasks": [
+        "Read: prototype-to-product",
+        "Update the CAD parameters from the real board; reprint as version 2",
+        "Check plug clearance, button feel and the light spot; change one thing per print",
+        "Run the device closed for one hour at full load and measure the surface temperature",
+        "Compare BLE signal strength inside and outside the case",
+        "Write the full BOM with supplier and price for every part including screws and cable; compute landed cost per unit for 5 and for 100 units with the build-cost widget",
+        "List the rules that would apply if you sold 100 units in one market"
+      ],
+      "done_when": "The custom board runs inside the closed case for one hour, the surface temperature is recorded, and the BOM with landed cost is in the repository.",
+      "chapters": [
+        "prototype-to-product"
+      ],
+      "spend": "USD 10 to 30 for filament or one more service print (estimate)."
+    },
+    {
+      "week": 12,
+      "title": "Finish and publish (22 to 28 March)",
+      "goal": "A finished small object on your desk, a public write-up, and a plan for what comes next.",
+      "tasks": [
+        "Read: visiting-shenzhen",
+        "Final print, assembly and a clean photo",
+        "Write the one-page report: schematic, BOM, current draw, what failed, what revision 2 changes",
+        "Choose licences (hardware, firmware, documents) and publish the repository; post a build log on Hackaday.io and ask for feedback",
+        "Return to your week 1 list of nine ring subsystems and write what you now understand about each",
+        "Decide the next step: revision 2 with factory assembly, a battery version, an nRF54L15 board with Zephyr, or an SO-101 arm",
+        "If you want to visit Shenzhen in 2027: choose a window after March, write the bilingual one-page project sheet, and list what to confirm for your passport"
+      ],
+      "done_when": "The object works in its enclosure from a USB charger, the repository is public with the report, and a dated next step is written down.",
+      "chapters": [
+        "visiting-shenzhen"
+      ],
+      "spend": "USD 0 to 20. Twelve-week total about USD 300 to 550 without a printer or bench supply, about USD 550 to 900 with both (planning figures built from estimates)."
+    }
+  ]
+}

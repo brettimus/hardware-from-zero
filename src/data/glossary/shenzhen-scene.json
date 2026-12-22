@@ -1,0 +1,11 @@
+[
+  {"id": "test-loop", "term": "Test loop", "short": "The sequence of change, make, deliver, assemble and test. The time for one loop limits how fast a hardware project improves."},
+  {"id": "huaqiangbei", "term": "Huaqiangbei", "short": "The electronics market district in Shenzhen. It sells components, tools and finished consumer electronics."},
+  {"id": "shanzhai", "term": "Shanzhai", "short": "The informal, fast-copying electronics industry of the region around Shenzhen. It was strongest in the 2000s, above all in mobile phones."},
+  {"id": "gongkai", "term": "Gongkai", "short": "The practice of openly passing around schematics and chip documents without a formal licence. It is not open source, and it is not always legal."},
+  {"id": "moq", "term": "Minimum order quantity (MOQ)", "short": "The smallest order that a supplier accepts. It applies mostly to custom parts such as moulded cases, displays and batteries."},
+  {"id": "reference-design", "term": "Reference design", "short": "A complete example circuit, often from a chip maker, that shows how to use a chip. Many products start as a modified reference design."},
+  {"id": "embodied-intelligence", "term": "Embodied intelligence", "short": "AI that acts through a physical machine, such as a robot or a robot arm."},
+  {"id": "fcc-covered-list", "term": "Covered List", "short": "A list of equipment that the US Federal Communications Commission treats as a national security risk. New models of listed equipment cannot get the authorisation needed for US sale."},
+  {"id": "fpc", "term": "Flexible printed circuit (FPC)", "short": "A thin circuit board that can bend, also called a flex PCB. It is used where a rigid board does not fit, for example inside a ring."}
+]

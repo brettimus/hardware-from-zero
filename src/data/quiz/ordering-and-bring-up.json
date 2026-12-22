@@ -1,0 +1,47 @@
+[
+  {
+    "q": "You order 10 boards with Economic assembly. The design has 6 extended part types and 200 solder joints per board. Setup is $8.18, the stencil is $1.53, loading is $3.07 per extended type, and placement is $0.0016 per joint. What are the assembly fees, without boards and parts?",
+    "options": ["About $13", "About $31", "About $197", "About $28"],
+    "answer": 1,
+    "why": "8.18 + 1.53 + (6 x 3.07) + (10 x 200 x 0.0016) = 9.71 + 18.42 + 3.20 = $31.33. The loading fee applies once per part type. If you charge it for each board, you get about $197."
+  },
+  {
+    "q": "A private buyer in the EU imports ten identical bare boards worth EUR 20 in one parcel, with one declaration line. What do the EU customs duty and the EU handling fee add, before VAT and carrier fees?",
+    "options": ["EUR 50, for ten boards", "EUR 0, below EUR 150", "EUR 32, duty per board", "EUR 5, for one type"],
+    "answer": 3,
+    "why": "The duty is EUR 3 per tariff classification, and identical boards share one. The handling fee is EUR 2 per declaration line. The duty-free limit of EUR 150 ended on 1 July 2026."
+  },
+  {
+    "q": "You set a bench supply to 5 V with a 100 mA limit and connect a new board. The display shows 0.4 V and 100 mA. What is the best conclusion?",
+    "options": [
+      "The board probably has a short, so remove the power and inspect",
+      "The limit is too low, so raise it to 3 A and look for the hot part",
+      "The supply is faulty, because it must always hold the 5 V setting",
+      "The board is in a sleep mode, so connect USB and load the firmware"
+    ],
+    "answer": 0,
+    "why": "The supply lowers its voltage to hold the current at the limit. A result of 0.4 V at 100 mA means that the board looks like about 4 ohm, which suggests a short or a reversed part. Find the cause before you allow more current."
+  },
+  {
+    "q": "All rails measure correctly with a 100 mA limit. The LED and sensor programs work. The board resets each time the radio transmits. What do you check first?",
+    "options": [
+      "The rotation of the main chip in the placement file",
+      "The stencil alignment under the sensor package",
+      "The current limit, because radio peaks can exceed it",
+      "The I2C address that the sensor program uses"
+    ],
+    "answer": 2,
+    "why": "A radio takes current peaks above 100 mA when it transmits. The supply then lowers its voltage and the chip resets. The chip and the sensor already work, so rotation, paste and address are unlikely causes."
+  },
+  {
+    "q": "The Gerber preview and the placement preview both look correct. Which fault can still be on the board?",
+    "options": [
+      "A missing hole for a mounting screw",
+      "A regulator with the wrong output voltage",
+      "A diode that is rotated by 180 degrees",
+      "A board outline with the wrong shape"
+    ],
+    "answer": 1,
+    "why": "The previews show geometry: outline, holes, copper and part positions. They do not show electrical function. You find a wrong regulator by a check of the BOM and schematic, or at step 5 when you measure the rail."
+  }
+]

@@ -1,0 +1,10 @@
+[
+  {"id": "spring-festival", "term": "Spring Festival", "short": "The Chinese New Year holiday. Many factories slow down or close for longer than the official dates."},
+  {"id": "visa-free-transit", "term": "240-hour visa-free transit", "short": "A Chinese entry rule for a stop of up to 10 days on the way to a third country or region. It applies only to listed passports and entry ports."},
+  {"id": "nia", "term": "National Immigration Administration (NIA)", "short": "The Chinese authority that sets and publishes entry, exit and stay rules for foreign visitors."},
+  {"id": "esim", "term": "Embedded SIM (eSIM)", "short": "A mobile subscription that you install as software, without a physical SIM card."},
+  {"id": "bom", "term": "Bill of materials (BOM)", "short": "The list of every part in a product, with part numbers and quantities. A factory needs it to give a price and to buy the parts."},
+  {"id": "watt-hour", "term": "Watt-hour (Wh)", "short": "A unit of energy. For a battery, multiply the capacity in amp-hours by the nominal voltage. Airline limits use this unit."},
+  {"id": "un38-3", "term": "UN 38.3", "short": "A set of United Nations safety tests that a lithium battery type must pass before it can be transported."},
+  {"id": "ccc-mark", "term": "China Compulsory Certification (CCC)", "short": "A Chinese product safety certification, also called 3C. Power banks need a readable CCC mark on flights inside China."}
+]

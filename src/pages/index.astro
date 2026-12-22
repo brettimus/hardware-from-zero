@@ -1,0 +1,54 @@
+---
+import Base from '../layouts/Base.astro';
+import RingBoard from '../components/RingBoard.astro';
+import ChapterList from '../components/ChapterList.astro';
+import { chapters, plan } from '../data';
+const order = chapters.map((c) => ({ slug: c.slug, title: c.title }));
+---
+<Base>
+  <section class="hero">
+    <div class="wrap">
+      <h1>This is a smart ring, unrolled. Learn what each part does, then build your own small device.</h1>
+      <p class="lead">A guide to electronics, circuit boards, firmware, enclosures and the Shenzhen scene. It is for people who write software and have never held a soldering iron.</p>
+      <RingBoard />
+    </div>
+  </section>
+  <div class="wrap">
+    <section class="ways">
+      <div>
+        <h2>Read</h2>
+        <p>{chapters.length} chapters in order. Each one has a task for the bench and a short check.</p>
+        <a class="btn main" id="next" href={`/learn/${chapters[0].slug}`}>Start: {chapters[0].title}</a>
+      </div>
+      <div>
+        <h2>Build</h2>
+        <p>{plan.length} weeks, about five hours each. You start with one LED and finish with your own circuit board in a printed case.</p>
+        <a class="btn" href="/plan">Open the 12-week plan</a>
+      </div>
+      <div>
+        <h2>Look around</h2>
+        <p>See <a href="/projects">open projects</a>, <a href="/scene">people, places and events</a>, and <a href="/kit">what to buy first</a>.</p>
+      </div>
+    </section>
+    <ChapterList />
+  </div>
+  <script type="application/json" id="order" set:html={JSON.stringify(order)} />
+</Base>
+<style>
+  .hero { background: var(--pink); padding-block: clamp(2rem, 5vw, 4rem) 1.6rem; }
+  h1 { max-width: 24ch; font-stretch: 118%; }
+  .lead { max-width: 58ch; font-size: 1.2rem; margin-top: 1.2rem; }
+  .ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 2rem 3rem; padding-block: 3.5rem; }
+  .ways p { margin-block: 0.5rem 1.1rem; }
+</style>
+<script>
+  import { load } from '../scripts/store';
+  const order: { slug: string; title: string }[] = JSON.parse(document.querySelector('#order')!.textContent!);
+  const { done } = load();
+  const next = order.find((c) => !done.includes(c.slug));
+  if (done.length && next) {
+    const a = document.querySelector<HTMLAnchorElement>('#next')!;
+    a.href = `/learn/${next.slug}`;
+    a.textContent = `Continue: ${next.title}`;
+  }
+</script>

@@ -1,0 +1,31 @@
+---
+import Base from '../layouts/Base.astro';
+import Filters from '../components/Filters.astro';
+import projects from '../data/projects.json';
+const levels = ['', 'First month', 'After a few projects', 'Hard'];
+const cats = [...new Set(projects.map((p) => p.category))].map((c) => [c, c]);
+---
+<Base title="Projects">
+  <div class="wrap">
+    <div class="intro">
+      <h1>Projects to study and copy</h1>
+      <p>Most have public design files. A few are not built yet, and the text says so. Read the schematic of one that interests you before you design your own.</p>
+    </div>
+    <Filters placeholder="Search projects or chips" groups={[['l1', levels[1]], ['l2', levels[2]], ['l3', levels[3]], ...cats]} />
+    <div class="entries" data-filterable>
+      {projects.map((p) => (
+        <div class="entry" data-group={`${p.category}|l${p.difficulty}`}>
+          <h3><a href={p.url}>{p.name}</a></h3>
+          <p>{p.what}</p>
+          <p class="soft">{p.learn}</p>
+          <dl>
+            <dt>Main chip</dt><dd>{p.chip}</dd>
+            <dt>Licence</dt><dd>{p.license}</dd>
+            <dt>Level</dt><dd>{levels[p.difficulty]}</dd>
+            <dt>Year</dt><dd>{p.year}</dd>
+          </dl>
+        </div>
+      ))}
+    </div>
+  </div>
+</Base>

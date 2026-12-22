@@ -1,0 +1,14 @@
+[
+ {"id":"heat-set-insert","term":"Heat-set insert","short":"A knurled brass sleeve with a metal thread inside. You press it into a plastic hole with a soldering iron, so that a screw can be used many times."},
+ {"id":"snap-fit","term":"Snap fit","short":"A joint in which a flexible plastic arm bends and then hooks an edge. It closes a case without screws."},
+ {"id":"overmould","term":"Overmould","short":"The plastic body around a cable's plug. It is larger than the socket, so a case opening must have space for it."},
+ {"id":"light-pipe","term":"Light pipe","short":"A clear rod that carries light from an LED on the board to the surface of the case."},
+ {"id":"ip-rating","term":"Ingress protection rating (IP rating)","short":"A code, such as IP67, that states how well a product passed standard tests for dust and water. It is a test result, not a design claim."},
+ {"id":"cnc","term":"Computer numerical control (CNC) machining","short":"A process that cuts a part from a solid block with a computer-controlled tool. The round cutter leaves round inside corners."},
+ {"id":"kerf","term":"Kerf","short":"The width of material that a laser or saw removes along a cut."},
+ {"id":"injection-moulding","term":"Injection moulding","short":"A process that pushes molten plastic into a metal mould. The mould is expensive, but each part is cheap."},
+ {"id":"draft","term":"Draft angle","short":"A small taper on a wall, so that a moulded part can come out of its mould."},
+ {"id":"undercut","term":"Undercut","short":"A feature that stops a mould from opening in a straight line, such as a hole in a side wall. It can need a moving mould part."},
+ {"id":"t1-sample","term":"First trial samples (T1)","short":"Usually the first moulded samples that a factory sends to the customer. They often show faults that need changes to the mould."},
+ {"id":"moq","term":"Minimum order quantity (MOQ)","short":"The smallest order that a supplier accepts."}
+]

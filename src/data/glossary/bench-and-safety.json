@@ -1,0 +1,14 @@
+[
+ {"id":"multimeter","term":"Multimeter","short":"A handheld tool that measures voltage, current and resistance. It shows one value at a time and cannot show fast changes."},
+ {"id":"continuity","term":"Continuity test","short":"A meter mode that beeps when two points have a low resistance between them. Use it only with the power off."},
+ {"id":"cat-rating","term":"Measurement category (CAT rating)","short":"A rating that tells you in which electrical environment a meter can survive voltage spikes. CAT II covers plug-in appliances; CAT III and IV cover building wiring and the supply entry."},
+ {"id":"breadboard","term":"Breadboard","short":"A plastic board with holes and hidden metal clips that connects parts without solder. Each group of five holes is one electrical point."},
+ {"id":"flux","term":"Flux","short":"A chemical that removes oxide from hot metal so that solder can bond to it. Its fume is a health hazard."},
+ {"id":"through-hole","term":"Through-hole part","short":"A part with metal legs that go through holes in the board and are soldered to copper pads."},
+ {"id":"desoldering-braid","term":"Desoldering braid","short":"A flat copper wire mesh that absorbs liquid solder from a joint."},
+ {"id":"logic-analyser","term":"Logic analyser","short":"A tool that records several digital signals as high or low over time and decodes them into bytes. It does not show the exact voltage."},
+ {"id":"current-limit","term":"Current limit","short":"The maximum current that a bench supply will deliver. When the load tries to take more, the supply lowers its voltage."},
+ {"id":"oscilloscope","term":"Oscilloscope","short":"A tool that draws voltage against time. It shows noise, slow edges and short voltage drops."},
+ {"id":"c-rate","term":"Charge or discharge rate (C-rate)","short":"Battery current compared with capacity. For a 500 mAh cell, 1C is 500 mA."},
+ {"id":"esd","term":"Electrostatic discharge (ESD)","short":"A sudden spark of static electricity. A spark that you cannot feel can still damage a chip."}
+]

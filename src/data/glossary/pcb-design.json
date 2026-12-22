@@ -1,0 +1,14 @@
+[
+ {"id":"footprint","term":"Footprint","short":"The pattern of copper pads and holes on a board that one physical part is soldered to. It must match the package drawing in the datasheet."},
+ {"id":"via","term":"Via","short":"A plated hole that connects copper on different layers of a circuit board."},
+ {"id":"silkscreen","term":"Silkscreen","short":"The printed text and outlines on a circuit board. It guides assembly and repair and does not conduct."},
+ {"id":"erc","term":"Electrical rule check (ERC)","short":"An automatic check of a schematic for errors such as unconnected pins. It does not prove that the circuit works."},
+ {"id":"drc","term":"Design rule check (DRC)","short":"An automatic check of a board layout against rules such as minimum trace width and spacing. It does not prove that the board works."},
+ {"id":"gerber","term":"Gerber file","short":"A file that describes one layer of a circuit board as a drawing. The factory uses a set of them, plus drill files, to make the board."},
+ {"id":"bom","term":"Bill of materials (BOM)","short":"The list of all parts in a product, with part numbers and quantities."},
+ {"id":"cpl","term":"Component placement list (CPL)","short":"A file that gives the position, side and rotation of each part for machine assembly. It is also called a pick-and-place or position file."},
+ {"id":"stackup","term":"Stackup","short":"The ordered list of copper and insulation layers in a circuit board, with their thicknesses."},
+ {"id":"annular-ring","term":"Annular ring","short":"The copper that remains around a drilled hole. Its width is (pad diameter - hole diameter) / 2."},
+ {"id":"test-point","term":"Test point","short":"A pad on a circuit board that exists only so that you can touch it with a measurement probe."},
+ {"id":"rigid-flex","term":"Rigid-flex board","short":"A circuit board that joins stiff sections and flexible sections in one part. Components normally sit on the stiff sections."}
+]

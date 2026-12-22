@@ -1,0 +1,38 @@
+---
+import Base from '../layouts/Base.astro';
+import Filters from '../components/Filters.astro';
+import people from '../data/people.json';
+import events from '../data/events.json';
+const kinds = [['person', 'People'], ['community', 'Communities'], ['company', 'Companies'], ['place', 'Places'], ['publication', 'Publications and channels'], ['program', 'Programs']];
+const regions = [...new Set(people.map((p) => p.region))].map((r) => [r, r]);
+---
+<Base title="Scene">
+  <div class="wrap">
+    <div class="intro">
+      <h1>People, places and events</h1>
+      <p>Who to follow, where builders meet, and what is on the calendar for 2027.</p>
+    </div>
+    <h2>Events</h2>
+    <div style="overflow-x:auto; margin-block: 1rem 3rem">
+      <table class="data events">
+        <thead><tr><th>Event</th><th>When</th><th>Where</th><th>What to expect</th></tr></thead>
+        <tbody>{events.map((e) => <tr><td><a href={e.url}>{e.name}</a></td><td>{e.when}</td><td>{e.place}</td><td>{e.what}</td></tr>)}</tbody>
+      </table>
+    </div>
+    <h2 style="margin-bottom:1rem">Directory</h2>
+    <Filters placeholder="Search the directory" groups={[...kinds.filter(([k]) => people.some((p) => p.kind === k)), ...regions]} />
+    <div class="entries" data-filterable>
+      {people.map((p) => (
+        <div class="entry" data-group={`${p.kind}|${p.region}`}>
+          <h3><a href={p.url}>{p.name}</a></h3>
+          <p>{p.what}</p>
+          <p class="soft">{p.why}</p>
+        </div>
+      ))}
+    </div>
+  </div>
+</Base>
+<style>
+  .events th, .events td { text-align: left; vertical-align: top; padding: 0.6rem 1rem 0.6rem 0; border-bottom: 1px solid var(--line); min-width: 8rem; }
+  .events th { border-bottom: 2px solid var(--ink); }
+</style>

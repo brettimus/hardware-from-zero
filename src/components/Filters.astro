@@ -1,0 +1,10 @@
+---
+const { groups, placeholder } = Astro.props;
+---
+<div class="filters">
+  <input type="search" placeholder={placeholder} aria-label={placeholder} />
+  <button class="chip" type="button" data-filter="" aria-pressed="true">All</button>
+  {groups.map(([id, label]) => <button class="chip" type="button" data-filter={id} aria-pressed="false">{label}</button>)}
+  <span class="soft small" data-count aria-live="polite"></span>
+</div>
+<script>import '../scripts/filter';</script>
