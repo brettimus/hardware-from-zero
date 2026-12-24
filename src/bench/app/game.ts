@@ -29,7 +29,7 @@ import { createMarkers } from './markers';
 import { createScene, type Ghost } from './scene';
 import { createVerdict } from './verdict';
 import { isShown, popoverOpen, prepareBrowser } from './support';
-import { inputHint, jointName } from './words';
+import { inputHint, jointName, promptedAct } from './words';
 
 type Settings = SaveData['settings'];
 
@@ -48,7 +48,8 @@ export interface GameOptions {
   /** The project is finished. Called once, before the result screen shows. */
   onFinish(score: Score, habits: Habits): void;
   onReplay(): void;
-  onNext: (() => void) | null;
+  /** Opens the next project. Null when there is none, or when it is still locked. Called when the result screen opens. */
+  next(): (() => void) | null;
 }
 
 export interface Game {
@@ -78,8 +79,14 @@ const isDark = () => (document.documentElement.dataset.theme ?? (matchMedia('(pr
 const AWAKE_S = 12;
 /** Drawing continues this long after the last input, so that tools can finish their moves, s. */
 const SETTLE_S = 1.2;
-/** Time that the stage takes to turn the board over, s. The same value as FLIP_S in render/stage.ts, which the stage does not report. */
-const FLIP_S = 0.5;
+/** Room light while the board shows light or radio waves: 0 is normal and 1 is the darkest. The dark theme has little light from the start. */
+const DIM = { light: 0.8, dark: 0.4 };
+/** Advice that waited behind the result card shows for this time after the card, s. */
+const ADVICE_S = 8;
+/** A contact that is shorter than this says nothing about the condition of the tip, s. */
+const COLD_TIP_S = 2;
+/** The canvas has no text, so a screen reader gets the keys from this sentence. */
+const CANVAS_TEXT = 'In the solder step: the arrow keys select a joint. Enter rests the iron. Hold F to feed solder. Space lifts the iron. N goes to the next joint. The Help button lists all keys.';
 const AWAY_TEXT = 'The game is paused and the iron is lifted. Click or tap the board to go on.';
 const BACK_TEXT = 'The iron was lifted while the game was paused. Rest it on the joint again.';
 
@@ -140,8 +147,6 @@ async function build(o: GameOptions, cleanup: Cleanup): Promise<Game> {
   let liftedAway = false;
   /** The last step of the loop was in a pause. */
   let wasStopped = false;
-  /** Time until the board has turned over, s. It counts the frames of the stage. */
-  let turnLeft = 0;
   let now = 0;
   let awakeUntil = 0, drawUntil = 0;
   let ghost: Ghost | null = null;
@@ -156,6 +161,11 @@ async function build(o: GameOptions, cleanup: Cleanup): Promise<Game> {
   const ironDown = () => view().world?.iron.where === 'down';
   /** The visible joint of a pad, for the camera. */
   const padPoint = (id: string | null | undefined): Pt | null => (board.pads.some((p) => p.id === id) ? jointFocusPoint(board, id!) : null);
+
+  shell.canvas.setAttribute('role', 'application');
+  const about = el('p', { class: 'sb-hush', id: 'sba-canvas-text' }, CANVAS_TEXT);
+  shellEl.append(about);
+  shell.canvas.setAttribute('aria-describedby', about.id);
 
   const scene = createScene(stage, project);
   cleanup.push(() => scene.dispose());
@@ -180,7 +190,14 @@ async function build(o: GameOptions, cleanup: Cleanup): Promise<Game> {
   const feedback = createFeedback({
     root: shellEl, session, scene, sfx, notify,
     heat: () => heatOn(view()),
-    onFreeze: (pad) => verdict.show(pad, view().world!.report(pad.id)),
+    onFreeze(pad) {
+      // The player takes this part off. A grade, or the advice to add solder, would be wrong here.
+      if (view().removing?.ref === pad.slot) return '';
+      const text = verdict.show(pad, view().world!.report(pad.id));
+      updateVerdict();
+      clearCard();
+      return text;
+    },
   });
   cleanup.push(() => feedback.destroy());
   const markers = createMarkers(stage, framing, session, shell);
@@ -188,14 +205,62 @@ async function build(o: GameOptions, cleanup: Cleanup): Promise<Game> {
   const verdict = createVerdict(shell.bottom, {
     freeRetry: project.help.freeRetry,
     onRetry(joint) {
+      // The advice was about the solder that is gone now.
+      waiting = null;
+      dropped = view().coach;
+      const pad = board.pads.find((p) => p.id === joint)!, had = view().world!.joints[joint].solder > 0;
       dispatch({ type: 'retry', joint });
-      const pad = board.pads.find((p) => p.id === joint)!;
-      if (!refused) notify(`The solder on ${jointName(pad)} is gone. Heat the joint again.`);
+      if (!refused && had) notify(`The solder on ${jointName(pad)} is gone. Heat the joint again.`);
     },
     onDetails(joint) { dispatch({ type: 'phase', phase: 'inspect' }); dispatch({ type: 'select', joint }); },
-    onHide: () => wake(),
+    onCut(joint) {
+      // The aim point has priority over the selection. The tool of before comes back, so that the next joint can start.
+      const { tool } = view();
+      dispatch({ type: 'aim', p: null });
+      dispatch({ type: 'select', joint });
+      dispatch({ type: 'tool', tool: 'cutters' });
+      dispatch({ type: 'press' });
+      dispatch({ type: 'release' });
+      const problem = refused ? view().prompt : '';
+      dispatch({ type: 'tool', tool });
+      if (problem) notify(problem);
+      updateVerdict();
+    },
+    onNext: () => nextJoint(),
+    onHide(timeUp) {
+      // The next joint is not in the picture: go there. A lift alone never moves the view.
+      const v = view(), next = padPoint(v.progress?.next);
+      if (timeUp && next && v.phase === 'solder' && v.side === board.solderSide && !ironDown() && framing.view === 'close' && !framing.shows(next)) framing.set('close', next);
+      wake();
+    },
   });
   cleanup.push(() => verdict.destroy());
+  /** Tell the card what the player can do now. */
+  function updateVerdict(): void {
+    const v = view(), id = verdict.joint;
+    if (id) verdict.update({ long: project.tools.includes('cutters') && !!v.untrimmed?.includes(id), next: !!v.progress?.next && v.progress.next !== id });
+  }
+  /** Move the view when the card covers its joint, a neighbour of it, or a bridge that it names. */
+  function clearCard(): void {
+    const id = verdict.joint, w = view().world, at = padPoint(id);
+    if (!id || !w || !at) return;
+    const joined = w.bridges.flatMap((b) => (b.a === id ? [b.b] : b.b === id ? [b.a] : []));
+    const pad = board.pads.find((p) => p.id === id)!;
+    const near = board.pads.filter((p) => p.id === id || joined.includes(p.id) || (p.slot === pad.slot && Math.hypot(p.x - pad.x, p.z - pad.z) < 3));
+    const top = verdict.card.getBoundingClientRect().top - shell.canvas.getBoundingClientRect().top;
+    framing.clear(near.map((p) => padPoint(p.id)!), top - 1.3 * framing.scale);
+  }
+  function nextJoint(): void {
+    const v = view(), id = v.progress?.next;
+    if (v.phase !== 'solder') return;
+    if (!id) return notify('No joint waits for solder.');
+    if (ironDown()) return notify('Lift the iron before you go to the next joint.');
+    verdict.hide();
+    dispatch({ type: 'select', joint: id });
+    // The pointer stands at the old joint. The selection counts until the pointer moves again.
+    if (v.side === board.solderSide) framing.set('close', padPoint(id));
+    wake();
+  }
   // The hint for mouse, touch or keys stands with the prompt.
   const hint = el('span', { class: 'sba-hint', hidden: true });
   const promptEl = shell.bottom.querySelector<HTMLElement>('.sb-prompt')!;
@@ -214,8 +279,12 @@ async function build(o: GameOptions, cleanup: Cleanup): Promise<Game> {
   const zoomView = viewButton(() => zoom(framing.near ? 'board' : 'close')), zoomBtn = zoomView.n;
   const flipView = viewButton(() => dispatch({ type: 'flip' })), flipBtn = flipView.n;
   flipView.name('Flip board', 'Flip');
-  const viewBtns = el('div', { class: 'sba-view', role: 'group', 'aria-label': 'View' }, zoomBtn, flipBtn);
+  const checkView = viewButton(() => checkDirection()), checkBtn = checkView.n;
+  checkView.name('Check direction', 'Check');
+  const viewBtns = el('div', { class: 'sba-view', role: 'group', 'aria-label': 'View' }, zoomBtn, flipBtn, checkBtn);
   shell.left.append(viewBtns);
+  const count = el('p', { class: 'sba-count', hidden: true });
+  shellEl.append(count);
 
   // --------------------------------------------------------------- camera
 
@@ -224,11 +293,23 @@ async function build(o: GameOptions, cleanup: Cleanup): Promise<Game> {
     const w = v.world;
     const joint = w?.iron.where === 'down' ? w.iron.joint : v.selection.joint;
     const open = board.pads.find((p) => w?.joints[p.id].hasLead && w.joints[p.id].solder <= 0);
-    return padPoint(joint) ?? padPoint((open ?? board.pads[0]).id)!;
+    // After a failed test, the place that the symptom names comes first.
+    const fault = v.repair && !joint ? board.pads.find((p) => v.repair!.refs.includes(p.id)) ?? board.pads.find((p) => v.repair!.refs.includes(p.slot)) : undefined;
+    return padPoint(joint) ?? padPoint((fault ?? open ?? board.pads[0]).id)!;
   }
+  /** Places on the board that the symptom of the last test names. */
+  const faultSlots = (v: SessionView): string[] => {
+    const refs = v.repair?.refs ?? [];
+    return board.slots.filter((s) => refs.includes(s.ref) || s.pads.some((id) => refs.includes(id))).map((s) => s.ref);
+  };
   function zoom(to: 'board' | 'close', at?: Pt): void {
     const v = view();
     if (v.phase === 'place') return zoomPlace(to, at);
+    if (v.phase === 'inspect') {
+      const p = to === 'close' ? padPoint(v.selection.joint) : null;
+      if (to === 'board' || p) framing.set(p ? 'inspect' : 'board', p);
+      return wake();
+    }
     if (v.phase !== 'solder') return;
     if (ironDown()) return notify('Lift the iron before you move the view.');
     if (to === 'board') framing.set('board', null);
@@ -241,6 +322,8 @@ async function build(o: GameOptions, cleanup: Cleanup): Promise<Game> {
   /** Places in the picture in the place step, and true when the player asked for the whole board. */
   let looked: string[] = [];
   let wide = false;
+  /** Part whose direction the view from above shows. */
+  let checking: string | null = null;
   /** World points around some places, with room for the parts on them. */
   function areaOf(refs: string[]): Vector3[] {
     return board.slots.filter((s) => refs.includes(s.ref)).flatMap((s) => {
@@ -252,18 +335,36 @@ async function build(o: GameOptions, cleanup: Cleanup): Promise<Game> {
     if (refs.length) looked = refs;
     const v = view();
     if (v.phase !== 'place') return;
-    framing.set('board', null, !wide && v.side === 'top' && looked.length ? areaOf(looked) : null);
+    const part = !wide && v.side === 'top' && looked.length === 1 && looked[0] === checking ? board.slots.find((s) => s.ref === checking) : undefined;
+    framing.set('board', null, !wide && v.side === 'top' && looked.length ? areaOf(looked) : null, part ?? null);
     wake();
+  }
+  const hasDirection = (v: SessionView, ref: string) => !!v.placed[ref] && !!getPart(v.placed[ref].partId).polarized && !!board.slots.find((s) => s.ref === ref)?.polarized;
+  /** Look at a part from above, so that the player can compare its marks with the outline. */
+  function lookDown(ref: string): void {
+    wide = false;
+    checking = ref;
+    lookAt([ref]);
+  }
+  /** The last part that the player put in or turned, or else the next one with a direction. A second press goes to the next part. */
+  function checkDirection(): void {
+    const v = view(), all = board.slots.filter((s) => hasDirection(v, s.ref)).map((s) => s.ref);
+    if (!all.length) return;
+    if (v.side !== 'top') dispatch({ type: 'flip' });
+    const last = looked.length === 1 ? looked[0] : null, at = last ? all.indexOf(last) : -1;
+    const shown = framing.near && checking !== null && last === checking;
+    lookDown(all[at < 0 ? 0 : shown ? (at + 1) % all.length : at]);
   }
   function zoomPlace(to: 'board' | 'close', at?: Pt): void {
     wide = to === 'board';
+    checking = null;
     const near = at && [...board.slots].sort((a, b) => slotDistance(board, a, at) - slotDistance(board, b, at))[0];
     lookAt(near ? [near.ref] : looked.length ? looked : [board.slots[0].ref]);
   }
   /** The player picked a part: show the places where it fits. */
   function pickPart(id: string | null): void {
     picked = id;
-    if (id) lookAt(openFor(id));
+    if (id) { checking = null; lookAt(openFor(id)); }
     wake();
   }
 
@@ -281,7 +382,13 @@ async function build(o: GameOptions, cleanup: Cleanup): Promise<Game> {
         break;
       }
       case 'test': case 'done': if (v.side === 'top') framing.include(scene.loadPoints(v)); framing.set('board', null); break;
-      default: looked = []; wide = false; framing.set('board', null);
+      default: {
+        // The socket that waits for its chip, or the part that the failed test names.
+        checking = null;
+        wide = false;
+        looked = v.repair ? faultSlots(v) : v.plug ? [v.plug.ref] : [];
+        if (v.side === 'top' && looked.length) lookAt([]); else framing.set('board', null);
+      }
     }
   }
   /** The view moves only after an explicit choice of a joint or a place. A lift never moves it. */
@@ -292,7 +399,11 @@ async function build(o: GameOptions, cleanup: Cleanup): Promise<Game> {
       if (p && v.side === board.solderSide) framing.set('inspect', p);
       return;
     }
-    if (v.phase === 'place' && (a.type === 'place' || a.type === 'turn' || a.type === 'unplace') && !refused) return lookAt([a.ref]);
+    if (v.phase === 'place' && (a.type === 'place' || a.type === 'turn' || a.type === 'unplace') && !refused) {
+      wide = false;
+      checking = a.type !== 'unplace' && hasDirection(v, a.ref) ? a.ref : null;
+      return lookAt([a.ref]);
+    }
     if (a.type !== 'select' || v.phase !== 'solder' || v.side !== board.solderSide || ironDown() || framing.view !== 'close') return;
     const target = padPoint(a.joint);
     if (!target) return;
@@ -364,7 +475,7 @@ async function build(o: GameOptions, cleanup: Cleanup): Promise<Game> {
       case 'place': panel = createPlaceTray(root, dispatch, pickPart); break;
       case 'inspect': panel = createInspect(root, dispatch); break;
       case 'test': panel = createTestPanel(root, dispatch); break;
-      case 'done': panel = createResult(root, dispatch, { onReplay: o.onReplay, onNext: o.onNext, onLevels: o.onLevels }); break;
+      case 'done': panel = createResult(root, dispatch, { onReplay: o.onReplay, onNext: o.next(), onLevels: o.onLevels }); break;
     }
     shell.setPanelOpen(!!panel);
     panel?.update(view());
@@ -374,25 +485,50 @@ async function build(o: GameOptions, cleanup: Cleanup): Promise<Game> {
   }
 
   let inspected = false;
+  /** Joint under the iron without braid, and the time of the contact. */
+  let rested: { joint: string; at: number } | null = null;
+  /** A bad tip can keep the joint too cold for the wire. No solder freezes then, so the card shows after the lift. */
+  function showColdTip(): void {
+    const w = view().world, from = rested;
+    rested = null;
+    if (!from || !w || feedback.quiet || view().phase !== 'solder' || w.time - from.at < COLD_TIP_S || w.joints[from.joint].phase !== 'none') return;
+    const report = w.report(from.joint);
+    if (report.defect !== 'no-solder' || !/^The tip was/.test(report.cause)) return;
+    feedback.say(verdict.show(board.pads.find((p) => p.id === from.joint)!, report), 'verdict');
+    updateVerdict();
+    clearCard();
+  }
   const offEvents = session.on((e) => {
-    if (e.type === 'contact') verdict.hide();
+    if (e.type === 'contact') {
+      verdict.hide();
+      dropAdvice();
+      const { world } = view();
+      rested = e.joint && world && !world.iron.onBraid && world.joints[e.joint].hasLead ? { joint: e.joint, at: world.time } : null;
+    } else if (e.type === 'lift') showColdTip();
+    else if (e.type === 'snip') updateVerdict();
+    // The tip is ready again, so the card about a joint with no solder is out of date.
+    else if (e.type === 'tin') { if (verdict.joint && view().world?.joints[verdict.joint].phase === 'none') verdict.hide(); }
     else if (e.type === 'phase') {
       const v = view();
       input.forget();
       verdict.hide();
+      dropAdvice();
       if (e.phase === 'done' && v.score) o.onFinish(v.score, v.habits);
       // The parts side is up after a test. Show the joints again.
       const again = e.phase === 'inspect' || (e.phase === 'solder' && inspected);
       if (again && v.side !== board.solderSide) pending.push({ type: 'flip' });
+      // A chip goes into its socket on the parts side, and a wrong part shows there.
+      if (e.phase === 'place' && v.side !== 'top' && (v.plug || v.removing || faultSlots(v).length)) pending.push({ type: 'flip' });
       if (e.phase === 'inspect') inspected = true;
       mountPanel(e.phase);
       hud.update(shownView());
       frameView();
     } else if (e.type === 'flipped') {
       stage.setSide(e.side, still());
-      turnLeft = still() ? 0 : FLIP_S;
       input.cancel();
       frameView();
+    } else if (e.type === 'battery') {
+      framing.include(scene.loadPoints(view()));
     } else if (e.type === 'power' && e.on) {
       // The lights and the fan are on the parts side.
       const v = view();
@@ -407,9 +543,34 @@ async function build(o: GameOptions, cleanup: Cleanup): Promise<Game> {
 
   const heatOn = (v: SessionView) => project.help.heatView === 'live' && settings.heatView && v.phase === 'solder';
 
+  type Advice = SessionView['coach'];
+  /** Advice of the session that the result card hides, and the time that it can still show after the card, s. */
+  let waiting: Advice = null, waitLeft = 0;
+  /** Advice that is out of date for the player, although the session still sends it. */
+  let dropped: Advice = null;
+  function dropAdvice(): void { waiting = null; dropped = null; }
+  /** The advice bubble and the card use the same room. Advice that arrives behind the card shows after it. */
+  function advice(): Advice {
+    const { coach } = view();
+    if (coach && coach.id === dropped?.id) return null;
+    if (verdict.joint) {
+      // The card itself says why the joint is not good.
+      if (coach && project.coach.find((c) => c.id === coach.id)?.when === 'first-bad-joint') dropped = coach;
+      else if (coach) { waiting = coach; waitLeft = ADVICE_S; }
+      return null;
+    }
+    if (coach) { if (coach.id !== waiting?.id) waiting = null; return coach; }
+    return waitLeft > 0 ? waiting : null;
+  }
+  /** Time passes for the player and not for the bench. */
+  function tickCard(dt: number): void {
+    if (!verdict.joint && waiting && (waitLeft -= dt) <= 0) waiting = null;
+    verdict.tick(dt);
+  }
+
   /** The view for the HUD. The prompt of the session does not know the camera and the kind of input. */
   function shownView(): SessionView {
-    const v = view(), solder = v.phase === 'solder' && v.side === board.solderSide;
+    const v = { ...view(), coach: advice() }, solder = v.phase === 'solder' && v.side === board.solderSide;
     if (away && liftedAway) return { ...v, prompt: AWAY_TEXT };
     if (solder && input.dragging) {
       return { ...v, prompt: v.hand === 'iron' ? 'The tip rests at the mark when you lift your finger.' : 'The tool works above your finger. Lift your finger to use it.' };
@@ -432,11 +593,20 @@ async function build(o: GameOptions, cleanup: Cleanup): Promise<Game> {
     panel?.update(v);
     const right = v.side === board.solderSide, down = v.phase === 'solder' && ironDown();
     // While the iron is on the board, both buttons can only refuse, and a finger needs the room.
-    const canZoom = !down && ((v.phase === 'solder' && right) || (v.phase === 'place' && v.side === 'top'));
+    const canZoom = !down && ((v.phase === 'solder' && right) || (v.phase === 'place' && v.side === 'top')
+      || (v.phase === 'inspect' && right && (framing.near || !!v.selection.joint)));
     const canFlip = !down && (v.phase === 'solder' || v.phase === 'test');
     setHidden(zoomBtn, !canZoom);
     setHidden(flipBtn, !canFlip);
-    setHidden(viewBtns, !canZoom && !canFlip);
+    const canCheck = v.phase === 'place' && board.slots.some((s) => hasDirection(v, s.ref));
+    setHidden(checkBtn, !canCheck);
+    setHidden(viewBtns, !canZoom && !canFlip && !canCheck);
+    updateVerdict();
+    // A repair board has its solder from the start, so there is nothing to count.
+    const n = v.phase === 'solder' && right && v.tool !== 'meter' && !project.preset && !(down && shell.compact) ? v.progress : undefined;
+    setHidden(count, !n?.total);
+    if (n?.total) setText(count, n.done < n.total ? `Joint ${n.done + 1} of ${n.total}` : `All ${n.total} joints have solder`);
+    stage.setDim(scene.glow && (v.power.on || !!v.power.battery) && (v.phase === 'test' || v.phase === 'done') ? DIM[isDark() ? 'dark' : 'light'] : 0);
     if (framing.near) zoomView.name('Whole board', 'Board'); else zoomView.name('Close view', 'Closer');
     const text = inputHint(v, input.kind, { far: v.phase === 'solder' && right && !framing.near && v.tool !== 'meter' });
     setText(hint, text);
@@ -444,6 +614,10 @@ async function build(o: GameOptions, cleanup: Cleanup): Promise<Game> {
     setHidden(hint, !text || !!hint.closest('[data-notice]'));
     keepFocus();
     framing.measure();
+    if (!count.hidden) {
+      const at = `translate(${Math.round(framing.free.x + 10)}px, ${Math.round(framing.free.y + 8)}px)`;
+      if (count.style.transform !== at) count.style.transform = at;
+    }
   }
 
   /** Last control of the game that had the focus. */
@@ -482,7 +656,7 @@ async function build(o: GameOptions, cleanup: Cleanup): Promise<Game> {
     const stopped = paused() || away;
     if (stopped && !wasStopped) { input.cancel(); feedback.hush(); }
     wasStopped = stopped;
-    if (realtime && !stopped) { session.step(settings.slow ? dt / 2 : dt); verdict.tick(dt); }
+    if (realtime && !stopped) { session.step(settings.slow ? dt / 2 : dt); tickCard(dt); }
     if (pending.length) { const list = pending; pending = []; list.forEach((a) => session.dispatch(a)); }
     const v = view();
     updateGhost(v);
@@ -503,14 +677,13 @@ async function build(o: GameOptions, cleanup: Cleanup): Promise<Game> {
 
   const offFrame = stage.onFrame((dt) => {
     if (destroyed) return;
-    turnLeft = Math.max(0, turnLeft - dt);
     const v = view();
     if (framing.step(dt)) drawUntil = Math.max(drawUntil, now + 0.1);
     input.refresh(dt);
     const latest = view();
     scene.sync(latest, dt, { heat: heatOn(v), ghost, toolAim: toolAim(latest) });
     // After the camera has moved and the frame is drawn.
-    queueMicrotask(() => { if (!destroyed) markers.update(view(), { keys: input.mode === 'keys', heat: heatOn(v), touch: input.kind === 'touch', slots: slotMarks }); });
+    queueMicrotask(() => { if (!destroyed) markers.update(view(), { keys: input.mode === 'keys', heat: heatOn(v), touch: input.kind === 'touch', slots: slotMarks, dragging: input.dragging, feed: promptedAct(view(), { far: false }) === 'feed' }); });
   });
 
   cleanup.push(offFrame);
@@ -519,8 +692,9 @@ async function build(o: GameOptions, cleanup: Cleanup): Promise<Game> {
     canvas: shell.canvas, panel: shell.panel, shell: shellEl, stage, framing, session, dispatch, zoom, placeAt, notify,
     onInput(gesture) { if (gesture) sfx.unlock(); wake(); },
     verdict: () => verdict.act(),
+    next: nextJoint,
     blocked: () => lost || paused(),
-    turning: () => turnLeft > 0,
+    turning: () => stage.turning,
     // The clock stops only when the iron was down. Else there is nothing that the player can lose.
     interrupted: () => { if (ironDown()) goAway(); },
   });
@@ -652,7 +826,7 @@ async function build(o: GameOptions, cleanup: Cleanup): Promise<Game> {
         const v = view();
         scene.sync(v, 1 / 60, { heat: heatOn(v), ghost, toolAim: toolAim(v) });
       }
-      verdict.tick(seconds);
+      tickCard(seconds);
       draw();
     },
     setRealtime(on) { realtime = on; wake(); },

@@ -4,9 +4,14 @@
  * Copper nets: 5V (fan supply), 3V3 (logic test supply), GND, SIG (middle of S1), GATE, FAN- (MOSFET drain).
  * J1 = 5 V supply (pad 1 +, pad 2 -), J2 = fan (pad 1 +, pad 2 -), J3 = 3.3 V supply (pad 1 +, pad 2 -).
  *
+ * S1 is an input of the test: 0 = off (lever at pad 3, ground), 1 = on (lever at pad 1, 3.3 V). evaluate() gives the result for the
+ * present position. With S1 at off, `works` only says that the board does nothing wrong at off. With S1 at on, `works` says
+ * that the board is correct in all positions. So the project is complete only after a result with S1 at on.
+ *
  * The first part of this file has small helpers that sensor.ts and ring.ts also use.
  */
 import type { CircuitCtx, OutputState, PartKind, PinRef, ProjectDef, Symptom, TestResult } from '../contract';
+import { formatValue, getPart } from '../data/parts';
 import { formatOhms, results } from '../sim/circuit';
 import { boardBuilder } from '../sim/footprints';
 import { padOfPin, pinAtPad, pinNumber } from '../sim/netlist';
@@ -65,15 +70,19 @@ export function ohmsBetween(ctx: CircuitCtx, ref: string, a: string, b: string):
 /**
  * Sentences for a board that works although something is not right: open joints that this test does not need,
  * weak joints, a bridge with no effect, or no good capacitor at the input (`inputCap` is its slot).
+ * These remarks cost nothing.
  */
-export function extraNotes(ctx: CircuitCtx, slots: readonly { ref: string; pins: number }[], nets: readonly string[], inputCap?: string): string {
+export function extraNotes(ctx: CircuitCtx, slots: readonly { ref: string; pins: number; answer: string }[], nets: readonly string[], inputCap?: string): string {
   const cap = inputCap ? faultOf(ctx, inputCap, 'capacitor', [1, 2]) : null;
   const pads = (state: 'open' | 'weak') => slots.filter(({ ref }) => ctx.part(ref) && !(cap && ref === inputCap))
     .flatMap(({ ref, pins }) => Array.from({ length: pins }, (_, i) => i + 1).filter((k) => ctx.joint(...atPad(ctx, ref, k)) === state).map((k) => `${ref} pad ${k}`));
   const say = (list: string[], one: string, many: string) => (list.length === 0 ? ''
     : ` ${list.length === 1 ? 'One joint' : `${list.length} joints`} ${list.length === 1 ? one : many}: ${list.slice(0, 3).join(', ')}${list.length > 3 ? ' and others' : ''}.`);
   const joined = nets.some((a, i) => nets.slice(i + 1).some((b) => ctx.shorted(a, b)));
+  const small = inputCap && !cap ? ctx.part(inputCap)!.type : null;
+  const asked = small ? getPart(slots.find((x) => x.ref === inputCap)!.answer) : null;
   return [
+    small && asked && small.value! < asked.value! / 2 ? ` ${inputCap} is ${formatValue(small)}, and the order asks for ${formatValue(asked)}. A larger capacitor keeps the input voltage steadier.` : '',
     cap ? ` The 5 V input has no working capacitor, so the input voltage can jump when a long cable is used. ${cap.cause}` : '',
     say(pads('open'), 'does not conduct, but this test does not need it', 'do not conduct, but this test does not need them'),
     say(pads('weak'), 'is weak and can fail later', 'are weak and can fail later'),
@@ -260,16 +269,32 @@ function gateVolts(ctx: CircuitCtx, pos: Position, logic: boolean): number | nul
   return share > 0 ? sum / share : null;
 }
 
-const FAN_TEXT: Record<Fan, string> = { full: 'the fan turns', slow: 'the fan turns slowly', stop: 'the fan stops' };
+const FAN_TEXT: Record<Fan, string> = { full: 'the fan turns', slow: 'the fan turns slowly', stop: 'the fan stands still' };
+/** Values for R1 and R2 that agree with the order, ohms. Other values can work, and the summary then has a remark. */
+const R1_MAX = 470;
+const R2_RANGE: [number, number] = [4700, 47_000];
 
 function evaluate(ctx: CircuitCtx): TestResult {
   const { ok, fail } = results(ctx);
+  const pos = ctx.input?.('S1') === 1 ? 'on' : 'off';
   const motor = (on: boolean): OutputState => ({ kind: 'motor', ref: 'J2', on });
-  const stop = (s: Symptom, ma = 0, limited = false, more: OutputState[] = []) => fail([s], [motor(false), ...more], ma, limited);
+  const stop = (s: Symptom, ma = 0, limited = false, more: OutputState[] = [], limitVolts?: number) => fail([s], [motor(false), ...more], ma, limited, limitVolts);
+  /** With S1 at off the fan must stand still, so a fan that stands still is not a fault. */
+  const still = () => ok('S1 is at off, and the fan stands still. That is correct. Slide S1 to on to test the fan.',
+    [motor(false), { kind: 'text', ref: 'S1', label: 'S1 at off', value: FAN_TEXT.stop, ok: true }], 0);
+
+  // An empty place is a fault in both positions.
+  const missing = board.slots.filter((x) => !ctx.part(x.ref)).map((x) => x.ref);
+  if (pos === 'off' && missing.length) {
+    return stop({
+      text: 'The board is not complete.', area: `Look at the empty places on the board: ${missing.join(', ')}.`,
+      cause: `${missing.join(', ')} ${missing.length > 1 ? 'have' : 'has'} no part. Fit the missing ${missing.length > 1 ? 'parts' : 'part'} and solder ${missing.length > 1 ? 'them' : 'it'}.`, refs: missing,
+    });
+  }
 
   // The supplies.
   const j1 = faultOf(ctx, 'J1', 'terminal', [1, 2]);
-  if (j1) return stop({ text: 'The fan does not turn. The supply shows 0 mA.', area: 'Look at the 5 V supply terminal, J1.', ...j1 });
+  if (j1) return pos === 'off' ? still() : stop({ text: 'The fan does not turn. The supply shows 0 mA.', area: 'Look at the 5 V supply terminal, J1.', ...j1 });
   if (ctx.shorted('5V', 'GND')) {
     return stop({
       text: 'The supply goes into current limit at once. The fan does not turn.', area: 'Look for solder between the 5 V copper and the ground copper.',
@@ -284,7 +309,7 @@ function evaluate(ctx: CircuitCtx): TestResult {
   }
   if (ctx.shorted('3V3', 'GND')) {
     return stop({
-      text: 'The 3.3 V supply goes into current limit. The fan does not turn.', area: 'Look at S1 and J3.',
+      text: 'The 3.3 V supply goes into current limit, and its voltage falls to about 0 V. The fan does not turn.', area: 'Look at S1 and J3.',
       cause: 'Solder joins 3.3 V to ground. Remove the bridge with flux and braid.', refs: ['S1', 'J3'],
     });
   }
@@ -320,35 +345,69 @@ function evaluate(ctx: CircuitCtx): TestResult {
   const dio = faultOf(ctx, 'D1', 'diode', ['A', 'K']);
   const reversed = !dio && ctx.on(['D1', 'A'], '5V') && ctx.on(['D1', 'K'], 'FAN-');
   const bypass = ctx.shorted('5V', 'FAN-');
-  if ((reversed || bypass) && chan.on !== 'stop') {
+  if ((reversed || bypass) && chan[pos] !== 'stop') {
     const small = reversed && (ctx.part('D1')!.type.props?.maxMa ?? 0) < ctx.supply.limitMa;
     const states: OutputState[] = reversed ? [{ kind: 'text', ref: 'D1', label: 'D1', value: 'gets hot', ok: false }] : [];
     if (small) states.push({ kind: 'smoke', ref: 'D1' });
     return stop(reversed ? {
-      text: 'When S1 goes to ON, the supply goes into current limit and D1 gets hot. The fan does not turn.',
+      text: `With S1 at ${pos}, the supply goes into current limit and D1 gets hot. The fan does not turn.`,
       area: 'Look at the parts across the fan terminal.',
       cause: `D1 is the wrong way round. It conducts from 5 V past the fan and through Q1 to ground. ${small ? 'This small diode is now destroyed. Fit a new 1 A diode' : 'Remove it, and fit it'} with the band at the 5 V side.`,
       refs: ['D1'],
     } : {
-      text: 'When S1 goes to ON, the supply goes into current limit. The fan does not turn.', area: 'Look at the two wires of the fan.',
+      text: `With S1 at ${pos}, the supply goes into current limit. The fan does not turn.`, area: 'Look at the two wires of the fan.',
       cause: 'Solder joins the two sides of the fan. The current goes past the fan. Remove the bridge with flux and braid.', refs: ['J2', 'D1'],
-    }, 0, true, states);
+    }, 0, true, states, reversed ? 0.6 : undefined);
   }
 
   const clamp = !dio && !reversed;
   const [on, off, between] = [fan('on'), fan('off'), fan('between')];
+  const maOf = (f: Fan) => (f === 'full' ? FAN_MA : f === 'slow' ? 20 : 0);
+  const always: Symptom | null = alwaysOn ? {
+    text: 'The fan turns all the time. S1 does not stop it.', area: 'Look at the leads of Q1.', refs: ['Q1'],
+    cause: 'Solder joins the drain of Q1 to ground, so the current goes past the MOSFET. Remove the bridge with flux and braid.',
+  } : selfBias && conducts ? {
+    text: 'The fan turns slowly all the time. S1 has little effect.', area: 'Look at the leads of Q1.', refs: ['Q1'],
+    cause: 'Solder joins the gate and the drain of Q1. Remove the bridge with flux and braid.',
+  } : null;
+  const offFault = (): Symptom => ({
+    text: 'The fan turns also when S1 is at off.', area: 'Look at S1 and at the gate of Q1.', refs: ['S1', 'R1'],
+    cause: 'The gate stays at a high voltage. Solder joins it to a supply. Remove the bridge with flux and braid.', ...(faultOf(ctx, 'S1', 'switch', [3]) ?? {}),
+  });
+  /** Nothing holds the gate at 0 V while S1 connects it to nothing. */
+  const floating = (text: string): Symptom => {
+    const r2 = faultOf(ctx, 'R2', 'resistor', [1, 2]);
+    return {
+      text: `${text} The result changes when you touch the board.`, area: 'Look at the parts between the gate of Q1 and ground.', refs: r2?.refs ?? ['R2'],
+      cause: `Nothing sets the gate voltage, so it drifts. R2 must hold the gate at 0 V. ${r2?.cause ?? 'Check R2.'}`,
+    };
+  };
+  const signalShort: Symptom = {
+    text: 'With S1 at off, the 3.3 V supply goes into current limit. Between the two positions of S1, the fan keeps turning.', area: 'Look at the leads of S1.', refs: ['S1'],
+    cause: 'Solder joins the middle lead of S1 to its 3.3 V lead. Remove the bridge with flux and braid.',
+  };
+
+  if (pos === 'off') {
+    const loose = open.includes('off') && fanLive && !q1;
+    const s = (fanLive ? always : null)
+      ?? (ctx.shorted('SIG', '3V3') && !j3 && ctx.on(atPad(ctx, 'S1', 3), 'GND') ? signalShort : null)
+      ?? (loose ? floating(`S1 is at off, and ${off === 'stop' ? 'the fan stands still this time, but it can also run' : 'the fan runs, although nothing tells it to'}.`) : null)
+      ?? (off !== 'stop' ? offFault() : null);
+    if (!s) return still();
+    return fail([s], [motor(off !== 'stop'), { kind: 'text', ref: 'S1', label: 'S1 at off', value: FAN_TEXT[off], ok: off === 'stop' && !loose }], maOf(off));
+  }
+
   const outputs: OutputState[] = [
     motor(on !== 'stop'),
-    { kind: 'text', ref: 'S1', label: 'S1 at ON', value: FAN_TEXT[on], ok: on === 'full' },
-    { kind: 'text', ref: 'S1', label: 'S1 at OFF', value: FAN_TEXT[off], ok: off === 'stop' },
+    { kind: 'text', ref: 'S1', label: 'S1 at on', value: FAN_TEXT[on], ok: on === 'full' },
     { kind: 'text', ref: 'S1', label: 'S1 between its positions', value: `${FAN_TEXT[between]}${open.includes('between') && fanLive ? ', this time' : ''}`, ok: between === 'stop' && !open.includes('between') },
   ];
   if (on === 'full') {
     outputs.push({ kind: 'text', ref: 'D1', label: 'Voltage at the MOSFET when the fan switches off', value: clamp ? 'about 5.5 V' : 'a short peak above 55 V', ok: clamp });
   }
-  const ma = on === 'full' ? FAN_MA : on === 'slow' ? 20 : 0;
+  const ma = maOf(on);
   const symptoms: Symptom[] = [];
-  const seen = 'The fan does not turn when S1 is at ON.';
+  const seen = 'S1 is at on, but the fan does not turn.';
 
   if (on !== 'full' && !selfBias) {
     if (j2) symptoms.push({ text: seen, area: 'Look at the fan terminal, J2.', ...j2 });
@@ -361,7 +420,7 @@ function evaluate(ctx: CircuitCtx): TestResult {
     } else {
       const v = volts('on');
       const vText = v === null ? 'no fixed voltage' : `${v.toFixed(1)} V`;
-      const slow = on === 'slow' ? 'The fan only just moves when S1 is at ON.' : seen;
+      const slow = on === 'slow' ? 'S1 is at on, but the fan only just moves.' : seen;
       const bad = j3 ?? faultOf(ctx, 'S1', 'switch', [1, 2]) ?? faultOf(ctx, 'R1', 'resistor', [1, 2]);
       if (ctx.shorted('SIG', 'GND') || ctx.shorted('GATE', 'GND')) {
         symptoms.push({
@@ -384,35 +443,12 @@ function evaluate(ctx: CircuitCtx): TestResult {
       }
     }
   }
-  if (alwaysOn) {
-    symptoms.push({
-      text: 'The fan turns all the time. S1 does not stop it.', area: 'Look at the leads of Q1.', refs: ['Q1'],
-      cause: 'Solder joins the drain of Q1 to ground, so the current goes past the MOSFET. Remove the bridge with flux and braid.',
-    });
-  } else if (selfBias && conducts) {
-    symptoms.push({
-      text: 'The fan turns slowly all the time. S1 has little effect.', area: 'Look at the leads of Q1.', refs: ['Q1'],
-      cause: 'Solder joins the gate and the drain of Q1. Remove the bridge with flux and braid.',
-    });
-  } else if (on === 'full' && ctx.shorted('SIG', '3V3')) {
-    symptoms.push({
-      text: 'The fan keeps turning while S1 is between its two positions. At OFF, the 3.3 V supply goes into current limit.', area: 'Look at the leads of S1.', refs: ['S1'],
-      cause: 'Solder joins the middle lead of S1 to its 3.3 V lead. Remove the bridge with flux and braid.',
-    });
-  } else if (on === 'full' && !open.includes('off') && off !== 'stop') {
-    const s1 = faultOf(ctx, 'S1', 'switch', [3]);
-    symptoms.push({
-      text: 'The fan turns also when S1 is at OFF.', area: 'Look at S1 and at the gate of Q1.', refs: ['S1', 'R1'],
-      cause: 'The gate stays at a high voltage. Solder joins it to a supply. Remove the bridge with flux and braid.', ...(s1 ?? {}),
-    });
-  } else if (open.length > 0 && fanLive && !q1) {
-    // Nothing holds the gate at 0 V while S1 connects it to nothing.
-    const r2 = faultOf(ctx, 'R2', 'resistor', [1, 2]);
-    symptoms.push({
-      text: `While S1 is between its two positions, ${between === 'stop' ? 'the fan stops this time, but it can also run' : 'the fan runs, although nothing tells it to'}. The result changes when you touch the board.`,
-      area: 'Look at the parts between the gate of Q1 and ground.', refs: r2?.refs ?? ['R2'],
-      cause: `Nothing sets the gate voltage, so it drifts. R2 must hold the gate at 0 V. ${r2?.cause ?? 'Check R2.'}`,
-    });
+  // A result with S1 at on also names a fault that shows only at another position.
+  if (always) symptoms.push(always);
+  else if (on === 'full' && ctx.shorted('SIG', '3V3')) symptoms.push(signalShort);
+  else if (on === 'full' && !open.includes('off') && off !== 'stop') symptoms.push(offFault());
+  else if (open.length > 0 && fanLive && !q1) {
+    symptoms.push(floating(`While S1 is between its two positions, ${between === 'stop' ? 'the fan stops this time, but it can also run' : 'the fan runs, although nothing tells it to'}.`));
   } else if (on === 'full' && between !== 'stop') {
     symptoms.push({
       text: 'The fan keeps turning while S1 is between its two positions.', area: 'Look at the gate of Q1.', refs: ['S1', 'R1'],
@@ -431,7 +467,14 @@ function evaluate(ctx: CircuitCtx): TestResult {
     ? ` The data sheet of Q1 specifies its on-resistance at ${vgsOn} V, so at 3.3 V it is only partly on. That is enough for this 0.15 A fan, by a simplified rule of the game. For a larger load at 3.3 V, choose a MOSFET that is specified at 2.5 V.` : '';
   const diode = ctx.part('D1')!.type;
   const thin = (diode.props?.maxMa ?? 0) < 1000 ? ` D1 is a ${diode.short}, which is made for only ${diode.props?.maxMa} mA. A 1 A diode is safer for a fan.` : '';
-  return ok(`The fan turns when S1 is at ON and stops when S1 is at OFF or between its positions.${partly}${thin}${extraNotes(ctx, board.slots, NETS)}`, outputs, ma);
+  const r1 = ctx.part('R1')!.type.value!;
+  const r2 = ctx.part('R2')!.type.value!;
+  const values = [
+    r1 > R1_MAX ? ` R1 is ${formatOhms(r1)}, and the order asks for 100 Ω. The gate voltage changes more slowly, so Q1 gets warmer when it switches often.` : '',
+    r2 > R2_RANGE[1] ? ` R2 is ${formatOhms(r2)}, and the order asks for 10 kΩ. A larger value holds the gate at 0 V less firmly, so electrical noise can switch the fan.` : '',
+    r2 < R2_RANGE[0] ? ` R2 is ${formatOhms(r2)}, and the order asks for 10 kΩ. A smaller value takes more current from the 3.3 V signal.` : '',
+  ].join('');
+  return ok(`The fan turns when S1 is at on. It stops when S1 is at off or between its positions.${values}${partly}${thin}${extraNotes(ctx, board.slots, NETS)}`, outputs, ma);
 }
 
 // ------------------------------------------------------------------- project
@@ -483,14 +526,15 @@ export const switchProject: ProjectDef = {
   tips: ['conical', 'chisel'],
   help: { heatView: 'replay', freeRetry: false },
   coach: [
-    { id: 'start', when: 'start-solder', text: 'Some pads on this board join a large copper area, called a ground plane. The copper carries heat away from the joint.' },
+    { id: 'start', when: 'start-solder', text: 'Solder the leads (the metal legs of the parts). Some pads join a large copper area, called a ground plane. It carries heat away from the joint.' },
     { id: 'plane', when: 'plane-pad', text: 'This pad is on the ground plane. Use the chisel tip. Its flat face touches more metal than the conical tip, so it passes more heat.' },
     { id: 'dirty', when: 'tip-dirty', text: 'The tip is dark with oxide, which blocks heat. Wipe the tip, and then melt a little fresh solder on it.' },
     { id: 'bad', when: 'first-bad-joint', text: 'Read the cause on the result card. On a pad of the ground plane the cause is often too little heat, not too little solder.' },
-    { id: 'placed', when: 'placed-all', text: 'Check two directions before you solder the leads (the metal legs of the parts). The band on D1 must be at the line on the board. The metal tab of Q1 must be at the double line.' },
-    { id: 'power', when: 'before-power', text: 'Measure between 5 V and ground first. The meter must not keep beeping.' },
-    { id: 'fail', when: 'power-fail', text: 'Follow the signal in order: 3.3 V at J3, then S1, then R1, then the gate of Q1. Then follow the fan current from 5 V to ground.' },
+    { id: 'placed', when: 'placed-all', text: 'Check two directions now. The band on D1 must be at the thick line on the board. The metal tab of Q1 must be at the double line.' },
+    { id: 'power', when: 'before-power', text: 'Measure between 5 V and ground first. The meter must not keep beeping. S1 starts at off. After power-on, slide S1 to on.' },
+    { id: 'fail', when: 'power-fail', text: 'Switch the power off. Follow the signal in order: 3.3 V at J3, then S1, then R1, then the gate of Q1. Then follow the fan current from 5 V to ground.' },
     { id: 'works', when: 'power-ok', text: 'The gate takes almost no current. The 3.3 V signal only sets a voltage, and the 5 V supply gives the fan current.' },
   ],
+  inputs: [{ ref: 'S1', label: 'S1', states: ['off', 'on'] }],
   evaluate,
 };

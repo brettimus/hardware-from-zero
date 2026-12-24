@@ -180,10 +180,20 @@ describe('practice', () => {
     const r = test(p, { flip: ['J1'], open: ['J1.2'] });
     expect(broken(r).symptoms[0].area).toContain('J1 pad 2');
   });
+  it('shows one test lamp for each lead', () => {
+    const r = test(p);
+    expect(r.outputs.filter((o) => o.kind === 'text' && /^Test lamp \d \(/.test(o.label) && o.value === 'on')).toHaveLength(6);
+    expect(r.summary).toContain('All 6 test lamps are on.');
+  });
+  it('starts with a dark, dry tip, and the first solder step asks to wipe and tin', () => {
+    expect(p.startTip).toEqual({ oxide: 0.9, tinned: 0 });
+    expect(p.coach.find((c) => c.when === 'start-solder')!.text).toMatch(/Wipe.*Tin/);
+  });
   it('names the open pins', () => {
     const r = broken(test(p, { open: ['J1.3', 'J1.5'] }));
     expect(r.symptoms[0].cause).toContain('J1 pad 3, J1 pad 5');
-    expect(r.outputs[0]).toMatchObject({ value: '4 of 6', ok: false });
+    expect(r.symptoms[0].text).toContain('2 test lamps stay dark');
+    expect(r.outputs.slice(0, 6).map((o) => o.kind === 'text' && o.value)).toEqual(['on', 'on', 'dark', 'on', 'dark', 'on']);
   });
   it('reaches the current limit when VCC and GND are joined', () => {
     expect(broken(test(p, { bridges: [['J1.1', 'J1.2']] })).supply).toMatchObject({ limited: true, ma: 50 });
@@ -191,7 +201,7 @@ describe('practice', () => {
   it('names a bridge between two signal pins', () => {
     const r = broken(test(p, { bridges: [['J1.3', 'J1.4'], ['J1.4', 'J1.5']] }));
     expect(r.supply.limited).toBe(false);
-    expect(r.outputs[1]).toMatchObject({ value: '3 and 4, 4 and 5', ok: false });
+    expect(r.outputs[6]).toMatchObject({ value: '3 and 4, 4 and 5', ok: false });
   });
   it('fails without a header, and with no solder', () => {
     broken(test(p, { parts: { J1: null } }));
@@ -299,39 +309,51 @@ describe('blinker', () => {
   });
   it('gets hot and reaches the current limit when the IC is turned round', () => {
     const r = broken(test(p, { flip: ['U1'] }));
-    expect(r.supply).toMatchObject({ limited: true, ma: 100 });
+    expect(r.supply).toEqual({ volts: 1.5, limited: true, ma: 100 });
     expect(r.outputs).toContainEqual(expect.objectContaining({ kind: 'text', ref: 'U1', ok: false }));
     expect(led(r)).toMatchObject({ on: false });
   });
   it('does not care about the direction of the socket', () => {
     expect(test(p, { flip: ['XU1'] }).works).toBe(true);
   });
-  it('makes smoke with a reversed electrolytic capacitor', () => {
+  it('stays on with a reversed timing capacitor, with no smoke and no damage', () => {
     const r = broken(test(p, { flip: ['C1'] }));
-    expect(smoke(r)).toEqual({ kind: 'smoke', ref: 'C1' });
-    expect(r.symptoms[0].cause).toContain('wrong way round');
+    expect(smoke(r)).toBeUndefined();
+    expect(led(r)).toMatchObject({ on: true });
+    expect(hz(r)).toBeUndefined();
+    expect(r.symptoms[0]).toMatchObject({ refs: ['C1'], text: expect.stringContaining('does not blink at the correct rate'), cause: expect.stringMatching(/wrong way round.*leaks.*survives/) });
+    expect(r.supply).toMatchObject({ volts: 9, limited: false });
   });
-  it('makes smoke with a capacitor for 6.3 V', () => {
-    const r = broken(test(p, { parts: { C1: 'cap-10u-radial-6v3' } }));
-    expect(smoke(r)).toBeDefined();
-    expect(r.symptoms[0].cause).toContain('6.3 V');
+  it('works with a capacitor for 6.3 V, which gets at most 6 V, and says that the margin is small', () => {
+    const r = test(p, { parts: { C1: 'cap-10u-radial-6v3' } });
+    expect(r.works).toBe(true);
+    expect(r.summary).toMatch(/6\.3 V.*up to 6 V.*margin is too small/);
+    expect(test(p).summary).not.toMatch(/order/);
+  });
+  it('has a remark for a dim LED and for another filter capacitor', () => {
+    expect(test(p, { parts: { R3: 'res-1k-axial' } }).summary).toMatch(/R3 is 1 kΩ.*330 Ω/);
+    expect(test(p, { parts: { C2: 'cap-100n-disc' } }).summary).toMatch(/C2 is 100 nF.*10 nF/);
+  });
+  it('says the correct number of joints in the coach text', () => {
+    const joints = p.board.pads.length;
+    expect(joints).toBe(22);
+    expect(p.coach.find((c) => c.when === 'start-solder')!.text).toContain(`${joints} joints`);
   });
   it('does not blink with the wrong IC', () => {
     const r = broken(test(p, { parts: { U1: 'ic-lm358-dip8' } }));
     expect(led(r)).toMatchObject({ on: false });
     expect(r.symptoms[0].cause).toContain('LM358');
   });
-  it('stays dark with a reversed LED, and does not hide smoke', () => {
+  it('stays dark with a reversed LED, which hides what the timer does', () => {
     expect(broken(test(p, { flip: ['D1'] })).symptoms[0].refs).toEqual(['D1']);
     const both = broken(test(p, { flip: ['D1', 'C1'] }));
-    expect(both.symptoms.map((s) => s.refs[0])).toEqual(['C1', 'D1']);
+    expect(both.symptoms.map((s) => s.refs[0])).toEqual(['D1']);
     expect(led(both)).toMatchObject({ on: false });
   });
-  it('has a failed capacitor that is open and makes no more smoke, and says which one to fit', () => {
+  it('has a failed capacitor that is open and says which one to fit', () => {
     for (const [c, cause] of [
       [{ damaged: ['C1'] }, /bulged.*same kind\.$/],
       [{ damaged: ['C1'], flip: ['C1'] }, /same kind\. Turn it/],
-      [{ damaged: ['C1'], parts: { C1: 'cap-10u-radial-6v3' } }, /higher voltage rating/],
     ] as [Change, RegExp][]) {
       const r = broken(test(p, c));
       expect(smoke(r)).toBeUndefined();

@@ -1,17 +1,18 @@
 /** Checks of the render data that need no picture: polarity of the batteries, camera angles, joint places and labels. */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Mesh, MeshStandardMaterial, Vector3 } from 'three';
-import type { BoardDef, Pt } from '../contract';
+import { Box3, Mesh, MeshStandardMaterial, Sprite, Vector3 } from 'three';
+import type { BoardDef, JointState, PadDef, Pt } from '../contract';
 import { getPart } from '../data/parts';
 import { getProject, PROJECTS } from '../projects';
 import type { Stage } from './api';
 import { BOARD_CLEARANCE } from './benchProps';
 import { solderSideRefs } from './board';
 import { bestAngle } from './camera';
-import { jointFocusPoint } from './joints';
-import { BATTERY_9V, batteryPose, buildLoad } from './loads';
+import { createJointViews, jointFocusPoint } from './joints';
+import { BATTERY_9V, batteryPose, buildLoad, lipoPose } from './loads';
 import { createMats } from './materials';
-import { buildPart, SNAP_9V } from './parts';
+import { buildPart, glowOf, SNAP_9V } from './parts';
+import { ledBrightness } from '../sim/circuit';
 
 const RED = 0xcf1f1c;
 /** Same mapping as Stage.toWorld() for a wide board with its top side up. */
@@ -101,5 +102,101 @@ describe('texts on the solder side', () => {
         expect(board.pads.every((p) => Math.hypot(p.x - t.x, p.z - t.z) > p.w / 2), `${id} ${s.ref}`).toBe(true);
       }
     }
+  });
+});
+
+describe('bridges', () => {
+  const draw = (id: string, a: string, b: string, filled: string[]) => {
+    const { board, alloy } = getProject(id);
+    const joints = Object.fromEntries(board.pads.map((p): [string, JointState] => [p.id, {
+      id: p.id, hasLead: true, padC: 25, leadC: 25, solder: filled.includes(p.id) ? 1.4 : 0, target: 1, phase: filled.includes(p.id) ? 'solid' : 'none', flux: 0, wetPad: 0.9, wetLead: 0.9,
+      burnt: 0, grain: 0, disturbed: false, damage: 0, lifted: false, trimmed: false, peakPadC: 25, peakLeadC: 25,
+    }]));
+    const v = createJointViews(board, createMats());
+    v.update({ joints, bridges: [{ a, b, solder: 0.15 }], alloy, braidOn: null } as never, { heatView: false, t: 0 });
+    v.group.updateMatrixWorld(true);
+    const mesh = v.group.children.find((c): c is Mesh => c instanceof Mesh && c.visible && !c.name)!;
+    const p = mesh.geometry.attributes.position, pts = Array.from({ length: p.count }, (_, i) => new Vector3().fromBufferAttribute(p as never, i).applyMatrix4(mesh.matrixWorld));
+    v.dispose();
+    return { board, pts };
+  };
+  /** Size of the part of the solder that lies on a pad, along x and along z. */
+  const cover = (pts: Vector3[], pad: PadDef) => {
+    const on = pts.filter((q) => Math.abs(q.x - pad.x) <= pad.w / 2 && Math.abs(q.z - pad.z) <= pad.h / 2);
+    if (!on.length) return { x: 0, z: 0 };
+    const s = new Box3().setFromPoints(on).getSize(new Vector3());
+    return { x: s.x, z: s.z };
+  };
+  it('puts solder on both pads, also when one pad or both have no solder of their own', () => {
+    for (const [id, a, b] of [['ring', 'M1.10', 'M1.11'], ['ring', 'M1.13', 'M1.14'], ['ring', 'U1.2', 'U1.3'], ['blinker', 'XU1.2', 'XU1.3']]) for (const filled of [[a], [b], []]) {
+      const { board, pts } = draw(id, a, b, filled);
+      for (const ref of [a, b]) if (!filled.includes(ref)) {
+        const pad = board.pads.find((p) => p.id === ref)!, c = cover(pts, pad);
+        expect(Math.min(c.x, c.z), `${id} ${a}-${b} on ${ref}`).toBeGreaterThan(0.3);
+        // More than half of the pad along the line between the pads.
+        const q = board.pads.find((p) => p.id === (ref === a ? b : a))!, alongX = Math.abs(q.x - pad.x) > Math.abs(q.z - pad.z);
+        expect(alongX ? c.x / pad.w : c.z / pad.h, `${id} ${a}-${b} on ${ref}`).toBeGreaterThan(0.5);
+      }
+    }
+  });
+});
+
+describe('looks of parts', () => {
+  const part = (id: string, ref: string) => { const { board } = getProject(id), slot = board.slots.find((s) => s.ref === ref)!; return { board, slot, v: buildPart(getPart(slot.answer), slot, board, createMats()) }; };
+  it('an LED that is too dim to see shows no light, and the light grows with the current', () => {
+    for (const ma of [0, 0.05, 0.2, 0.45]) expect(glowOf(ledBrightness(ma)), `${ma} mA`).toBe(0);
+    let last = 0;
+    for (const ma of [0.6, 1, 2, 4.5, 6.4]) { const g = glowOf(ledBrightness(ma)); expect(g, `${ma} mA`).toBeGreaterThan(last); last = g; }
+    const { v } = part('light', 'D1'), lit = () => { let n = 0; v.group.traverseVisible((o) => { if (o instanceof Sprite) n++; }); return n; };
+    v.setOutput({ kind: 'led', ref: 'D1', on: true, brightness: ledBrightness(0.05) });
+    expect(lit()).toBe(0);
+    v.setOutput({ kind: 'led', ref: 'D1', on: true, brightness: ledBrightness(4.5) });
+    expect(lit()).toBe(1);
+    v.dispose();
+  });
+  it('a preview of a part with a long lead stands with that lead just above the plus pad', () => {
+    for (const [id, ref] of [['light', 'D1'], ['blinker', 'C1']]) for (const flipped of [false, true]) {
+      const { board, slot, v } = part(id, ref), names = getPart(slot.answer).props!.pinNames!;
+      v.setFlipped(flipped); v.setGhost(true); v.group.updateMatrixWorld(true);
+      const low = board.pads.filter((p) => p.slot === ref).map((pad) => {
+        let y = Infinity;
+        v.group.traverse((o) => {
+          if (!(o instanceof Mesh)) return;
+          const p = o.geometry.attributes.position, q = new Vector3();
+          for (let i = 0; i < p.count; i++) { q.fromBufferAttribute(p as never, i).applyMatrix4(o.matrixWorld); if (Math.hypot(q.x - pad.x, q.z - pad.z) < 0.5) y = Math.min(y, q.y); }
+        });
+        return y;
+      });
+      const long = names.findIndex((n) => /^(a|anode|\+)$/i.test(n)), at = flipped ? 1 - long : long;
+      expect(long).toBeGreaterThanOrEqual(0);
+      expect(low[at]).toBeGreaterThan(0); expect(low[at]).toBeLessThan(0.5);
+      expect(low[1 - at] - low[at]).toBeGreaterThan(2);
+      v.dispose();
+    }
+  });
+  it('the lever of S1 is at pad 1 in position 1, for both directions of the switch', () => {
+    const { board, slot, v } = part('switch', 'S1'), one = board.pads.find((p) => p.id === slot.pads[0])!, com = board.pads.find((p) => p.id === slot.pads[1])!;
+    const lever = () => { v.group.updateMatrixWorld(true); const b = new Box3(); v.group.traverse((o) => { if (o instanceof Mesh) { const q = new Box3().setFromObject(o); if (q.max.y > b.max.y) b.copy(q); } }); return b.getCenter(new Vector3()); };
+    const toward = () => { const c = lever(); return Math.sign((c.x - com.x) * (one.x - com.x) + (c.z - com.z) * (one.z - com.z)); };
+    for (const flipped of [false, true]) {
+      v.setFlipped(flipped);
+      v.setInput!(1); expect(toward()).toBe(1);
+      v.setInput!(0); expect(toward()).toBe(-1);
+    }
+    expect(part('light', 'D1').v.setInput).toBeUndefined();
+    v.dispose();
+  });
+  it('the battery connector stays inside the ring board', () => {
+    const { board, v } = part('ring', 'J1'), b = new Box3().setFromObject(v.group);
+    expect(b.min.x).toBeGreaterThan(-board.w / 2);
+  });
+  it('the plug of the pouch cell is inside the connector', () => {
+    const { board, v } = part('ring', 'J1'), pose = lipoPose(flat(board), board, 'J1'), cell = buildLoad('lipo', createMats()).group;
+    v.group.position.y += BOARD_CLEARANCE + board.thickness;
+    cell.position.copy(pose.position); cell.quaternion.copy(pose.quaternion);
+    const shell = new Box3().setFromObject(v.group), all = new Box3().setFromObject(cell);
+    expect(shell.max.z - all.min.z).toBeGreaterThan(4);
+    expect(all.min.z).toBeGreaterThan(shell.min.z);
+    expect(pose.rest).toBeGreaterThan(20);
   });
 });

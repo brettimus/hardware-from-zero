@@ -61,9 +61,9 @@ export function codeFor(value: number): string {
 
 // ------------------------------------------------------------------- tables
 
-const LED_HEAT = { heatLimitC: 300, heatLimitS: 3 };
+const LED_HEAT = { heatLimitC: 300, heatLimitS: 12 };
 const CAN_HEAT = { heatLimitC: 350, heatLimitS: 3 };
-const IC_HEAT = { heatLimitC: 300, heatLimitS: 5 };
+const IC_HEAT = { heatLimitC: 300, heatLimitS: 12 };
 
 /** '4k7' -> 4700, '100n' -> 1e-7. The letter is the decimal point. */
 export function parseValue(code: string): number {
@@ -207,10 +207,10 @@ list.push(
     { model: 'ble', voltsMax: 3.6, pinNames: ['VCC', 'GND', 'SDA', 'SCL', 'INT', 'TX', 'RX', 'RESET', 'SWDIO', 'SWCLK', 'IO1', 'IO2', 'IO3', 'IO4', 'IO5', 'GND2'], ...IC_HEAT },
     { polarized: true, marking: { text: 'BLE-16' } }),
   plain('brk-ppg-4', 'sensor', 'breakout-4', 4, 'Pulse sensor breakout, 4 pads', 'Pulse sensor', 900, 1,
-    'This sensor shines light into a finger and measures how the reflected light changes with each heartbeat.',
+    'This sensor shines light into a finger and measures how the reflected light changes with each heartbeat. Its I2C address is 0x57.',
     { model: 'ppg', voltsMax: 5, pinNames: I2C4, ...IC_HEAT }, { polarized: true, marking: { text: 'PULSE' } }),
   plain('brk-temp-4', 'sensor', 'breakout-4', 4, 'Temperature sensor breakout, 4 pads', 'Temperature sensor', 350, 1,
-    'This sensor measures temperature and sends the reading over two signal wires.',
+    'This sensor measures temperature and sends the reading over two signal wires. Its I2C address is 0x48.',
     { model: 'temp', voltsMax: 5, pinNames: I2C4, ...IC_HEAT }, { polarized: true, marking: { text: 'TEMP' } }),
 );
 

@@ -19,6 +19,10 @@ export interface MarkerInput {
   heat: boolean;
   /** The last input was a finger. It covers the area below the joint. */
   touch: boolean;
+  /** A finger aims with the point above it. */
+  dragging: boolean;
+  /** The prompt asks for solder now. */
+  feed: boolean;
   /** Places for the picked part, and a place under the pointer where it does not fit. */
   slots: { fit: string[]; bad: string | null };
 }
@@ -55,8 +59,11 @@ export function createMarkers(stage: Stage, framing: Framing, session: ISession,
     return { v, state, n: el('span', { class: 'sba-temp-row' }, name, v, ' ', state) };
   };
   const pad = row('Pad '), lead = row('Lead ');
+  // The full length of the bar is twice the correct amount, and the line in the middle is the correct amount.
+  const fill = el('i'), much = el('span', { class: 'sb-hush' });
+  const amount = { n: el('span', { class: 'sba-amount' }, 'Solder ', el('span', { class: 'sba-amount-bar', 'aria-hidden': 'true' }, fill), much) };
   // The other marks repeat what the game says. The temperatures stand only here when there is no room for the bars, so a screen reader must reach them.
-  const temp = el('div', { class: 'sba-temp', role: 'group', 'aria-label': 'Joint temperature', hidden: true }, pad.n, lead.n);
+  const temp = el('div', { class: 'sba-temp', role: 'group', 'aria-label': 'Joint temperature and solder', hidden: true }, pad.n, lead.n, amount.n);
   const readable = el('div', { class: 'sba-marks' }, temp);
   layer.after(readable);
 
@@ -66,7 +73,10 @@ export function createMarkers(stage: Stage, framing: Framing, session: ISession,
   const chip = () => el('span', { class: 'sba-chip' });
   const chips = [chip(), chip()];
   const tag = el('div', { class: 'sba-tag', hidden: true }, ...chips);
-  layer.append(pick, wire, land, tag);
+  // The aim point of a finger that drags, and the place where a finger holds to feed. A finger hides what is below it.
+  const cross = el('span', { class: 'sba-aim', hidden: true });
+  const hold = el('span', { class: 'sba-hold', hidden: true });
+  layer.append(pick, wire, land, cross, hold, tag);
 
   const put = (n: HTMLElement, x: number, y: number) => {
     const t = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
@@ -140,7 +150,7 @@ export function createMarkers(stage: Stage, framing: Framing, session: ISession,
   }
 
   return {
-    update(view, { keys, heat, touch, slots }) {
+    update(view, { keys, heat, touch, slots, dragging, feed }) {
       const c = canvas.getBoundingClientRect();
       const w = view.world;
       const right = view.side === board.solderSide;
@@ -176,6 +186,15 @@ export function createMarkers(stage: Stage, framing: Framing, session: ISession,
       if (work) updateTouch(view, c, below, keys);
       else { setHidden(land, true); setHidden(wire, true); setHidden(tag, true); }
 
+      const aimed = work && dragging && view.aim ? stage.project(view.aim) : null;
+      setHidden(cross, !aimed);
+      if (aimed) put(cross, aimed.x - c.left, aimed.y - c.top);
+      // The hold target stands below the joint, so that the finger does not hide the solder.
+      const fed = work && touch && w!.iron.where === 'down' && !w!.iron.onBraid && view.tool === 'solder' ? w!.iron.joint : null;
+      const holdHere = fed && (feed || w!.feed.active) ? spot(board.pads.find((p) => p.id === fed)!) : null;
+      setHidden(hold, !holdHere);
+      if (holdHere) put(hold, holdHere.x, Math.min(c.height - 26, holdHere.y + holdHere.half + 30));
+
       // One temperature display: the bars beside the board when there is room, and else this label.
       const bars = shell.right.querySelector('.sb-heat')?.getBoundingClientRect();
       const barsShow = !!bars?.height && bars.bottom <= c.bottom;
@@ -189,6 +208,11 @@ export function createMarkers(stage: Stage, framing: Framing, session: ISession,
         setAttr(lead.n, 'data-hot', j.leadC >= melt ? '' : null);
         setText(pad.state, j.padC >= melt ? 'hot enough' : 'too cold');
         setText(lead.state, j.leadC >= melt ? 'hot enough' : 'too cold');
+        const share = j.target > 0 ? j.solder / j.target : 0;
+        const full = `${Math.round(Math.min(1, share / 2) * 100)}%`;
+        if (fill.style.width !== full) fill.style.width = full;
+        setAttr(amount.n, 'data-state', share > 1.4 ? 'much' : share >= 0.8 ? 'enough' : null);
+        setText(much, share > 1.4 ? 'too much' : share >= 0.8 ? 'enough' : 'not enough');
         // A finger that feeds covers the joint and the area below it, so the label stands above.
         const q = spot(p);
         const y = touch ? Math.max(framing.free.y + 4, q.y - q.half - 1.7 * k - 30) : q.y + q.half + (near ? 0.55 * k : 14) + (tag.hidden ? 0 : 32);

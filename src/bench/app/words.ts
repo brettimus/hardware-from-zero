@@ -18,17 +18,17 @@ export function jointStateText(j: JointState | undefined): string {
   return { none: 'no solder', liquid: 'the solder is liquid', solid: 'soldered' }[j.phase];
 }
 
-type Act = 'select' | 'press' | 'feed' | 'release' | 'lift' | 'wipe' | 'flip' | 'closer';
+type Act = 'select' | 'press' | 'feed' | 'release' | 'lift' | 'wipe' | 'tin' | 'flip' | 'closer';
 const HINTS: Record<InputKind, Record<Act, string>> = {
-  mouse: { select: 'click a joint', press: 'click', feed: 'hold the button', release: 'release the button', lift: 'right-click or Space', wipe: 'Wipe button', flip: 'Flip board button', closer: 'click a joint' },
-  touch: { select: 'tap a joint', press: 'tap the joint', feed: 'hold on the joint', release: 'lift your finger', lift: 'Lift button', wipe: 'Wipe button', flip: 'Flip button', closer: 'tap a joint' },
-  keys: { select: 'arrow keys', press: 'Enter', feed: 'hold F', release: 'release F', lift: 'Space', wipe: 'W', flip: 'B', closer: 'arrow keys' },
+  mouse: { select: 'click a joint', press: 'click', feed: 'hold the button', release: 'release the button', lift: 'right-click or Space', wipe: 'Wipe button', tin: 'Tin button', flip: 'Flip board button', closer: 'click a joint' },
+  touch: { select: 'tap a joint', press: 'tap the joint', feed: 'hold just below the joint', release: 'lift your finger', lift: 'Lift button', wipe: 'Wipe button', tin: 'Tin button', flip: 'Flip button', closer: 'tap a joint' },
+  keys: { select: 'arrow keys', press: 'Enter', feed: 'hold F', release: 'release F', lift: 'Space', wipe: 'W', tin: 'T', flip: 'B', closer: 'arrow keys' },
 };
 
 /** The action that the prompt asks for, or null. The words of the prompt decide, so that the hint never says something else. */
 export function promptedAct(v: SessionView, o: { far: boolean }): Act | null {
   const w = v.world, text = v.prompt;
-  if (v.phase === 'inspect') return v.selection.joint ? null : 'select';
+  if (v.phase === 'inspect') return v.selection.joint || !/^choose\b/i.test(text) ? null : 'select';
   if (v.phase !== 'solder' || !w) return null;
   if (/^flip/i.test(text)) return 'flip';
   if (w.feed.active) return /\brelease\b/i.test(text) ? 'release' : null;
@@ -37,8 +37,11 @@ export function promptedAct(v: SessionView, o: { far: boolean }): Act | null {
     const word = /\b(wait|lift|hold)\b/i.exec(text)?.[1].toLowerCase();
     return word === 'lift' ? 'lift' : word === 'hold' ? 'feed' : null;
   }
+  // The main button cuts all leads. Only the cutters cut with a press on a joint.
+  if (/^cut the (\d+ )?long\b/i.test(text) && v.tool !== 'cutters') return null;
   if (o.far) return 'closer';
   if (/\bwipe the tip\b/i.test(text)) return 'wipe';
+  if (/\btin (the tip|it)\b/i.test(text)) return 'tin';
   if (/\b(choose|select) a\b|\bnext joint\b/i.test(text)) return 'select';
   return /^(rest|lay|put|cut|heat)\b/i.test(text) ? (v.selection.joint || v.aim ? 'press' : 'select') : null;
 }
@@ -50,4 +53,14 @@ export function inputHint(v: SessionView, kind: InputKind, o: { far: boolean }):
   if (kind === 'keys' && act === 'closer' && v.selection.joint) act = 'press';
   if (v.tool === 'meter' && kind !== 'keys' && (act === 'press' || act === 'select')) return kind === 'touch' ? 'tap a pad' : 'click a pad';
   return HINTS[kind][act];
+}
+
+/** As many full sentences as fit in `max` characters, and at least one. */
+export function shortText(text: string, max: number): string {
+  let out = '';
+  for (const s of text.trim().split(/(?<=[.!?])\s+(?=[A-Z])/)) {
+    if (out && out.length + 1 + s.length > max) break;
+    out = out ? `${out} ${s}` : s;
+  }
+  return out;
 }

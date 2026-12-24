@@ -4,12 +4,14 @@
  * Nothing here moves while the iron is on the board, except after a change of the canvas size.
  */
 import { Vector3 } from 'three';
-import type { BoardDef, Pt } from '../contract';
+import type { BoardDef, PadDef, Pt } from '../contract';
 import type { Stage, ViewId } from '../render/api';
 import { BOARD_CLEARANCE } from '../render/benchProps';
 import { framePose } from '../render/camera';
+import { padOutward } from '../sim/geometry';
 import type { Shell } from '../ui/shell';
 
+export interface Angles { yaw: number; pitch: number }
 /** Free part of the canvas, in canvas pixels. */
 export interface FreeRect { x: number; y: number; w: number; h: number }
 
@@ -21,8 +23,15 @@ export interface Framing {
   readonly scale: number;
   /** True when the picture shows single joints or one part, and not the whole board. */
   readonly near: boolean;
-  /** `area`: world points that the board view shows in place of the whole board. */
-  set(view: ViewId, focus?: Pt | null, area?: Vector3[] | null): void;
+  /**
+   * `area`: world points that the board view shows in place of the whole board.
+   * `above`: look at the area from almost straight above, so that the outline on the board shows round the part.
+   */
+  set(view: ViewId, focus?: Pt | null, area?: Vector3[] | null, above?: Pt | null): void;
+  /** True when a board point is in the free part of the canvas. */
+  shows(p: Pt): boolean;
+  /** Move the close view so that these board points stand above a line, in canvas pixels. */
+  clear(points: Pt[], line: number): void;
   /** Size in pixels of an area of w x h mm on the board. The camera can stand on any side of the board. */
   box(w: number, h: number): { w: number; h: number };
   /** More things to show in the board view, as world points. */
@@ -48,6 +57,10 @@ const MIN_NEAR_SCALE = 30;
 const MESSAGE = { compact: 46, desk: 70 };
 /** Most zoom for one part in the board view. */
 const MAX_PART_ZOOM = 7;
+/** Pitch of the view from above, degrees. At 90 the direction of the picture would not be fixed. */
+const ABOVE = 78;
+/** Surface parts whose body is so high that it hides its own pads from the front. */
+const TALL = new Set(['jst-ph-2']);
 /** Smaller changes of the free area do not move the camera, px. */
 const SLACK = 28;
 
@@ -56,6 +69,9 @@ export function createFraming(stage: Stage, shell: Shell, board: BoardDef, opts:
   let focus: Pt = { x: 0, z: 0 };
   let extra: Vector3[] = [];
   let area: Vector3[] | null = null;
+  /** The view that the stage has. The view from above uses the camera of the close view. */
+  let posed: ViewId = 'bench';
+  let angles: Angles | undefined;
   let still = opts.still;
   /** Calls of measure() that can still move the close view. After them, only a change of the window size or of the view moves it. */
   let grace = 0;
@@ -72,6 +88,15 @@ export function createFraming(stage: Stage, shell: Shell, board: BoardDef, opts:
   const xs = board.pads.map((p) => p.x), zs = board.pads.map((p) => p.z);
   /** The close view stays over the pads. */
   const range = { x0: Math.min(...xs) - 1, x1: Math.max(...xs) + 1, z0: Math.min(...zs) - 1, z1: Math.max(...zs) + 1 };
+
+  /** The side of the camera from which a tall part stands behind its pads. */
+  function sideOf(at: Pt): Angles | undefined {
+    let near: PadDef | undefined, best = 1.8;
+    for (const p of board.pads) { const d = Math.hypot(p.x - at.x, p.z - at.z); if (d < best) { best = d; near = p; } }
+    if (!near || near.kind === 'tht' || !TALL.has(board.slots.find((s) => s.ref === near.slot)?.package ?? '')) return undefined;
+    const u = padOutward(board, near), d = stage.toWorld({ x: near.x + u.x, z: near.z + u.z }).sub(stage.toWorld(near));
+    return { yaw: Math.round((Math.atan2(d.x, d.z) * 180) / Math.PI), pitch: 50 };
+  }
 
   function measure(): void {
     const c = canvas.getBoundingClientRect();
@@ -107,7 +132,7 @@ export function createFraming(stage: Stage, shell: Shell, board: BoardDef, opts:
     if (!W || !H) return;
     const y = BOARD_CLEARANCE + board.thickness;
     const f = stage.toWorld(focus);
-    const pose = framePose(view, W / H, { w: board.w, h: board.h, y, focus: f });
+    const pose = framePose(posed, W / H, { w: board.w, h: board.h, y, focus: f, angles });
     const cx = used.x + used.w / 2, cy = used.y + used.h / 2;
     let zoom = 1, bx = W / 2, by = H / 2;
     if (view === 'board') {
@@ -122,7 +147,7 @@ export function createFraming(stage: Stage, shell: Shell, board: BoardDef, opts:
         const px = W / 2 + (q.dot(side) / d) * k, py = H / 2 - (q.dot(up) / d) * k;
         x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py);
       }
-      zoom = Math.min((used.w * 0.88) / (x1 - x0), (used.h * 0.82) / (y1 - y0), area ? MAX_PART_ZOOM : 1.3);
+      zoom = Math.min((used.w * 0.88) / (x1 - x0), (used.h * 0.82) / (y1 - y0), posed === 'close' ? 1.5 : area ? MAX_PART_ZOOM : 1.3);
       bx = (x0 + x1) / 2; by = (y0 + y1) / 2;
     } else if (view !== 'bench') {
       const near = NEAR[view];
@@ -152,6 +177,19 @@ export function createFraming(stage: Stage, shell: Shell, board: BoardDef, opts:
     return [a.x - o.x, a.y - o.y, b.x - o.x, b.y - o.y];
   }
 
+  /** Move the close view by a distance in pixels. `past`: how far the focus can go past the pads, mm. */
+  function shift(dx: number, dy: number, past: number): void {
+    if (view !== 'close') return;
+    const [ax, ay, bx, by] = axes(), det = ax * by - ay * bx;
+    if (Math.abs(det) < 1) return;
+    focus = {
+      x: clamp(focus.x + (dx * by - dy * bx) / det, range.x0 - past, range.x1 + past),
+      z: clamp(focus.z + (dy * ax - dx * ay) / det, range.z0 - past, range.z1 + past),
+    };
+    // The camera stays on its side of the board while the view moves.
+    stage.setView(view, focus, still, true);
+  }
+
   return {
     get view() { return view; },
     get focus() { return focus; },
@@ -166,14 +204,29 @@ export function createFraming(stage: Stage, shell: Shell, board: BoardDef, opts:
       return { w: Math.abs(ax) * w + Math.abs(bx) * h, h: Math.abs(ay) * w + Math.abs(by) * h };
     },
     setStill(on) { still = on; },
-    set(next, at, part = null) {
+    shows(p) {
+      const q = stage.project(p), c = canvas.getBoundingClientRect(), x = q.x - c.left, y = q.y - c.top, m = 14;
+      return x > free.x + m && x < free.x + free.w - m && y > free.y + m && y < free.y + free.h + m;
+    },
+    clear(points, line) {
+      if (view !== 'close' || opts.frozen() || !points.length) return;
+      const c = canvas.getBoundingClientRect(), ys = points.map((p) => stage.project(p).y - c.top);
+      // The highest point stays in the picture.
+      const over = Math.min(Math.max(...ys) - line, Math.min(...ys) - free.y - 20);
+      if (over > 1) shift(0, over, 5);
+    },
+    set(next, at, part = null, above = null) {
       const key = (l: Vector3[] | null) => (l ? l.map((p) => `${p.x},${p.y},${p.z}`).join(' ') : '');
-      const same = next === view && (at === undefined || (at !== null && at.x === focus.x && at.z === focus.z)) && key(part) === key(area);
+      const same = next === view && (at === undefined || (at !== null && at.x === focus.x && at.z === focus.z)) && key(part) === key(area) && !!above === (posed !== view);
       view = next;
       area = part;
       if (at !== undefined) focus = at ? { x: at.x, z: at.z } : { x: 0, z: 0 };
       if (same) return;
-      stage.setView(view, focus, still);
+      posed = view;
+      angles = view === 'close' ? sideOf(focus) : undefined;
+      if (above) { posed = 'close'; focus = { x: above.x, z: above.z }; angles = { yaw: 0, pitch: ABOVE }; }
+      stage.setAngles(angles ?? null);
+      stage.setView(posed, focus, still);
       grace = 6;
       measure();
       used = free;
@@ -181,17 +234,7 @@ export function createFraming(stage: Stage, shell: Shell, board: BoardDef, opts:
     },
     include(points) { extra = points; aim(); },
     measure,
-    pan(dx, dy) {
-      if (view !== 'close') return;
-      const [ax, ay, bx, by] = axes(), det = ax * by - ay * bx;
-      if (Math.abs(det) < 1) return;
-      focus = {
-        x: clamp(focus.x + (dx * by - dy * bx) / det, range.x0, range.x1),
-        z: clamp(focus.z + (dy * ax - dx * ay) / det, range.z0, range.z1),
-      };
-      // The camera stays on its side of the board while the view moves.
-      stage.setView(view, focus, still, true);
-    },
+    pan: (dx, dy) => shift(dx, dy, 0),
     step(dt) {
       // The same speed as the camera moves of the stage.
       const k = still || fresh ? 1 : 1 - Math.exp(-dt * 7);

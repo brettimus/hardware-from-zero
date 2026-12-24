@@ -14,9 +14,9 @@ export const PAD_T = 0.05;
 
 /**
  * body: takes heat damage. lens: LED lens that can light. lead: bare metal, never scorched.
- * glow: small emitter that lights with the output. red / black: the two wire colours, swapped when a wire pair is turned.
+ * slider: the moving knob of a switch, drawn in the middle of its travel. glow: small emitter that lights with the output. red / black: the two wire colours, swapped when a wire pair is turned.
  */
-export type Tag = 'body' | 'lens' | 'lead' | 'glow' | 'red' | 'black';
+export type Tag = 'body' | 'lens' | 'lead' | 'glow' | 'red' | 'black' | 'slider';
 
 export interface ModelMesh { geo: BufferGeometry; mat: Material; tag: Tag }
 export interface Model {
@@ -25,6 +25,12 @@ export interface Model {
   tails: (ModelMesh | null)[];
   /** Colour and place of the light, when the part can light. */
   light?: { hex: number; y: number; x: number; z: number; size: number };
+  /** Travel of the slider along local x, from the middle toward pin 1 (with its sign). */
+  slide?: number;
+  /** Place of the radio antenna. */
+  radio?: { x: number; y: number; z: number };
+  /** Distance that a preview stands above its place, so that the ends of its leads show above the board. */
+  raise?: number;
   /** Materials and textures that belong to this model only. */
   own: { dispose(): void }[];
 }
@@ -55,6 +61,9 @@ export class Bag {
   tails: (ModelMesh | null)[] = [];
   own: { dispose(): void }[] = [];
   light?: Model['light'];
+  slide?: number;
+  radio?: Model['radio'];
+  raise?: number;
 
   add(mat: Material, tag: Tag, ...geos: BufferGeometry[]): this {
     const k = mat.uuid + tag;
@@ -68,7 +77,7 @@ export class Bag {
   }
   done(): Model {
     const meshes = [...this.groups.values()].map((g) => ({ geo: merge(g.list), mat: g.mat, tag: g.tag }));
-    return { meshes, tails: this.tails, light: this.light, own: this.own };
+    return { meshes, tails: this.tails, light: this.light, slide: this.slide, radio: this.radio, raise: this.raise, own: this.own };
   }
 }
 

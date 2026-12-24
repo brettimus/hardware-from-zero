@@ -3,6 +3,7 @@ import { ICON, announce, el, gameButton, setAttr, setHidden, setText, yuan, type
 import { createCoach } from './coach';
 import { createIronCard } from './ironCard';
 import { TOOL_ICONS, createToolTray } from './tooltray';
+import { nextStep, remember, type Step } from './next';
 
 const STEPS: { phase: Phase; label: string }[] = [
   { phase: 'brief', label: 'Brief' }, { phase: 'shop', label: 'Shop' }, { phase: 'place', label: 'Place' },
@@ -29,6 +30,11 @@ const TOUCH = [
   'Move two fingers to move or zoom the view.',
 ];
 
+/** Shorter button texts for the compact layout. The spoken name stays the long one. */
+const SHORT: Record<string, string> = {
+  'Inspect joints': 'Inspect', 'Flip board to solder': 'Flip board', 'Cut all leads': 'Cut leads', 'Back to soldering': 'Solder', 'Test the board': 'Test',
+};
+
 export interface HudOptions {
   onLevels?: () => void;
   onSettings?: () => void;
@@ -49,41 +55,6 @@ export interface Hud {
   /** Show a short message in place of the prompt for some seconds, for example the reason of a refused action. */
   notify(text: string): void;
   destroy(): void;
-}
-
-interface Primary { label: string; action: Action; ready: boolean; /** Key that does the same. */ key?: string }
-
-/** The main button for the phase. `ready` is false while work of this phase is still open; the button then looks quieter but still works. */
-export function primaryFor(view: SessionView): Primary | null {
-  const { board } = view.project;
-  switch (view.phase) {
-    case 'place': {
-      // A chip goes into its socket after the soldering.
-      const ready = board.slots.every((s) => s.mount === 'plug' || view.placed[s.ref]);
-      return view.side !== board.solderSide
-        ? { label: 'Flip board to solder', action: { type: 'flip' }, ready, key: 'B' }
-        : { label: 'Start soldering', action: { type: 'phase', phase: 'solder' }, ready };
-    }
-    case 'solder':
-      return { label: 'Inspect joints', key: 'I', action: { type: 'phase', phase: 'inspect' }, ready: !!view.world && Object.values(view.world.joints).every((j) => !j.hasLead || j.solder > 0) };
-    case 'inspect': return { label: 'Test the board', action: { type: 'phase', phase: 'test' }, ready: true };
-    case 'test': return { label: 'Finish', action: { type: 'finish' }, ready: !!(view.power.result ?? view.power.last)?.works };
-    default: return null;
-  }
-}
-
-/** A useful second button, or null. */
-function secondaryFor(view: SessionView): Primary | null {
-  if (view.phase === 'place' && view.side === view.project.board.solderSide && view.side === 'bottom') {
-    return { label: 'Show parts side', action: { type: 'flip' }, ready: true, key: 'B' };
-  }
-  if (view.phase === 'solder' && view.tool === 'cutters' && view.world) {
-    const { joints, board } = view.world;
-    if (board.pads.some((p) => p.kind === 'tht' && joints[p.id]?.phase === 'solid' && !joints[p.id].trimmed)) {
-      return { label: 'Cut all leads', action: { type: 'trim-all' }, ready: true };
-    }
-  }
-  return null;
 }
 
 /** Builds the whole heads-up display: top bar, tool tray, iron card, coach bubble, prompt line and phase button. */
@@ -171,17 +142,19 @@ export function createHud(
   const coach = createCoach(shell.bottom, shell.live);
 
   // ---- action bar
-  let main: Primary | null = null;
-  let extra: Primary | null = null;
+  let main: Step | null = null;
+  let extra: Step | null = null;
   const hand = el('span', { class: 'sb-hand' });
   const prompt = el('p', { class: 'sb-prompt' });
   const phaseButton = (cls: string, run: () => void) => {
     const label = el('span'), key = el('kbd', { 'aria-hidden': 'true' });
     const btn = gameButton({ class: `btn ${cls}` }, run, label, key);
-    return { btn, show(p: Primary | null) {
+    return { btn, show(p: Step | null) {
       setHidden(btn, !p);
       if (!p) return;
       setText(label, p.label);
+      setAttr(btn, 'aria-label', p.label);
+      setAttr(label, 'data-short', SHORT[p.label] ?? null);
       setText(key, p.key ?? '');
       key.hidden = !p.key;
       setAttr(btn, 'aria-keyshortcuts', p.key ?? null);
@@ -231,6 +204,7 @@ export function createHud(
 
   return {
     update(view) {
+      remember(view);
       if (view.project.id !== project) {
         project = view.project.id;
         phase = null;
@@ -249,8 +223,9 @@ export function createHud(
           for (const b of stepBtns.get(p)!) {
             setAttr(b, 'data-state', i < at ? 'past' : i === at ? 'now' : 'later');
             setAttr(b, 'aria-current', i === at ? 'step' : null);
-            setAttr(b, 'aria-disabled', i < at ? null : 'true');
-            setAttr(b, 'title', i < at ? `Go back to ${b.textContent}` : null);
+            const back = i < at && (phase !== 'done' || !!view.canReopen);
+            setAttr(b, 'aria-disabled', back ? null : 'true');
+            setAttr(b, 'title', back ? `Go back to ${b.textContent}` : null);
           }
         });
         setText(phaseText, phase === 'done' ? 'Result' : `${at + 1} of ${order.length}: ${STEPS.find((s) => s.phase === phase)!.label}`);
@@ -262,9 +237,10 @@ export function createHud(
       iron.update(view);
       coach.update(view);
 
-      main = primaryFor(view);
-      extra = secondaryFor(view);
+      ({ main, extra } = nextStep(view));
       promptText = view.prompt;
+      // On a phone a long prompt gets smaller letters, so that the bar keeps its height.
+      setAttr(action, 'data-long', (notice || promptText).length > 62 ? '' : null);
       showPrompt();
       mainUi.show(main);
       if (main) mainUi.btn.classList.toggle('main', main.ready);

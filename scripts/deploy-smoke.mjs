@@ -21,7 +21,7 @@ async function check(name, run) {
   }
 }
 const must = (ok, message) => { if (!ok) throw new Error(message); };
-const get = (url) => fetch(url, { signal: AbortSignal.timeout(20_000) });
+const get = (url, redirect = 'follow') => fetch(url, { redirect, signal: AbortSignal.timeout(20_000) });
 async function getPage(url) {
   const r = await get(url);
   const text = await r.text();
@@ -45,8 +45,39 @@ for (const base of bases) {
     must(r.headers.get('referrer-policy'), 'Referrer-Policy is missing');
     must(r.headers.get('content-security-policy')?.includes('frame-ancestors'), 'the frame-ancestors rule is missing');
   });
+  await check('/ has a link preview with a picture that loads', async () => {
+    const { text } = await getPage(`${base}/`);
+    const image = /<meta property="og:image" content="([^"]*)"/.exec(text)?.[1];
+    must(image, 'og:image is missing');
+    must(image.startsWith('https://'), `og:image is not a complete address: ${image}`);
+    // The address always names the live host. Load the same path from the host under test.
+    const { pathname } = new URL(image);
+    const r = await get(base + pathname);
+    must(r.status === 200 && r.headers.get('content-type')?.startsWith('image/'), `${pathname}: status ${r.status}, type ${r.headers.get('content-type')}`);
+    return pathname;
+  });
   for (const path of ['/learn', `/learn/${chapters[0].slug}`]) await check(`${path} returns 200`, async () => { await getPage(base + path); });
 
+  await check('/bench?level=light returns 200 with no redirect', async () => {
+    const { status, headers } = await get(`${base}/bench?level=light`, 'manual');
+    must(status === 200, `status ${status}${headers.get('location') ? ` to ${headers.get('location')}` : ''}`);
+  });
+  await check('/bench/?level=light still reaches the game', async () => {
+    const { r } = await getPage(`${base}/bench/?level=light`);
+    must(new URL(r.url).search === '?level=light', `the query is lost: ${r.url}`);
+  });
+  await check('/search.json has entries, with the game', async () => {
+    const { text } = await getPage(`${base}/search.json`);
+    const entries = JSON.parse(text);
+    must(Array.isArray(entries) && entries.length > 0, 'there are no entries');
+    must(entries.some((e) => e.url === '/bench'), 'there is no entry for /bench');
+    return `${entries.length} entries`;
+  });
+  await check('an unknown path returns 404 with the page of the site', async () => {
+    const r = await get(`${base}/no-such-page`);
+    must(r.status === 404, `status ${r.status}`);
+    must((await r.text()).includes('Page not found'), 'the text of the 404 page is missing');
+  });
   await check('/bench-harness returns 404', async () => {
     const { status } = await get(`${base}/bench-harness`);
     must(status === 404, `status ${status}`);
@@ -59,7 +90,7 @@ for (const base of bases) {
   page.on('requestfailed', (r) => failedRequests.push(`${r.url()} ${r.failure()?.errorText}`));
   page.on('response', (r) => {
     if (r.status() >= 400) failedRequests.push(`${r.url()} ${r.status()}`);
-    if (new URL(r.url()).pathname.startsWith('/_astro/')) assets.set(r.url(), r.headers()['cache-control'] ?? '');
+    if (new URL(r.url()).pathname.startsWith('/_astro/')) assets.set(r.url(), { status: r.status(), cache: r.headers()['cache-control'] ?? '' });
   });
 
   await check('/bench?debug=1 returns 200', async () => {
@@ -71,24 +102,31 @@ for (const base of bases) {
     await page.waitForFunction(() => window.__bench?.ready === true, null, { timeout: READY_MS });
     return `${((Date.now() - start) / 1000).toFixed(1)} s`;
   });
-  await check('/bench has a canvas with a size', async () => {
+  await check("project 'practice' opens in phase 'brief'", async () => {
+    await page.evaluate(() => window.__bench.open('practice'));
+    await page.waitForFunction(() => window.__bench.state().phase === 'brief', null, { timeout: READY_MS });
+  });
+  await check('the open project has a canvas with a size', async () => {
     const size = await page.evaluate(() => { const c = document.querySelector('canvas'); return c && [c.clientWidth, c.clientHeight]; });
     must(size, 'there is no canvas');
     must(size[0] > 0 && size[1] > 0, `the canvas is ${size.join(' x ')} px`);
   });
-  await check("project 'practice' opens in phase 'brief'", async () => {
-    await page.evaluate(() => window.__bench.open('practice'));
-    await page.waitForFunction(() => {
-      const b = window.__bench, view = typeof b.view === 'function' ? b.view() : b.view;
-      return (view?.phase ?? b.phase) === 'brief';
-    }, null, { timeout: READY_MS });
-  });
   await check('/bench has no page errors', () => must(!pageErrors.length, pageErrors.join(' | ')));
   await check('/bench has no failed requests', () => must(!failedRequests.length, failedRequests.join(' | ')));
-  await check('files under /_astro/ have an immutable cache header', () => {
+  await check('the script and style files of /bench return 200', () => {
+    const count = (ext) => [...assets].filter(([url, { status }]) => new URL(url).pathname.endsWith(ext) && status === 200).length;
+    const js = count('.js'), css = count('.css');
+    must(js > 0, 'the page loaded no script from /_astro/');
+    must(css > 0, 'the page loaded no style file from /_astro/');
+    const bad = [...assets].filter(([, { status }]) => status !== 200);
+    must(!bad.length, `${bad[0]?.[0]} has status ${bad[0]?.[1].status}`);
+    return `${js} scripts, ${css} style files`;
+  });
+  await check('files under /_astro/ have a cache header of one year', () => {
     must(assets.size > 0, 'the page loaded no file from /_astro/');
-    const bad = [...assets].filter(([, cache]) => !cache.includes('immutable'));
-    must(!bad.length, `${bad.length} of ${assets.size} files do not, for example ${bad[0]?.[0]} (${bad[0]?.[1] || 'no header'})`);
+    const long = (cache) => cache.includes('immutable') && Number(/max-age=(\d+)/.exec(cache)?.[1] ?? 0) >= 31_536_000;
+    const bad = [...assets].filter(([, { cache }]) => !long(cache));
+    must(!bad.length, `${bad.length} of ${assets.size} files do not, for example ${bad[0]?.[0]} (${bad[0]?.[1].cache || 'no header'})`);
     return `${assets.size} files`;
   });
   await page.context().close();

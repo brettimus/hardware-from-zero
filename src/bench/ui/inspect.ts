@@ -3,7 +3,8 @@ import type { IWorld, JointReport, PadDef, SessionView } from '../contract';
 import { LIQUIDUS } from '../contract';
 import { h } from '../../widgets/lib.js';
 import { type Dispatch, GRADE_WORD, type Panel, icon, liveLine, padLabel, partInfo, plural, reveal, roving, section, slotOrder, steady } from './brief';
-import { openSheet } from './shell';
+import { inspection, longLeads, nextStep, openJoints } from './next';
+import { namePanel, openSheet } from './shell';
 import { traceChart } from './traceChart';
 
 type Guess = 'good' | 'rework';
@@ -40,6 +41,7 @@ function worldKey(world: IWorld): string {
 }
 
 export function createInspect(root: HTMLElement, dispatch: Dispatch): Panel {
+  namePanel(root, 'Inspect the joints');
   // Values change up to 20 times each second while a joint cools. So the text, the report and the chart are drawn apart
   // from the buttons, and a button stays the same element until the player does something.
   const part = (): HTMLElement => h('div', { class: 'sbp-live' });
@@ -63,8 +65,6 @@ export function createInspect(root: HTMLElement, dispatch: Dispatch): Panel {
   let current: SessionView | null = null;
   let cache: { world: IWorld; key: string; reports: Map<string, JointReport> } | null = null;
   let shown: string | null = null;
-  /** The joint that "Next joint" goes to. */
-  let after: string | null = null;
   /** Shows the grade of each joint on its button, and draws the report again. The list makes both when it is drawn. */
   let marks = new Map<string, (word: string, look: JointReport['grade'] | 'hidden', later: boolean) => void>();
   let drawReport: ((world: IWorld, rep: JointReport) => void) | null = null;
@@ -89,6 +89,8 @@ export function createInspect(root: HTMLElement, dispatch: Dispatch): Panel {
   const joined = (world: IWorld, id: string): PadDef[] => world.bridges.filter((b) => b.a === id || b.b === id)
     .map((b) => world.board.pads.find((p) => p.id === (b.a === id ? b.b : b.a))).filter((p): p is PadDef => !!p);
 
+  /** The player answered with the keyboard. The focus then goes to "Next joint", never to a button that removes solder. */
+  let answered = false;
   /** The player pressed "Next joint" with the keyboard. */
   let goOn = false;
 
@@ -109,7 +111,7 @@ export function createInspect(root: HTMLElement, dispatch: Dispatch): Panel {
       if (word === last) return;
       last = word;
       btn.className = `sbp-joint sbp-${look}`;
-      btn.setAttribute('aria-label', `${padLabel(pad)}: ${word}`);
+      btn.setAttribute('aria-label', `${padLabel(pad)}: ${later ? 'not seen yet' : word}`);
       mark.className = later ? 'sbp-word sbp-later' : 'sbp-word';
       mark.replaceChildren(...(later ? [] : [icon(look === 'hidden' ? 'look' : look)]), word);
     });
@@ -117,7 +119,7 @@ export function createInspect(root: HTMLElement, dispatch: Dispatch): Panel {
   }
 
   function detail(view: SessionView, world: IWorld, pad: PadDef, hidden: boolean, canRetry: boolean): HTMLElement {
-    const say = (guess: Guess) => () => { tr.answers.set(pad.id, { guess, solder: solderKey(world, pad.id) }); refresh(); };
+    const say = (guess: Guess) => () => { tr.answers.set(pad.id, { guess, solder: solderKey(world, pad.id) }); answered = list.contains(document.activeElement); refresh(); };
     const box = (...kids: (Node | null)[]) => h('div', { class: 'sbp-detail', id: 'sbp-detail', role: 'group', 'aria-label': `Joint ${padLabel(pad)}` },
       h('h4', {}, padLabel(pad)), ...kids);
     if (hidden) {
@@ -150,11 +152,16 @@ export function createInspect(root: HTMLElement, dispatch: Dispatch): Panel {
     return box(verdictEl,
       h('div', { class: 'sbp-btns' },
         canRetry
-          ? h('button', { type: 'button', class: 'btn', 'data-f': 'retry', 'data-next': true, onclick: () => { tr.answers.delete(pad.id); dispatch({ type: 'retry', joint: pad.id }); } }, 'Try again') : null,
-        h('button', { type: 'button', class: 'btn', 'data-f': 'solder', 'data-next': !canRetry, onclick: () => dispatch({ type: 'phase', phase: 'solder' }) }, 'Back to soldering'),
+          ? h('button', { type: 'button', class: 'btn', 'data-f': 'retry', onclick: () => { tr.answers.delete(pad.id); dispatch({ type: 'retry', joint: pad.id }); } }, 'Try again') : null,
+        h('button', { type: 'button', class: 'btn', 'data-f': 'solder', 'data-next': true, onclick: () => dispatch({ type: 'phase', phase: 'solder' }) }, 'Back to soldering'),
         bridgesEl),
       chartEl);
   }
+
+  const nextButton = (id: string, label: string, main: boolean) => h('button', {
+    type: 'button', 'data-f': 'next', class: main ? 'btn main' : 'btn',
+    onclick: () => { goOn = foot.contains(document.activeElement); dispatch({ type: 'select', joint: id }); },
+  }, label);
 
   function update(view: SessionView): void {
     current = view;
@@ -177,15 +184,17 @@ export function createInspect(root: HTMLElement, dispatch: Dispatch): Panel {
     // A repair job arrives with joints. Its faults are for the player to find, so a joint shows its grade only after the player selects it.
     const arrived = !!view.project.preset;
     if (sel) tr.seen.add(sel.id);
+    // A joint whose result card the player has read is no question: its report shows at once.
+    const known = new Set(view.seen ?? []);
     // The first joints with solder are questions: in the order of the list, or in the order in which the player selects them.
     for (const pad of arrived ? (sel ? [sel] : []) : order) {
-      if (tr.ids.length < TRAIN && !tr.skipped && !tr.ids.includes(pad.id) && world.joints[pad.id]?.solder > 0) tr.ids.push(pad.id);
+      if (tr.ids.length < TRAIN && !tr.skipped && !tr.ids.includes(pad.id) && !known.has(pad.id) && world.joints[pad.id]?.solder > 0) tr.ids.push(pad.id);
     }
     // An answer counts for the solder that the player saw. New solder is a new question.
     for (const [id, a] of tr.answers) if (a.solder !== solderKey(world, id)) tr.answers.delete(id);
 
-    const unseen = (id: string) => arrived && !tr.seen.has(id);
-    const judge = (id: string) => !tr.skipped && tr.ids.includes(id) && !tr.answers.has(id) && world.joints[id]?.solder > 0;
+    const unseen = (id: string) => arrived && !tr.seen.has(id) && !known.has(id);
+    const judge = (id: string) => !tr.skipped && !known.has(id) && tr.ids.includes(id) && !tr.answers.has(id) && world.joints[id]?.solder > 0;
     const hidden = (id: string) => unseen(id) || judge(id);
 
     const open = order.filter((p) => !hidden(p.id)).map((p) => reports.get(p.id)).filter((r): r is JointReport => !!r);
@@ -193,7 +202,8 @@ export function createInspect(root: HTMLElement, dispatch: Dispatch): Panel {
     for (const r of open) n[r.grade]++;
     const toJudge = order.filter((p) => !unseen(p.id) && judge(p.id)).length;
     const notSeen = order.filter((p) => unseen(p.id)).length;
-    const untrimmed = [...reports.values()].filter((r) => r.defects.includes('untrimmed') && !unseen(r.id)).length;
+    const untrimmed = longLeads(view).length;
+    inspection.set(view.project, { open: toJudge + notSeen });
 
     drawTally(JSON.stringify([n, toJudge, notSeen]), () => [
       h('p', { class: 'sbp-tally' },
@@ -201,14 +211,15 @@ export function createInspect(root: HTMLElement, dispatch: Dispatch): Panel {
         h('span', {}, icon('usable'), `${n.usable} usable`),
         h('span', {}, icon('rework'), `${n.rework} to rework`),
         toJudge ? h('span', {}, icon('look'), `${toJudge} for you to judge`) : null,
-        notSeen ? h('span', {}, icon('look'), `${notSeen} not inspected`) : null),
+        notSeen ? h('span', {}, icon('look'), `${notSeen} not seen yet`) : null),
     ]);
     const held = trim.contains(document.activeElement);
-    drawTrim(String(untrimmed), () => [
+    const cutNow = !openJoints(view).length;
+    drawTrim(JSON.stringify([untrimmed, cutNow]), () => [
       untrimmed
         ? h('div', { class: 'sbp-row' },
-          h('p', {}, `${plural(untrimmed, 'lead is', 'leads are')} still long. A long lead can touch another part.`),
-          h('button', { type: 'button', class: 'btn', 'data-f': 'trim', onclick: () => dispatch({ type: 'trim-all' }) }, 'Trim the leads'))
+          h('p', {}, `${plural(untrimmed, 'lead is', 'leads are')} still long.`),
+          h('button', { type: 'button', class: cutNow ? 'btn main' : 'btn', 'data-f': 'trim', onclick: () => dispatch({ type: 'trim-all' }) }, 'Cut all leads'))
         : null,
     ]);
     // The button goes away after the last cut.
@@ -238,7 +249,7 @@ export function createInspect(root: HTMLElement, dispatch: Dispatch): Panel {
     for (const pad of order) {
       const grade = reports.get(pad.id)?.grade;
       const later = unseen(pad.id);
-      if (later || hidden(pad.id) || !grade) marks.get(pad.id)?.(later ? 'Not inspected' : 'Judge', 'hidden', later);
+      if (later || hidden(pad.id) || !grade) marks.get(pad.id)?.(later ? 'Not seen' : 'Judge', 'hidden', later);
       else marks.get(pad.id)?.(GRADE_WORD[grade], grade, false);
     }
     if (selRep) drawReport?.(world, selRep);
@@ -249,14 +260,26 @@ export function createInspect(root: HTMLElement, dispatch: Dispatch): Panel {
     live.set(!sel || !selRep ? '' : hidden(sel.id) ? `${padLabel(sel)}. Is this joint good, or does it need rework?`
       : `${padLabel(sel)}: ${GRADE_WORD[selRep.grade]}. ${selRep.cause} ${selRep.fix}`);
 
-    // The report has its own "Back to soldering". A question has no "Next joint" before the answer.
-    after = sel && !hidden(sel.id) ? next : null;
-    drawFoot(JSON.stringify([!!sel, !!after]), () => [
-      h('button', { type: 'button', 'data-f': 'test', class: 'btn main', onclick: () => dispatch({ type: 'phase', phase: 'test' }) }, 'Go to the test'),
-      after ? h('button', { type: 'button', 'data-f': 'next', class: 'btn', onclick: () => { goOn = foot.contains(document.activeElement); if (after) dispatch({ type: 'select', joint: after }); } }, 'Next joint') : null,
-      sel ? null
+    // The blue button is the action that the prompt asks for. While joints wait for an answer, it goes to the next one.
+    const after = sel && !hidden(sel.id) ? next : null;
+    const waits = toJudge + notSeen > 0 && !openJoints(view).length && !untrimmed;
+    const first = waits ? order.find((p) => hidden(p.id))?.id ?? null : null;
+    const goTo = after ?? (sel ? null : first);
+    const { main } = nextStep(view, 'inspect');
+    const { action } = main!;
+    const is = (type: string, phase?: string) => action.type === type && (!phase || (action.type === 'phase' && action.phase === phase));
+    drawFoot(JSON.stringify([!!sel, goTo, waits, main]), () => [
+      waits && goTo ? nextButton(goTo, sel ? 'Next joint' : 'Start with the first joint', true) : null,
+      // The cut button stands in the line about the leads.
+      is('trim-all') || is('phase', 'test') ? null
+        : h('button', { type: 'button', 'data-f': is('phase', 'solder') ? 'back' : 'main', class: 'btn main', onclick: () => dispatch(action) }, main!.label),
+      h('button', { type: 'button', 'data-f': 'test', class: is('phase', 'test') && main!.ready ? 'btn main' : 'btn', onclick: () => dispatch({ type: 'phase', phase: 'test' }) }, 'Go to the test'),
+      !waits && goTo ? nextButton(goTo, 'Next joint', false) : null,
+      sel || is('phase', 'solder') ? null
         : h('button', { type: 'button', 'data-f': 'back', class: 'btn', onclick: () => dispatch({ type: 'phase', phase: 'solder' }) }, 'Back to soldering'),
     ]);
+    if (answered) foot.querySelector<HTMLElement>('[data-f="next"]')?.focus({ preventScroll: true });
+    answered = false;
     // With the keyboard, "Next joint" goes to the question. At a report it stays, so that Enter goes on to the next joint.
     if (goOn && sel && hidden(sel.id)) list.querySelector<HTMLElement>('.sbp-detail [data-next]')?.focus({ preventScroll: true });
     goOn = false;

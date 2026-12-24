@@ -8,7 +8,7 @@ import { createSfx } from '../audio/sfx';
 import { defaultSave, loadSave, saveResult, writeSave } from '../game/save';
 import { makeRepairProject, PROJECTS } from '../projects';
 import { createLimitsCard, createSafetyCard } from '../ui/cards';
-import { createLevels } from '../ui/levels';
+import { createLevels, isUnlocked } from '../ui/levels';
 import { createSettings, getUiFlag, setUiFlag } from '../ui/settings';
 import { createModal, el } from '../ui/shell';
 import { createDebug, debugActive } from './debug';
@@ -146,7 +146,8 @@ function start(): void {
     gameEl.replaceChildren();
   }
 
-  async function showLevels(): Promise<void> {
+  /** `asked`: a locked project that the address names. The list marks it. */
+  async function showLevels(asked: string | null = null): Promise<void> {
     turn++;
     shown = null;
     leaving = false;
@@ -159,7 +160,7 @@ function start(): void {
     status.hidden = true;
     intro.hidden = false;
     listEl.hidden = false;
-    levels.update(save, getUiFlag('unlockAll'));
+    levels.update(save, getUiFlag('unlockAll'), asked);
     scrollTo(0, 0);
     if (from) document.getElementById(`sb-kit-${from}`)?.closest('.sb-kit')?.querySelector('button')?.focus({ preventScroll: false });
     await nextFrame();
@@ -205,7 +206,8 @@ function start(): void {
         onSound: (sound) => applySettings({ ...save.settings, sound }),
         onFinish(score, habits) { save = saveResult(storage(), id, score, habits); },
         onReplay: () => void openLevel(id),
-        onNext: next ? () => { history.replaceState(history.state, '', levelUrl(next.id)); void openLevel(next.id); } : null,
+        // Read after the result is saved. A project that stays locked has no button.
+        next: () => (next && (params.get('debug') === '1' || isUnlocked(PROJECTS, save, index + 1, getUiFlag('unlockAll'))) ? () => { history.replaceState(history.state, '', levelUrl(next.id)); void openLevel(next.id); } : null),
       });
       if (mine !== turn) { made.destroy(); return; }
       game = made;
@@ -220,7 +222,7 @@ function start(): void {
         el('button', { type: 'button', class: 'btn main', onclick: () => location.reload() }, 'Reload the page')));
       w.__ready = 'error';
     }
-    if (id === 'practice' && !test && !getUiFlag('safetySeen') && mine === turn && game) safetyModal.open();
+    if (!test && !getUiFlag('safetySeen') && mine === turn && game) safetyModal.open();
   }
 
   // ----------------------------------------------------------------- start
@@ -228,8 +230,10 @@ function start(): void {
   const levelInUrl = () => new URLSearchParams(location.search).get('level');
   /** Show the screen that the address names. */
   const route = () => {
-    const id = levelInUrl();
-    return id ? openLevel(id) : showLevels();
+    const id = levelInUrl(), index = PROJECTS.findIndex((p) => p.id === id);
+    if (!id || index < 0) return showLevels();
+    const open = params.get('debug') === '1' || isUnlocked(PROJECTS, save, index, getUiFlag('unlockAll'));
+    return open ? openLevel(id) : showLevels(id);
   };
   if (typeof history.state?.n === 'number') entry = history.state.n;
   else history.replaceState({ ...history.state, n: entry }, '');

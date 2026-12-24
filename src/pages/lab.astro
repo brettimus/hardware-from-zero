@@ -3,6 +3,7 @@ import Base from '../layouts/Base.astro';
 import widgets from '../data/widgets.json';
 import { chapters } from '../data';
 import { PROJECTS } from '../bench/projects';
+const first = PROJECTS[0];
 ---
 <Base title="Interactives">
   <div class="wrap" style="max-width: 56rem">
@@ -18,9 +19,11 @@ import { PROJECTS } from '../bench/projects';
       <div class="body">
         <p>You hold a soldering iron in one hand and solder wire in the other. The game calculates the heat in the pad and in the part, so the joint shows what you did. You then test the board with a meter and a power supply.</p>
         <ol>
-          {PROJECTS.map((p) => <li><a href={`/bench?level=${p.id}`}>{p.title}</a><span>{p.tagline}</span></li>)}
+          {PROJECTS.map((p) => <li><b>{p.title}</b><span>{p.tagline}</span></li>)}
         </ol>
-        <a class="btn main" href="/bench">Open Solder Bench</a>
+        <p class="order">You start with project 1. Each project opens the next one.</p>
+        <a class="btn main" href={`/bench?level=${first.id}`}>Start project 1: {first.title}</a>
+        <a class="btn" href="/bench">Open Solder Bench</a>
       </div>
     </section>
     {widgets.map((w) => {
@@ -38,7 +41,9 @@ import { PROJECTS } from '../bench/projects';
   .body > p { max-width: 65ch; }
   ol { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1rem 2.4rem; margin: 1.4rem 0 1.6rem; padding-left: 1.5rem; }
   li::marker { font-family: var(--display); font-weight: 720; }
-  li a { font-weight: 650; }
+  li b { font-weight: 650; }
+  .body .order { margin-bottom: 1rem; }
+  .btn { margin: 0 0.5rem 0.6rem 0; }
   li span { display: block; color: var(--soft); font-size: 0.97rem; line-height: 1.45; }
 </style>
 <script>import '../widgets/index.js';</script>

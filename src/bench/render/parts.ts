@@ -5,7 +5,7 @@
  * materials only while it needs them: ghost, lit, or scorched.
  */
 import {
-  AdditiveBlending, Box3, CanvasTexture, Color, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, Sprite, SpriteMaterial, Vector3,
+  AdditiveBlending, Box3, CanvasTexture, Color, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, RingGeometry, Sprite, SpriteMaterial, Vector3,
 } from 'three';
 import type { Material } from 'three';
 import type { BoardDef, OutputState, PackageId, PartType, SlotDef } from '../contract';
@@ -25,17 +25,19 @@ export interface PartView {
   group: Group;
   /** Turn the part 180 degrees on its pads. */
   setFlipped(flipped: boolean): void;
-  /** Translucent preview before placement. */
+  /** Translucent preview before placement. An LED or an electrolytic capacitor stands above its place, so that its long lead shows. */
   setGhost(on: boolean): void;
   /** Cut the lead at a pad short, or show it at full length. padIndex is the 1-based PadDef.index. Stiff pins (sockets, headers, terminals) never get shorter. */
   setTrimmed(padIndex: number, trimmed: boolean): void;
-  /** Light the part, make it blink, or show it burnt. Null switches it off. */
+  /** Light the part (led, wave), make it blink, show it burnt, or show radio waves (radio). Null switches it off. */
   setOutput(o: OutputState | null): void;
+  /** Slide switch only: position of the lever. 1 is toward board pad 1 of the slot, 0 is away from it. It starts at 0. Other parts have no such method. */
+  setInput?(value: 0 | 1): void;
   /** World position of the middle of the top of the part. */
   top(): Vector3;
   /** Look of a part that heat or too much current destroyed: a black body with its damage, and soot on the board. */
   setDamaged(on: boolean): void;
-  /** Advance the blink. t is in seconds. */
+  /** Advance the blink and the radio waves. t is in seconds. */
   tick(t: number): void;
   dispose(): void;
 }
@@ -147,6 +149,14 @@ function glow(): CanvasTexture {
   return glowTex;
 }
 
+/** Below this OutputState.brightness the eye sees no light from an LED. It is about 0.5 mA, the limit that the texts of the projects use. */
+const SEEN = 0.22;
+/** Strength of the drawn glow, 0..1, for an OutputState.brightness. 0 means that no light shows. */
+export const glowOf = (brightness: number): number => (brightness < SEEN ? 0 : 0.18 + 0.82 * Math.pow(Math.min(1, (brightness - SEEN) / (0.8 - SEEN)), 0.9));
+
+/** Radio waves: rings that grow from the antenna and fade. Period of one ring in s, largest radius in mm. */
+const WAVES = 3, WAVE_S = 2.1, WAVE_R = 13;
+
 // --------------------------------------------------------------------- view
 
 export function buildPart(type: PartType, slot: SlotDef, board: BoardDef, mats: Mats): PartView {
@@ -204,16 +214,30 @@ export function buildPart(type: PartType, slot: SlotDef, board: BoardDef, mats: 
     sprite.position.set(L.x, L.y, L.z);
     sprite.renderOrder = pool.renderOrder = 3;
     pool.position.set(L.x, 0.12, L.z);
-    pool.scale.set(L.size * 1.6, 1, L.size * 1.6);
+    pool.scale.set(L.size * 1.7, 1, L.size * 1.7);
     turn.add(sprite, pool);
     return { sprite, pool, mats: [sm, pm] as [SpriteMaterial, MeshBasicMaterial] };
+  };
+
+  // Rings of the radio. Created when the radio first sends.
+  let waves: Mesh<RingGeometry, MeshBasicMaterial>[] | null = null;
+  const sending = () => !!model.radio && !ghost && !damaged && out?.kind === 'radio' && out.advertising;
+  const makeWaves = () => {
+    const geo = new RingGeometry(0.87, 1, 56).rotateX(-Math.PI / 2), { x, y, z } = model.radio!;
+    return Array.from({ length: WAVES }, () => {
+      const m = new Mesh(geo, new MeshBasicMaterial({ color: 0x5cc8ff, transparent: true, depthWrite: false, toneMapped: false }));
+      m.position.set(x, y + 2.4, z); // above the metal can
+      m.renderOrder = 5;
+      turn.add(m);
+      return m;
+    });
   };
 
   // Soot, cracks and an open can. Created when the part first fails.
   let marks: { group: Group; dispose(): void } | null = null;
 
   const burnt = () => out?.kind === 'led' && !!out.burnt;
-  const glowing = () => !!model.light && !burnt() && !ghost && ((out?.kind === 'led' && out.on) || (out?.kind === 'wave' && out.ok));
+  const glowing = () => !!model.light && !burnt() && !ghost && ((out?.kind === 'led' && out.on && glowOf(out.brightness) > 0) || (out?.kind === 'wave' && out.ok));
 
   function dress(): void {
     lit.length = 0;
@@ -233,7 +257,7 @@ export function buildPart(type: PartType, slot: SlotDef, board: BoardDef, mats: 
           if (v.emissive) v.emissiveIntensity = 0;
         });
       }
-      if (ghost) m = variant(m, 'ghost', (v) => { v.opacity = (v.transparent ? v.opacity : 1) * 0.6; v.transparent = true; v.depthWrite = false; });
+      if (ghost) m = variant(m, 'ghost', (v) => { v.opacity = (v.transparent ? v.opacity : 1) * (model.raise && it.tag === 'lead' ? 0.95 : 0.6); v.transparent = true; v.depthWrite = false; });
       if (type.package === 'wire-pair' && flipped && (it.tag === 'red' || it.tag === 'black')) {
         // A wire pair does not turn on the board: the two colours change places.
         const other = items.find((o) => o.tag === (it.tag === 'red' ? 'black' : 'red'))!;
@@ -248,26 +272,31 @@ export function buildPart(type: PartType, slot: SlotDef, board: BoardDef, mats: 
     if (marks) marks.group.visible = spoilt;
     if (on && !halo) halo = makeHalo();
     if (halo) halo.sprite.visible = halo.pool.visible = on;
+    if (sending() && !waves) waves = makeWaves();
+    waves?.forEach((m) => { m.visible = sending(); });
     shine();
   }
 
   function shine(): void {
+    if (waves && sending()) waves.forEach((m, i) => {
+      const p = (time / WAVE_S + (i + 0.35) / WAVES) % 1;
+      m.scale.setScalar(1.2 + (WAVE_R - 1.2) * p);
+      m.material.opacity = 0.9 * Math.min(1, p * 8) * (1 - p) ** 1.3;
+    });
     if (!glowing()) return;
-    let b = 1;
+    let e = 1;
     if (out?.kind === 'led') {
-      b = Math.max(0, Math.min(1, out.brightness));
-      if (out.blinkHz && (time * out.blinkHz) % 1 >= 0.5) b = 0;
+      e = glowOf(out.brightness);
+      if (out.blinkHz && (time * out.blinkHz) % 1 >= 0.5) e = 0;
     } else if (out?.kind === 'wave') {
       // The sensor light rises a little with each heartbeat.
       const p = (time * (out.bpm ?? 70)) / 60 % 1;
-      b = 0.55 + 0.45 * Math.exp(-p * 5);
+      e = 0.7 + 0.3 * Math.exp(-p * 5);
     }
-    // The eye sees brightness on a curve: a tenth of the current still looks clearly lit.
-    const e = Math.pow(b, 0.6);
     for (const m of lit) m.emissiveIntensity = 1.15 * e + 0.05;
     const L = model.light!;
-    halo!.mats[0].opacity = 0.6 * e;
-    halo!.mats[1].opacity = 0.55 * e;
+    halo!.mats[0].opacity = 0.7 * e;
+    halo!.mats[1].opacity = 0.9 * e;
     const s = L.size * (0.6 + 0.4 * e);
     halo!.sprite.scale.set(s, s, 1);
   }
@@ -278,6 +307,15 @@ export function buildPart(type: PartType, slot: SlotDef, board: BoardDef, mats: 
     tails.forEach((m, i) => { if (m) m.visible = !trimmed.has(padOfPin(i + 1)); });
   }
 
+  let lever: 0 | 1 = 0;
+  /** The lever keeps its place on the board when the switch is turned, because the print beside it names the two positions. */
+  function showLever(): void {
+    if (model.slide === undefined) return;
+    const x = model.slide * (lever ? 1 : -1) * (flipped ? -1 : 1);
+    for (const it of items) if (it.tag === 'slider') it.mesh.position.x = x;
+  }
+  showLever();
+
   return {
     group,
     setFlipped(v) {
@@ -285,10 +323,12 @@ export function buildPart(type: PartType, slot: SlotDef, board: BoardDef, mats: 
       flipped = v;
       if (type.package === 'wire-pair') dress(); else turn.rotation.y = v ? Math.PI : 0;
       showTails();
+      showLever();
     },
-    setGhost(v) { if (v !== ghost) { ghost = v; dress(); } },
+    setGhost(v) { if (v !== ghost) { ghost = v; turn.position.y = v ? model.raise ?? 0 : 0; dress(); } },
     setTrimmed(padIndex, v) { if (v && !isStiff(type.package)) trimmed.add(padIndex); else trimmed.delete(padIndex); showTails(); },
     setOutput(o) { out = o; dress(); },
+    ...(model.slide === undefined ? {} : { setInput(v: 0 | 1) { lever = v; showLever(); } }),
     setDamaged(v) { if (v !== damaged) { damaged = v; dress(); } },
     top() {
       const b = new Box3();
@@ -303,6 +343,8 @@ export function buildPart(type: PartType, slot: SlotDef, board: BoardDef, mats: 
       variants.forEach((m) => m.dispose());
       variants.clear();
       marks?.dispose();
+      waves?.[0].geometry.dispose();
+      waves?.forEach((m) => m.material.dispose());
       if (halo) {
         halo.pool.geometry.dispose(); halo.mats.forEach((m) => m.dispose());
         if (--glowRefs === 0) { glowTex?.dispose(); glowTex = null; }

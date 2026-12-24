@@ -52,6 +52,8 @@ export interface CircuitInit {
   getPart: GetPart;
   supply: { volts: number; limitMa: number };
   seed: number;
+  /** Positions of ProjectDef.inputs, by slot reference. A control that is not here is at 0. */
+  inputs?: Readonly<Record<string, 0 | 1>>;
 }
 
 /**
@@ -61,7 +63,7 @@ export interface CircuitInit {
  * and they are open while the socket is missing. A pin name that the placed part does not have is
  * also open, because the player can put a different part in the slot.
  */
-export function createCircuit({ board, world, placed, getPart, supply, seed }: CircuitInit): CircuitCtx {
+export function createCircuit({ board, world, placed, getPart, supply, seed, inputs = {} }: CircuitInit): CircuitCtx {
   const parts = placedByRef(placed);
   const slots = new Map(board.slots.map((s) => [s.ref, s]));
   const pads = new Map(board.pads.map((p) => [p.id, p]));
@@ -119,6 +121,7 @@ export function createCircuit({ board, world, placed, getPart, supply, seed }: C
     shorted: (a, b) => a !== b && find(a) === find(b),
     weak: (...pins) => pins.some((p) => joint(...p) === 'weak'),
     rng: mulberry32(seed),
+    input: (ref) => inputs[ref] ?? 0,
   };
 }
 
@@ -133,6 +136,11 @@ export interface MeterInit {
   seed?: number;
   /** Which outer pin a slide switch connects to its middle pin, or 'off'. Default 1. */
   switches?: Readonly<Record<string, 1 | 3 | 'off'>>;
+  /**
+   * Positions of ProjectDef.inputs. At 1 the lever is at pad 1 of the switch, and at 0 it is at pad 3. The lever moves on
+   * the board, so the pad counts and not the pin. This wins over `switches`.
+   */
+  inputs?: Readonly<Record<string, 0 | 1>>;
 }
 
 type EdgeKind = 'joint' | 'weak' | 'bridge' | 'resistor' | 'switch';
@@ -175,11 +183,17 @@ export function formatOhms(ohms: number): string {
   return `${text.includes('.') ? text.replace(/\.?0+$/, '') : text} ${unit}`;
 }
 
+const isGround = (net: string) => /^(gnd|vss|0v)$/i.test(net);
+const isSupply = (net: string) => /^(vcc|vdd|vin|vbus|vbat|\d+v\d*)$/i.test(net) && !isGround(net);
+const isSupplyPair = (a: string, b: string) => (isSupply(a) && isGround(b)) || (isSupply(b) && isGround(a));
+/** Name of a net for the player: '3V3' -> '3.3 V', '5V' -> '5 V', 'VCC' -> 'VCC'. */
+const netName = (net: string) => net.replace(/^(\d+)V(\d*)$/i, (_, a: string, b: string) => `${a}${b ? `.${b}` : ''} V`);
+
 /**
  * Continuity reading between two probe places. A pad id is the part lead at that joint, or the bare pad
  * when no lead is there. A ProbePoint id is the copper of its net.
  */
-export function meterRead({ board, world, placed, getPart, seed = 1, switches = {} }: MeterInit, a: string, b: string): MeterReading {
+export function meterRead({ board, world, placed, getPart, seed = 1, switches = {}, inputs = {} }: MeterInit, a: string, b: string): MeterReading {
   const parts = placedByRef(placed);
   const pads = new Map(board.pads.map((p) => [p.id, p]));
   const copper = (net: string) => `net:${net}`;
@@ -228,7 +242,9 @@ export function meterRead({ board, world, placed, getPart, seed = 1, switches = 
     if (type.kind === 'resistor' && type.value !== undefined) link(1, 2, type.value, 'resistor');
     if (type.kind === 'switch') {
       const to = switches[slot.ref] ?? 1;
-      if (to !== 'off') link(padOfPin(slot.package, type.pins, put.flipped, 2), padOfPin(slot.package, type.pins, put.flipped, to), SWITCH_OHMS, 'switch');
+      const at = inputs[slot.ref];
+      if (at !== undefined) link(2, at === 1 ? 1 : 3, SWITCH_OHMS, 'switch');
+      else if (to !== 'off') link(padOfPin(slot.package, type.pins, put.flipped, 2), padOfPin(slot.package, type.pins, put.flipped, to), SWITCH_OHMS, 'switch');
     }
   }
 
@@ -241,11 +257,19 @@ export function meterRead({ board, world, placed, getPart, seed = 1, switches = 
         ? 'No connection. The copper joins these two places, so at least one of the two joints is open.'
         : 'No connection. A part and the copper must join these two places, so a joint between them is open.');
     }
-    const between = board.slots.find((s) => {
+    // An open lead says nothing about the copper, so both probes must reach their own net.
+    const onNet = (p: { node: string; net: string }) => p.node === copper(p.net) || bestPath(edges, p.node, copper(p.net)) !== null;
+    if (isSupplyPair(pa.net, pb.net) && onNet(pa) && onNet(pb)) {
+      return read(Infinity, `No connection between ${netName(pa.net)} and ${netName(pb.net)}. That is correct.`);
+    }
+    const link = (kinds: string[]) => board.slots.find((s) => {
       const type = parts.has(s.ref) ? getPart(parts.get(s.ref)!.partId) : null;
       const nets = s.pads.map((id) => pads.get(id)!.net);
-      return type && ['led', 'diode', 'capacitor'].includes(type.kind) && nets.includes(pa.net) && nets.includes(pb.net);
+      return type && kinds.includes(type.kind) && nets.includes(pa.net) && nets.includes(pb.net);
     });
+    const open = link(['switch']);
+    if (open) return read(Infinity, `No connection. The switch ${open.ref} does not join these two places in its present position.`);
+    const between = link(['led', 'diode', 'capacitor']);
     return read(Infinity, between
       ? `No connection. ${between.ref} is between these two places, and this meter mode does not measure through it.`
       : 'No connection. These two places are on different copper, and nothing joins them.');
@@ -365,23 +389,33 @@ export function seriesPath(ctx: CircuitCtx, path: readonly PathPoint[]): PathChe
   return { ok: false, weak, reason: 'wrong-net', refs: [...new Set(ends.map((p) => p[0]))] };
 }
 
+/** Output voltage of a bench supply in current limit when solder joins its two sides. */
+export const SHORT_VOLTS = 0.5;
+/** The same when the current goes through an IC that has its supply the wrong way round. */
+export const REVERSED_VOLTS = 1.5;
+
 export interface ResultHelpers {
   /** The board works. */
   ok(summary: string, outputs: OutputState[], ma: number): TestResult;
-  /** The board does not work. The current never reads above the supply limit; reaching the limit sets `limited`. */
-  fail(symptoms: Symptom[], outputs: OutputState[], ma: number, limited?: boolean): TestResult;
+  /**
+   * The board does not work. The current never reads above the supply limit; reaching the limit sets `limited`.
+   * In current limit a bench supply lowers its voltage. `limitVolts` is that voltage. Without it, a known current gives
+   * the voltage, and a short gives SHORT_VOLTS. The test panel explains the low voltage.
+   */
+  fail(symptoms: Symptom[], outputs: OutputState[], ma: number, limited?: boolean, limitVolts?: number): TestResult;
 }
 
 /** Builders for TestResult that fill in the supply data from the context: const { ok, fail } = results(ctx). */
 export function results(ctx: Pick<CircuitCtx, 'supply'>): ResultHelpers {
   const { volts, limitMa } = ctx.supply;
-  const round = (ma: number) => Math.round(ma * 10) / 10;
+  const round = (n: number) => Math.round(n * 10) / 10;
   return {
     ok: (summary, outputs, ma) => ({ works: true, supply: { volts, ma: round(ma), limited: false }, outputs, symptoms: [], summary }),
-    fail(symptoms, outputs, ma, limited = false) {
+    fail(symptoms, outputs, ma, limited = false, limitVolts) {
       if (symptoms.length === 0) throw new Error('fail() needs at least one symptom');
-      const atLimit = limited || ma >= limitMa;
-      return { works: false, supply: { volts, ma: atLimit ? limitMa : round(ma), limited: atLimit }, outputs, symptoms, summary: '' };
+      if (!limited && ma < limitMa) return { works: false, supply: { volts, ma: round(ma), limited: false }, outputs, symptoms, summary: '' };
+      const low = round(Math.min(volts, limitVolts ?? (limited || !Number.isFinite(ma) ? SHORT_VOLTS : (volts * limitMa) / ma)));
+      return { works: false, supply: { volts: low, ma: limitMa, limited: true }, outputs, symptoms, summary: '' };
     },
   };
 }

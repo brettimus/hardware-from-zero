@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { IWorld, JointState, Spot, TipKind } from '../contract';
-import { badJoint, goodJoint, solderAll, wait, waitUntil, wickJoint, type BadKind } from './bots';
+import { badJoint, careForTip, goodJoint, solderAll, wait, waitUntil, wickJoint, type BadKind } from './bots';
 import { feedPoint, spotPoint } from './geometry';
 import { createRng } from './rng';
 import { smdWorld, thtWorld } from './world-fixtures';
@@ -283,6 +283,7 @@ describe('too much heat', () => {
     wait(w, 10);
     let last = 0;
     for (let i = 0; i < 3; i++) {
+      careForTip(w);
       down(w, 'J1.3');
       wait(w, 3);
       w.ironUp();
@@ -311,7 +312,7 @@ describe('too much heat', () => {
   });
 
   it('a part recovers between short heatings', () => {
-    const w = thtWorld({ props: { D1: { heatLimitC: 250, heatLimitS: 5 } } });
+    const w = thtWorld({ props: { D1: { heatLimitC: 250, heatLimitS: 12 } } });
     down(w, 'D1.1');
     wait(w, 3);
     w.ironUp();
@@ -532,10 +533,10 @@ describe('rework', () => {
 
   it('trim cuts a long lead once the solder is solid', () => {
     const w = thtWorld();
-    expect(goodJoint(w, 'D1.1', { trim: false })).toMatchObject({ defect: 'untrimmed', grade: 'usable' });
+    expect(goodJoint(w, 'D1.1', { trim: false })).toMatchObject({ defect: null, defects: ['untrimmed'], grade: 'good' });
     w.trim('D1.1');
     expect(w.joints['D1.1'].trimmed).toBe(true);
-    expect(w.report('D1.1').grade).toBe('good');
+    expect(w.report('D1.1')).toMatchObject({ grade: 'good', defects: [] });
   });
 
   it('resetJoint restores the pad and removes its bridges', () => {

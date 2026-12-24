@@ -124,6 +124,9 @@ describe('boardBuilder', () => {
 describe('silkscreen', () => {
   const one = (pkg: PackageId, pins: number, extra: object = {}, side: 'top' | 'bottom' = 'bottom'): SilkDef[] =>
     make(side).slot('X1', pkg, pins, { ...o, x: 0, z: 0, nets: Array.from({ length: pins }, (_, i) => `n${i}`), ...extra }).build().silk;
+  /** Line width of a plus or a minus sign. */
+  const PLUS = 0.25;
+  const signs = (silk: SilkDef[], side: 'top' | 'bottom') => points(silk.filter((s) => s.kind === 'line' && s.width === PLUS && s.side === side));
   const points = (silk: SilkDef[], min = 0) => silk.flatMap((s) => (s.kind === 'line' && (s.width ?? 0) >= min ? s.pts : []));
 
   it('prints the reference and an outline for every package, on the top side, clear of the pads', () => {
@@ -132,7 +135,10 @@ describe('silkscreen', () => {
       const b = make(smd ? 'top' : 'bottom').slot('X1', pkg, n, { ...o, x: 0, z: 0, nets: Array.from({ length: n }, (_, i) => `n${i}`) }).build();
       expect(b.silk.filter((s) => s.kind === 'text' && s.text === 'X1')).toHaveLength(1);
       expect(b.silk.some((s) => s.kind === 'line')).toBe(true);
-      expect(b.silk.every((s) => s.side === 'top')).toBe(true);
+      // Only the plus sign of an LED or an electrolytic capacitor is on the solder side too.
+      const below = b.silk.filter((s) => s.side === 'bottom');
+      expect(below).toHaveLength(['led-5mm', 'radial-cap'].includes(pkg) ? 2 : 0);
+      expect(below.every((s) => s.kind === 'line' && s.width === 0.25)).toBe(true);
       for (const p of points(b.silk)) for (const q of b.pads) {
         expect(padGap({ ...p, w: 0.1, h: 0.1, shape: 'round' }, q), `${pkg} ${JSON.stringify(p)}`).toBeGreaterThan(0);
       }
@@ -147,7 +153,7 @@ describe('silkscreen', () => {
     }
   });
   it('the flat side of the LED ring is at the cathode, and `mark` moves it', () => {
-    const reach = (silk: SilkDef[]) => { const x = points(silk).map((p) => p.x); return [Math.min(...x), Math.max(...x)]; };
+    const reach = (silk: SilkDef[]) => { const x = points(silk.filter((s) => s.kind === 'line' && s.width !== PLUS)).map((p) => p.x); return [Math.min(...x), Math.max(...x)]; };
     const [l, r] = reach(one('led-5mm', 2));
     expect(-l).toBeGreaterThan(r + 0.3);
     const [l1, r1] = reach(one('led-5mm', 2, { mark: 1 }));
@@ -160,9 +166,26 @@ describe('silkscreen', () => {
     expect(points(one('axial', 2), 0.4)).toHaveLength(0);
   });
   it('an electrolytic capacitor has a plus sign on the side of pad 1', () => {
-    const plus = points(one('radial-cap', 2), 0.2);
-    expect(plus).toHaveLength(4);
-    expect(plus.every((p) => p.x < -3)).toBe(true);
+    for (const side of ['top', 'bottom'] as const) {
+      const plus = signs(one('radial-cap', 2), side);
+      expect(plus).toHaveLength(4);
+      expect(plus.every((p) => p.x < -2)).toBe(true);
+    }
+  });
+  it('an LED has a plus sign at its anode on both sides, and `mark` moves it', () => {
+    for (const side of ['top', 'bottom'] as const) {
+      const plus = signs(one('led-5mm', 2), side);
+      expect(plus).toHaveLength(4);
+      const mean = (silk: SilkDef[]) => signs(silk, side).reduce((sum, p) => sum + p.x, 0) / 4;
+      const away = -Math.sign(footprint('led-5mm', 2).pads[1].dx);
+      expect(mean(one('led-5mm', 2)) * away).toBeGreaterThan(2);
+      expect(mean(one('led-5mm', 2, { mark: 1 })) * away).toBeLessThan(-2);
+    }
+  });
+  it('a chip LED has a plus sign at its anode, and a chip resistor has none', () => {
+    expect(signs(one('0805', 2, { polarized: true }, 'top'), 'top').map((p) => p.x).every((x) => x < -2)).toBe(true);
+    expect(signs(one('0805', 2, { polarized: true }, 'top'), 'top')).toHaveLength(4);
+    expect(signs(one('0805', 2, {}, 'top'), 'top')).toHaveLength(0);
   });
 });
 

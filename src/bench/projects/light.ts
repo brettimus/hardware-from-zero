@@ -123,7 +123,7 @@ export function checkLed(ctx: CircuitCtx, { feed, mid, r, d, volts, fit }: LedCi
   }
   if (reversed) {
     return bad(DARK, `Look at the direction of the parts between the supply and GND. Start with ${d}.`,
-      `${d} is the wrong way round. The long lead (anode) goes to the resistor, and the flat side (cathode) goes to GND. Remove it, turn it and solder it again.`, [d]);
+      `${d} is the wrong way round. The long lead (anode) goes to the resistor, and the flat side (cathode) goes to GND. Remove the old solder from both joints, turn it, and solder it again.`, [d]);
   }
   if (ma > maxMa) {
     const area = `Look at the part that limits the LED current: ${r}.`;
@@ -214,7 +214,8 @@ function run(ctx: CircuitCtx): TestResult {
     return fail([d1.symptom], [{ ...dark, ...(d1.burnt ? { burnt: true } : {}), ...(d1.dim || d1.lit ? { on: true, brightness: ledBrightness(d1.ma) } : {}) }], d1.ma);
   }
   const how = d1.ma < 2 ? 'The LED gives a dim light' : 'The LED gives a steady light';
-  return ok(`${how}. The current is ${d1.ma.toFixed(1)} mA with ${formatOhms(ctx.part('R1')!.type.value!)} at R1.`,
+  const strong = d1.ma > 8 ? ' The order asks for about 5 mA, so the cell is empty sooner. Use 220 Ω.' : '';
+  return ok(`${how}. The current is ${d1.ma.toFixed(1)} mA with ${formatOhms(ctx.part('R1')!.type.value!)} at R1.${strong}`,
     [{ kind: 'led', ref: 'D1', on: true, brightness: ledBrightness(d1.ma) }, ...colourNote(ctx, 'D1', 'red')], d1.ma);
 }
 
@@ -272,12 +273,12 @@ export const lightProject: ProjectDef = {
   tips: ['conical', 'chisel'],
   help: { heatView: 'replay', freeRetry: false },
   coach: [
-    { id: 'light-start', when: 'start-solder', text: 'Check the direction of D1 before you solder it. The flat side of the LED goes to the flat side of the print.' },
-    { id: 'light-placed', when: 'placed-all', text: 'All parts are in place. Turn the board over and solder the leads (the metal legs of the parts) on the other side.' },
+    { id: 'light-placed', when: 'placed-all', text: 'Check D1 now. Its flat side must be at the flat side of the white outline. Its long lead (metal leg) must be at the +.' },
+    { id: 'light-start', when: 'start-solder', text: 'Solder the leads (the metal legs of the parts) on this side. The + marks the pad for the long lead of D1.' },
     { id: 'light-dirty', when: 'tip-dirty', text: 'The tip is dark with oxide and passes little heat. Wipe it, and then tin it.' },
     { id: 'light-tip', when: 'fed-tip', text: 'The solder melted on the tip. Its flux burns off there. Touch the wire to the pad and the lead.' },
     { id: 'light-bad', when: 'first-bad-joint', text: 'This joint needs work. Read the cause on the result card before you heat it again. Press Details to see its temperatures.' },
-    { id: 'light-inspect', when: 'first-inspect', text: 'Hold each long lead and cut it just above the solder, because the cut end flies off. A long lead can touch another lead.' },
+    { id: 'light-inspect', when: 'first-inspect', text: 'Cut all long leads before the test, because a long lead can touch another lead. On a real bench, hold the lead while you cut. The cut end can hit an eye.' },
     { id: 'light-before', when: 'before-power', text: 'Measure from VCC to GND before you switch the power on. The meter must not beep.' },
     { id: 'light-fail', when: 'power-fail', text: 'Switch the power off. Check the direction of D1, then the bands of R1, then each joint.' },
     { id: 'light-ok', when: 'power-ok', text: 'The light works. Tap the board to find joints that are weak.' },

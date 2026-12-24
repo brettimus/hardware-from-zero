@@ -40,25 +40,40 @@ export interface LevelsOptions {
   save: SaveData;
   onPick(id: string): void;
   unlockAll?: boolean;
+  /** A locked project that the address asked for. The list marks it and says how to open it. */
+  asked?: string | null;
 }
 
 /** The level list. Each project is a kit in a pink antistatic bag with its real board inside. */
 export function createLevels(root: HTMLElement, opts: LevelsOptions) {
   const list = el('ol', { class: 'sb-kits' });
   const sum = el('p', { class: 'sb-lede' });
-  const wrap = el('div', { class: 'sb-levels' }, el('h2', {}, 'Levels'), sum, list);
+  /** Small windows: the first action stands above the cards. */
+  const start = el('button', { type: 'button', class: 'btn main sb-start' });
+  let startId = '';
+  start.addEventListener('click', () => opts.onPick(startId));
+  const why = el('p', { class: 'sb-asked', role: 'status', hidden: true });
+  const wrap = el('div', { class: 'sb-levels' }, el('h2', {}, 'Levels'), sum, why, start, list);
   root.append(wrap);
 
-  function render(save: SaveData, unlockAll: boolean) {
+  function render(save: SaveData, unlockAll: boolean, asked?: string | null) {
     const { projects } = opts;
     const total = projects.reduce((n, p) => n + (save.levels[p.id]?.stars ?? 0), 0);
-    sum.textContent = `${projects.length} projects. Each one is a kit that adds new skills. You have ${total} of ${projects.length * 3} stars.`;
+    sum.replaceChildren(el('span', { class: 'sb-lede-more' }, `${projects.length} projects. Each one is a kit that adds new skills. `), `You have ${total} of ${projects.length * 3} stars.`);
     const next = projects.findIndex((p, i) => !save.levels[p.id]?.done && isUnlocked(projects, save, i, unlockAll));
+    const at = next < 0 ? 0 : next, some = projects.some((p) => save.levels[p.id]);
+    startId = projects[at].id;
+    start.textContent = next < 0 ? `Build project ${projects[at].n} again` : some ? `Continue: project ${projects[at].n}` : `Start project ${projects[at].n}`;
+    const want = projects.findIndex((p, i) => p.id === asked && !isUnlocked(projects, save, i, unlockAll));
+    why.hidden = want < 0;
+    why.textContent = want < 0 ? '' : `Project ${projects[want].n} opens after project ${projects[want - 1].n}. You can unlock all projects in Settings.`;
     list.replaceChildren(...projects.map((p, i) => {
       const lv = save.levels[p.id];
       const open = isUnlocked(projects, save, i, unlockAll);
       const id = `sb-kit-${p.id}`;
-      return el('li', { class: 'sb-kit', 'data-locked': !open, 'data-next': i === next },
+      return el('li', { class: 'sb-kit', 'data-locked': !open, 'data-next': i === next, 'data-asked': i === want,
+        // The whole card opens the project. The button inside is for the keyboard and for screen readers.
+        onclick: open && ((e: MouseEvent) => { if (!(e.target as Element).closest('button') && !getSelection()?.toString()) opts.onPick(p.id); }) },
         el('div', { class: 'sb-kit-bag', html: boardPicture(p.board) }),
         el('div', { class: 'sb-kit-label' },
           el('h3', { id }, el('span', { class: 'sb-num' }, String(p.n)), p.title),
@@ -73,9 +88,10 @@ export function createLevels(root: HTMLElement, opts: LevelsOptions) {
         ));
     }));
   }
-  render(opts.save, !!opts.unlockAll);
+  render(opts.save, !!opts.unlockAll, opts.asked);
   return {
-    update(save: SaveData, unlockAll = false) { render(save, unlockAll); },
+    /** `asked`: see LevelsOptions. The mark goes away at the next update without it. */
+    update(save: SaveData, unlockAll = false, asked: string | null = null) { render(save, unlockAll, asked); },
     destroy() { wrap.remove(); },
   };
 }

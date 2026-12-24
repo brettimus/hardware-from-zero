@@ -6,6 +6,9 @@
  * the session is asked again at the moment that the step shows. If the condition is not true any more, the
  * step is dropped, and it can show at a later time when the condition is true again.
  *
+ * No step starts while the iron is down, because the player has no time to read then. Steps wait for the lift.
+ * So 'first-contact' and 'both-hot', which are true only during the contact, do not show. The prompt line says the same.
+ *
  *   placed-all      every part that gets soldered is in place (a part that goes in a socket comes later)
  *   flipped         the solder side came to face the player
  *   start-solder    the solder phase started
@@ -16,7 +19,7 @@
  *   plane-pad       the tip rests on a pad that joins a large copper area
  *   close-pads      the tip rests on a pad with another pad 1 mm away or less
  *   both-hot        pad and lead are both above the melting point, and the joint needs solder
- *   first-feed      the wire melts on a joint
+ *   first-feed      the wire melted on a joint in the latest contact
  *   fed-tip         the wire melts on the tip
  *   first-lift      the iron went up from a joint, and the solder is liquid
  *   first-freeze    a joint became solid
@@ -59,10 +62,13 @@ export function closePads(board: BoardDef): ReadonlySet<string> {
 
 export interface Coach {
   readonly current: { id: string; text: string } | null;
-  fire(when: CoachCondition): void;
+  /** first: show this step before the steps that wait. */
+  fire(when: CoachCondition, first?: boolean): void;
   /** A new moment starts, for example a player action. The next step can replace the present one immediately. */
   moment(): void;
   tick(dt: number): void;
+  /** True while the iron is down: steps wait. False: the first step that waits shows now. */
+  hold(on: boolean): void;
   /** The phase changed. The advice on the screen and the advice that waits are out of date. */
   newPhase(): void;
   /** Remove the advice of this condition: the player did what it says, or it does not apply now. */
@@ -83,6 +89,7 @@ export function createCoach(
   let age = 0;
   /** The present step appeared in this same moment. */
   let fresh = false;
+  let held = false;
 
   function show(step: CoachStep | null): void {
     current = step;
@@ -103,22 +110,30 @@ export function createCoach(
   }
   return {
     get current() { return shown; },
-    fire(when) {
+    fire(when, first = false) {
       if (fired.has(when)) return;
       fired.add(when);
       const waiting = queue.length > 0;
-      queue.push(...steps.filter((s) => s.when === when && !seen.has(s)));
-      if (queue.length > 0 && !waiting && (!current || !fresh)) next();
+      const add = steps.filter((s) => s.when === when && !seen.has(s));
+      queue = first ? [...add, ...queue] : [...queue, ...add];
+      if (queue.length > 0 && !waiting && !held && (!current || !fresh)) next();
     },
     moment() { fresh = false; },
     tick(dt) {
       fresh = false;
-      if (!current) return next();
-      age += dt;
-      if (queue.length > 0 && age >= COACH_MIN_S) next();
-      if (age >= COACH_SHOW_S) show(null);
+      if (current) age += dt;
+      if (!held && (!current || (queue.length > 0 && age >= COACH_MIN_S))) next();
+      if (current && age >= COACH_SHOW_S) show(null);
+    },
+    hold(on) {
+      const was = held;
+      held = on;
+      if (was && !on && queue.length > 0 && (!current || !fresh)) next();
     },
     newPhase() {
+      held = false;
+      // A step that nobody saw can show when its condition is true again.
+      for (const s of queue) fired.delete(s.when as CoachCondition);
       queue = [];
       show(null);
     },

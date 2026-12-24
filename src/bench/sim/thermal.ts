@@ -123,20 +123,24 @@ export const TUNE = {
 
   // ---- tip care
   /** Oxide growth of a dry tip at 350 °C, 1/s. It doubles for each oxideHalfK. */
-  oxideRate: 0.004,
+  oxideRate: 0.022,
   oxideHalfK: 50,
   /** Extra factor for each 50 K above 400 °C. */
   oxideHot: 1.5,
   /** Part of the oxide growth that a full tin film stops. */
-  tinProtect: 0.9,
+  tinProtect: 0.8,
+  /** Oxide growth and loss of tin in the stand, relative to use. */
+  oxideStand: 0.25,
   /** Life of the tin film at 350 °C, s. */
   tinLife: 120,
   /** Oxide and tin film that remain after a wipe, as fractions. */
-  wipeOxide: 0.3,
+  wipeOxide: 0.15,
   wipeTin: 0.3,
   /** Temperature drop of the tip from a wipe, K. */
   wipeCool: 8,
-  /** Oxide that remains after tinning, as a fraction. */
+  /** Oxide that remains after tinning, as a fraction: on a tip with less oxide than tinLight, and on a darker tip. */
+  tinLight: 0.35,
+  tinOxideLight: 0.3,
   tinOxide: 0.8,
   /** Wire that tinning uses, mm. */
   tinWire: 3,
@@ -153,8 +157,22 @@ export const TUNE = {
   damageHalfK: 28,
   /** No damage below this pad temperature, °C. */
   damageMinC: 240,
-  /** Time constant with which a part recovers from heat when its leads are cool, s. */
+  /** A pad that arrived soldered already had heat: a fixed damage step for each new heating, and a factor on the damage rate. */
+  reheatStep: 0.08,
+  reheatRate: 1.6,
+  /** A new heating of such a pad starts after it cooled this far below the liquidus, K. */
+  reheatCool: 20,
+  /** Damage of a pad at which the 'pad-hot' event is sent. */
+  padHot: 0.5,
+  /** Heat dose of a part per second at its heat limit is 1. It doubles for each partHalfK above the limit. */
+  partHalfK: 45,
+  /** Part of the dose at the other leads that adds to the dose at the hottest lead. */
+  partShare: 0.1,
+  /** Time constant with which a part recovers from heat at a lead that is cool, s. */
   partRecoverS: 8,
+  /** Fractions of the heat limit at which the 'part-hot' event is sent, and below which it can be sent again. */
+  partHot: 0.6,
+  partCool: 0.4,
 
   // ---- bridges
   /** Pads further apart than this never bridge, mm. */
@@ -218,6 +236,8 @@ export const TUNE = {
   /** Braid stops at this fraction of the target, and takes the rest only after the iron stays wickHoldS longer. */
   wickKeep: 0.5,
   wickHoldS: 2,
+  /** A joint with no bridge and at most this fraction of the target at the start of a contact is emptied with no wait. */
+  wickEmpty: 0.85,
   /** Thin film that braid leaves, as a fraction of the target. */
   wickRest: 0.05,
 

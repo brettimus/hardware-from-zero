@@ -364,8 +364,8 @@ test.describe('touch', () => {
     await step(page, 0.1);
     const temps = page.getByRole('group', { name: 'Joint temperature' });
     await expect(temps).toBeVisible();
-    await expect(temps).toHaveText(/^Pad \d+ °C too coldLead \d+ °C too cold$/);
+    await expect(temps).toHaveText(/^Pad \d+ °C too coldLead \d+ °C too coldSolder not enough$/);
     await stepUntil(page, { joint: J, hot: 220 }, 4);
-    await expect(temps).toHaveText(/^Pad \d+ °C hot enoughLead \d+ °C hot enough$/);
+    await expect(temps).toHaveText(/^Pad \d+ °C hot enoughLead \d+ °C hot enoughSolder not enough$/);
   });
 });

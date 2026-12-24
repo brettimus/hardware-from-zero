@@ -88,6 +88,11 @@ export function openSheet(inside: HTMLElement): void {
   inside.dispatchEvent(new CustomEvent('sb-open-sheet', { bubbles: true }));
 }
 
+/** Give the panel the name of its step. A screen reader says it when the panel gets the focus. */
+export function namePanel(root: HTMLElement, name: string): void {
+  if (root.classList.contains('sb-panel')) root.setAttribute('aria-label', name);
+}
+
 export interface Shell {
   canvas: HTMLCanvasElement;
   top: HTMLElement;

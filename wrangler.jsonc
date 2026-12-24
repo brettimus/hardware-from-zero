@@ -4,6 +4,9 @@
   "compatibility_date": "2026-12-01",
   "assets": {
     "directory": "./dist",
+    // Serves dist/bench/index.html at /bench with status 200. The default sends /bench to /bench/ with a 307.
+    // All links on the site have no slash at the end. An address with a slash gets a 307 to the one without.
+    "html_handling": "drop-trailing-slash",
     "not_found_handling": "404-page"
   },
   "observability": {

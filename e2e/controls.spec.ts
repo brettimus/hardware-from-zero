@@ -11,6 +11,18 @@ const overlaps = (page: Page) => page.evaluate(() => {
     return !!r?.height && boxes.some((b) => b.left < r.right - 1 && b.right > r.left + 1 && b.top < r.bottom - 1 && b.bottom > r.top + 1);
   });
 });
+/** Make a good joint by the keyboard path. The result card shows after it. */
+async function goodJoint(page: Page, joint: string): Promise<void> {
+  await dispatch(page, { type: 'select', joint }, { type: 'press' }, { type: 'release' });
+  await stepUntil(page, { joint, hot: 235 }, 4);
+  await dispatch(page, { type: 'press' });
+  await stepUntil(page, { joint, solder: 0.95 }, 5);
+  await dispatch(page, { type: 'release' });
+  await step(page, 0.4);
+  await dispatch(page, { type: 'lift' });
+  await step(page, 4);
+  await expect(page.locator('.sba-verdict')).toHaveAttribute('data-grade', 'good');
+}
 /** Put too little solder on a joint, so that the result card shows. */
 async function shortJoint(page: Page, joint: string): Promise<void> {
   await dispatch(page, { type: 'select', joint }, { type: 'press' }, { type: 'release' });
@@ -47,12 +59,17 @@ test('the view buttons overlap no other control at any width', async ({ page }) 
   expect(bad).toEqual([]);
 });
 
-test('the result card is one line on a small screen, and Why opens the reason', async ({ page }) => {
+test('on a small screen the result card of a good joint is one line, and the card of another joint shows the reason', async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 });
   await openProject(page, 'practice');
   await buildWith(page, 'practice');
-  await shortJoint(page, 'J1.2');
   const card = page.locator('.sba-verdict');
+  // A joint that needs work shows its reason at once.
+  await shortJoint(page, 'J1.1');
+  await expect(card.locator('.sba-verdict-reason')).toBeVisible();
+  await expect(card.locator('.sba-why')).toBeHidden();
+
+  await goodJoint(page, 'J1.2');
   await expect(card).toContainText('J1 pad 2');
   await expect(card.locator('.sba-verdict-reason')).toBeHidden();
   expect((await card.boundingBox())!.height).toBeLessThan(54);
@@ -115,5 +132,5 @@ test('the stages after the first fault are not reached', async ({ page }) => {
   expect(result.outputs).toContainEqual({ kind: 'smoke', ref: 'U1' });
   const stages = panel(page).locator('.sbp-stages > li');
   await expect(stages.first()).toContainText('0 V');
-  await expect(stages.nth(1)).toContainText('not reached');
+  await expect(stages.nth(1)).toContainText('not checked yet. Repair stage 1 first.');
 });

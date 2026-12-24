@@ -30,6 +30,8 @@
 .sbp-ico-good { color: var(--good); }
 .sbp-ico-rework { color: var(--bad); }
 
+.sbp :is(.sbp-small, .sbp-part, .sbp-joint):focus-visible { border-radius: 6px; }
+
 /* brief */
 .sbp-lessons { background: var(--pink); padding: 0.8rem 1rem; border-radius: 4px; }
 .sbp-lessons ul { list-style: disc; padding-left: 1.1rem; margin-top: 0.3rem; }
@@ -63,6 +65,11 @@
 .sbp-part[aria-pressed='true'] .sbp-count { color: inherit; }
 .sbp-rule { background: var(--panel); border-radius: 4px; padding: 0.6rem 0.8rem; }
 .sbp-slot { display: grid; grid-template-columns: 2.4rem 1fr auto; gap: 0.3rem 0.5rem; align-items: center; padding: 0.55rem 0; border-top: 1px solid var(--line); line-height: 1.3; }
+/* The part that the latest test names, and a destroyed part. */
+.sbp-slot.sbp-mark { background: var(--yellow); color: #1a1b3a; border-radius: 4px; padding-inline: 0.5rem; margin-inline: -0.5rem; }
+.sbp-mark :is(.sbp-want, .sbp-soft, .sbp-ico) { color: inherit; }
+.sbp-mark .sbp-small { border-color: currentColor; }
+.sbp-mark .sbp-small:hover:not(:disabled) { background: #ffffff66; }
 .sbp-ref { font-family: var(--display); }
 .sbp-slots button { scroll-margin: 5rem 0 1rem; }
 .sbp-slot-main { display: grid; gap: 0.1rem; }
@@ -131,11 +138,26 @@
 .sbp-step { display: flex; flex-direction: column; gap: 0.65rem; border-top: 1px solid var(--line); padding-top: 0.9rem; }
 .sbp-step > .btn, .sbp-step > h3 + p { align-self: start; }
 .sbp-step > h3 + p { margin-top: -0.45rem; }
-.sbp-check { display: grid; grid-template-columns: auto 1fr auto; gap: 0.6rem; align-items: center; background: var(--panel); border-radius: 4px; padding: 0.6rem 0.8rem; font-size: 0.95rem; }
+.sbp-check { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.6rem; align-items: start; background: var(--panel); border-radius: 4px; padding: 0.6rem 0.8rem; font-size: 0.95rem; }
 .sbp-check.sbp-short { background: var(--yellow); color: #1a1b3a; }
 .sbp-check.sbp-short .sbp-ico { color: inherit; }
-.sbp-check.sbp-short .sbp-small { border-color: currentColor; }
-.sbp-check.sbp-short .sbp-small:hover { background: transparent; text-decoration: underline; }
+.sbp-check.sbp-short .btn { color: inherit; border-color: currentColor; }
+.sbp-check.sbp-short .btn:hover { background: #ffffff66; }
+.sbp-check.sbp-short .sbp-soft { color: inherit; }
+.sbp-check > .sbp-ico { margin-top: 0.25rem; }
+.sbp-check > :is(.btn, .sbp-reading, .sbp-why) { grid-column: 1 / -1; }
+.sbp-check > .btn { justify-self: start; }
+.sbp-reading:empty { display: none; }
+.sbp-more summary { min-height: 2.75rem; padding-block: 0.6rem; cursor: pointer; font-weight: 600; }
+.sbp-step-in { display: grid; justify-items: start; gap: 0.6rem; }
+.sbp-step-in > .sbp-fields { width: 100%; }
+/* A control of the board, for example a switch. */
+.sbp-input { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; background: var(--panel); border-radius: 4px; padding: 0.6rem 0.8rem; }
+.sbp-toggle { display: flex; border: 1.5px solid var(--ink); border-radius: 5px; overflow: hidden; background: var(--paper); }
+.sbp-toggle button { min-height: 44px; min-width: 4.6rem; padding: 0.2rem 0.9rem; border: 0; background: none; font-weight: 600; }
+.sbp-toggle button + button { border-left: 1.5px solid var(--ink); }
+.sbp-toggle button[aria-pressed='true'] { background: var(--yellow); color: #1a1b3a; }
+.sbp-toggle button:focus-visible { outline-offset: -3px; }
 .sbp-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
 .sbp-field { display: grid; gap: 0.2rem; font-size: 0.95rem; min-width: 0; }
 .sbp-field select { width: 100%; min-height: 2.75rem; padding: 0.35rem 0.5rem; background: var(--paper); border: 1px solid var(--soft); border-radius: 5px; }
@@ -174,7 +196,8 @@
 .sbp-star { width: 2.4rem; height: 2.4rem; fill: none; stroke: var(--soft); stroke-width: 1.5; stroke-linejoin: round; stroke-dasharray: 2.5 2.5; }
 .sbp-star.sbp-on { fill: var(--yellow); stroke: var(--ink); stroke-dasharray: none; }
 .sbp-goals { display: grid; gap: 0.35rem; }
-.sbp-goals li { display: flex; gap: 0.45rem; }
+.sbp-goals li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.35rem 0.45rem; }
+.sbp-goals .btn { grid-column: 2; justify-self: start; }
 .sbp-goals .sbp-ico { margin-top: 0.2rem; }
 .sbp-habits { margin-top: -0.4rem !important; }
 .sbp-habits li { display: grid; grid-template-columns: 5.6rem 1fr; gap: 0.6rem; padding: 0.5rem 0; border-bottom: 1px solid var(--line); font-size: 0.95rem; line-height: 1.35; }
@@ -182,4 +205,4 @@
 .sbp-state { display: flex; align-items: center; gap: 0.3rem; align-self: start; font-weight: 600; }
 .sbp-unseen summary { min-height: 2.75rem; padding-block: 0.6rem; cursor: pointer; font-weight: 600; }
 .sbp-unseen li { grid-template-columns: 1fr; }
-@media (forced-colors: active) { .sbp-joint[aria-pressed='true'], .sbp-part[aria-pressed='true'] { outline: 3px solid Highlight; } }
+@media (forced-colors: active) { .sbp-joint[aria-pressed='true'], .sbp-part[aria-pressed='true'], .sbp-toggle [aria-pressed='true'] { outline: 3px solid Highlight; } }

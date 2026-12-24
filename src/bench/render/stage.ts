@@ -15,6 +15,8 @@ const FLIP_S = 0.5;
 /** Distance from the shadow centre to the key light. It stays below the lamp head, so the lamp does not shade the board. */
 const KEY_DIST = 225;
 const PICK_MARGIN = 15;
+/** Room light at setDim(1), as a part of the normal light, and the time constant of the change, s. */
+const DARKEST = 0.35, DIM_S = 0.12;
 
 /** The stage also has a method for harnesses: hold the board at a flip progress from 0 (top) to 1 (bottom) and draw it. */
 export interface TurnableStage extends Stage { setTurn(k: number): void }
@@ -60,18 +62,30 @@ export async function createStage(opts: StageOpts): Promise<Stage> {
   pool.position.copy(props.lamp);
   scene.add(key, key.target, fill, pool, pool.target);
   const keyDir = new Vector3();
+  /** Strength of each light at normal room light, and the present and the wanted dim level. */
+  const full = { key: 1, fill: 1, pool: 0, env: 1 }, floor = new Color(), background = new Color();
+  scene.background = background;
+  let dim = 0, dimGoal = 0;
+  const applyLight = () => {
+    const k = 1 - (1 - DARKEST) * dim;
+    key.intensity = full.key * k; fill.intensity = full.fill * k; pool.intensity = full.pool * k;
+    scene.environmentIntensity = full.env * k;
+    background.copy(floor).multiplyScalar(k);
+    props.setLight(k);
+  };
   const setTheme = (dark: boolean) => {
     props.setTheme(dark);
     // Seen only below the front edge of the desk: the floor in shadow.
-    scene.background = new Color(dark ? 0x0b0d15 : 0x8f8c88);
+    floor.set(dark ? 0x0b0d15 : 0x8f8c88);
     if (dark) keyDir.copy(props.lamp).normalize(); else keyDir.set(-0.52, 0.8, -0.2).normalize();
     key.color.set(dark ? 0xffe0bd : 0xfff4e6);
-    key.intensity = dark ? 2.5 : 2.7;
+    full.key = dark ? 2.5 : 2.7;
     fill.color.set(dark ? 0x8fa6e0 : 0xeaf2ff);
     fill.groundColor.set(dark ? 0x2b2233 : 0xb9a890);
-    fill.intensity = dark ? 0.3 : 0.4;
-    pool.intensity = dark ? 1.3 : 0;
-    scene.environmentIntensity = dark ? 0.27 : 0.42;
+    full.fill = dark ? 0.3 : 0.4;
+    full.pool = dark ? 1.3 : 0;
+    full.env = dark ? 0.27 : 0.42;
+    applyLight();
     invalidate();
   };
   const aimShadow = () => {
@@ -96,8 +110,11 @@ export async function createStage(opts: StageOpts): Promise<Stage> {
   let view: ViewId = 'bench';
   let focus: Pt = { x: 0, z: 0 };
   let angles: { yaw: number; pitch: number } | undefined;
+  /** Angles that the app asked for. They replace the automatic choice. */
+  let asked: { yaw: number; pitch: number } | undefined;
   /** Flip progress: 0 shows the top, 1 shows the bottom. */
   let turn = 0;
+  const goalOf = () => (side === 'top' ? 0 : 1);
   /** A pose set with `setTurn` stays until the next `setSide`. */
   let held = false;
   let width = 0, height = 0;
@@ -141,6 +158,7 @@ export async function createStage(opts: StageOpts): Promise<Stage> {
   const findAngles = () => {
     angles = undefined;
     if (view !== 'close' && view !== 'inspect') return;
+    if (asked) { angles = asked; return; }
     // A joint on the solder side: the board data gives the answer. buildBoard() stores the data on its group.
     const board = boardRoot.children.find((g) => g.name === 'board')?.userData.board as BoardDef | undefined;
     if (board && side === board.solderSide) {
@@ -155,7 +173,7 @@ export async function createStage(opts: StageOpts): Promise<Stage> {
     });
     if (!bodies.length) return;
     const now = turn;
-    turn = side === 'top' ? 0 : 1;
+    turn = goalOf();
     poseBoard();
     const at = toWorld(focus, 0.25), dir = new Vector3(), from = new Vector3();
     let least = Infinity;
@@ -184,13 +202,18 @@ export async function createStage(opts: StageOpts): Promise<Stage> {
   function frame(dt: number): boolean {
     for (const cb of [...listeners]) cb(dt);
     let moving = false;
-    const goal = side === 'top' ? 0 : 1;
+    const goal = goalOf();
     if (turn !== goal && !held) {
       turn = goal > turn ? Math.min(goal, turn + dt / FLIP_S) : Math.max(goal, turn - dt / FLIP_S);
       poseBoard();
       moving = turn !== goal;
     }
     if (rig.step(dt)) moving = true;
+    if (dim !== dimGoal) {
+      dim += (dimGoal - dim) * (1 - Math.exp(-dt / DIM_S));
+      if (Math.abs(dim - dimGoal) < 0.004) dim = dimGoal; else moving = true;
+      applyLight();
+    }
     aimShadow();
     if (!lost && width) renderer.render(scene, camera);
     return moving;
@@ -262,13 +285,22 @@ export async function createStage(opts: StageOpts): Promise<Stage> {
       if (!keep) findAngles();
       reframe(immediate);
     },
+    setAngles(a) { asked = a ?? undefined; },
     setSide(next, immediate = false) {
       if (next === side && !immediate) return;
       held = false;
       side = next;
-      if (immediate || still) { turn = side === 'top' ? 0 : 1; poseBoard(); }
+      if (immediate || still) { turn = goalOf(); poseBoard(); }
       findAngles();
       reframe(immediate);
+      invalidate();
+    },
+    get turning() { return !held && turn !== goalOf(); },
+    setDim(level) {
+      const next = Math.min(1, Math.max(0, level));
+      if (next === dimGoal) return;
+      dimGoal = next;
+      if (test) { dim = next; applyLight(); }
       invalidate();
     },
     pick(clientX, clientY) {

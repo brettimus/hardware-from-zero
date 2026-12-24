@@ -301,10 +301,10 @@ describe('place', () => {
     g.w.joints['XU1.3'].phase = 'liquid';
     expect(g.go('place').refusal(push)).toBe(SOCKET);
     g.w.joints['XU1.3'].phase = 'solid';
-    expect(g.wait(4.1).v.prompt).toBe('Push U1 into its socket XU1.');
+    expect(g.wait(4.1).v.prompt).toBe('Push U1 into its socket.');
     const joints = JSON.stringify(w.joints);
     g.accepts(push);
-    expect(g.v.prompt).toBe('Check the direction of U1 against the mark on the board. Turn the part if needed. All parts are in place. Go to the test.');
+    expect(g.v.prompt).toBe('Check the direction of U1. The notch of U1 must be at the notch in the print. Turn it if needed. Go to the test.');
     for (const type of ['unplace', 'turn'] as const) expect(g.refusal({ type, ref: 'XU1' })).toContain('Remove U1 first');
     expect(JSON.stringify(g.go('test').w.joints)).toBe(joints);
   });
@@ -590,7 +590,7 @@ describe('power', () => {
     const levels = [1, 2, 3, 4].map(() => g.do({ type: 'hint' }).v.power.hintLevel);
     expect(levels).toEqual([1, 2, 3, 3]);
     g.do({ type: 'power', on: false });
-    expect(g.v.power.hintLevel).toBe(0);
+    expect(g.v.power.hintLevel).toBe(3);
     expect(g.do({ type: 'power', on: true }).v.power.hintLevel).toBe(3);
   });
   it('a short between the supply nets limits the supply and damages nothing', () => {
@@ -603,8 +603,10 @@ describe('power', () => {
     expect(JSON.stringify(g.w.joints)).toBe(joints);
     expect(Object.values(g.w.partHeat).some((h) => h.damaged)).toBe(false);
   });
-  it('forgets the result when the player goes back to repair', () => {
+  it('forgets the result when the board changes', () => {
     const g = tested().do({ type: 'power', on: true }).go('solder').go('test');
+    expect(g.v.power.last?.works).toBe(true);
+    g.go('place').do({ type: 'turn', ref: 'R1' }).go('test');
     expect(g.v.power).toEqual({ on: false, result: null, last: null, hintLevel: 0 });
     expect(g.refusal({ type: 'finish' })).toContain('power on once');
   });
@@ -671,9 +673,9 @@ describe('coach', () => {
   it('shows each step once, in order of occurrence', () => {
     const g = new Player().bench().pointerJoint('J1.1').wait(3).pointerJoint('J1.2').go('inspect').go('test').do({ type: 'power', on: true });
     expect(g.coached()).toEqual([
-      'placed-all', 'flipped', 'start-solder', 'first-contact', 'close-pads', 'first-lift', 'first-freeze',
-      // The first joint was hot and fed while the earlier steps were on the screen, so these two show at the second joint.
-      'old-joint-no-flux', 'both-hot', 'first-feed', 'first-inspect', 'before-power', 'power-fail',
+      'placed-all', 'flipped', 'start-solder',
+      // Nothing starts while the iron is down. After the lift, the advice about the liquid solder comes first.
+      'first-lift', 'close-pads', 'first-feed', 'first-freeze', 'old-joint-no-flux', 'first-inspect', 'before-power', 'power-fail',
     ]);
   });
   it('fires for tip feeding and a bad joint', () => {
@@ -691,7 +693,8 @@ describe('coach', () => {
     const b = { ...board, pads: board.pads.map((p) => (p.id === 'R1.2' ? { ...p, plane: true } : p)) };
     const g = new Player({ ...supplied, board: b }).bench().click(pt('R1.1')).wait(4);
     expect(g.coached()).not.toContain('plane-pad');
-    expect(g.do({ type: 'lift' }).click(pt('R1.2')).wait(4).coached()).toContain('plane-pad');
+    expect(g.do({ type: 'lift' }).click(pt('R1.2')).wait(4).coached()).not.toContain('plane-pad');
+    expect(g.do({ type: 'lift' }).wait(4).coached()).toContain('plane-pad');
   });
   it('fires power-ok when the board works', () => {
     expect(tested().do({ type: 'power', on: true }).coached().at(-1)).toBe('power-ok');
@@ -703,15 +706,15 @@ describe('coach', () => {
     expect(g.v.coach?.id).toBe('c-start-solder');
     expect(g.wait(0.4).v.coach).toBeNull();
   });
-  it('shows steps of the same moment one after the other', () => {
-    const g = new Player().bench().click(geometrySpot(board, 'J1.1', 'both', 'conical'));
-    expect(g.v.coach?.id).toBe('c-first-contact');
-    expect(g.wait(COACH_MIN_S - 0.1).v.coach?.id).toBe('c-first-contact');
+  it('starts no step while the iron is down, and shows the steps one after the other after the lift', () => {
+    const g = new Player().bench().click(geometrySpot(board, 'J1.1', 'both', 'conical')).wait(1.5);
+    expect(g.v.coach?.id).toBe('c-start-solder');
+    g.aim(g.s.feedPoint('J1.1')).do({ type: 'press' }).wait(0.5).do({ type: 'release' });
+    expect(g.v.coach?.id).toBe('c-start-solder');
+    g.do({ type: 'lift' });
+    expect(g.v.coach?.id).toBe('c-first-lift');
+    expect(g.wait(COACH_MIN_S - 0.1).v.coach?.id).toBe('c-first-lift');
     expect(g.wait(0.2).v.coach?.id).toBe('c-close-pads');
-  });
-  it('replaces a step immediately when a new condition comes later', () => {
-    const g = new Player().bench().wait(0.1).tool('flux').tool('solder').click(geometrySpot(board, 'J1.1', 'both', 'conical'));
-    expect(g.v.coach?.id).toBe('c-first-contact');
   });
   it('ignores a project without steps', () => {
     expect(new Player({ ...supplied, coach: [] }).bench().v.coach).toBeNull();
@@ -731,11 +734,13 @@ describe('prompt', () => {
     expect(at(g)).toBe('Read the order. Then go to the shop.');
     expect(at(new Player())).toBe('Read the order. Then go to the board.');
     expect(at(g.go('shop'))).toBe('Buy a part for each line of the list. Then go to the board.');
+    expect(at(g.go('place'))).toBe('You have no parts yet. Go to the shop.');
+    g.go('shop').do({ type: 'buy', partId: LED, qty: 5 });
     expect(at(g.go('place'))).toBe('You have no part that fits at R1. Go back to the shop.');
     const h = new Player().go('place');
     expect(at(h)).toBe('Choose a part, and then choose a place on the board.');
-    const CHECK = 'Check the direction of D1 against the mark on the board. Turn the part if needed.';
-    expect(at(h.build())).toBe(`${CHECK} All parts are in place. Flip the board to its solder side.`);
+    const CHECK = 'Check the direction of D1. The flat side of the LED must be at the flat side of the white outline. Turn it if needed.';
+    expect(at(h.build())).toBe(`${CHECK} Flip the board to its solder side.`);
     expect(at(h.do({ type: 'turn', ref: 'D1' }))).toBe('All parts are in place. Flip the board to its solder side.');
     expect(at(h.do({ type: 'flip' }))).toBe('All parts are in place. Start to solder.');
     expect(at(new Player(repair()).go('place'))).toBe('All parts are in place. Go to the test.');
@@ -756,15 +761,15 @@ describe('prompt', () => {
     expect(at(g.tool('cutters'))).toBe('Solder R1 pad 1 before you cut its lead.');
     expect(at(g.tool('braid'))).toBe('Lay the braid on R1 pad 1.');
     expect(at(g.do({ type: 'press' }))).toBe('Rest the iron on the braid at R1 pad 1.');
-    expect(at(g.do({ type: 'press' }))).toContain('Lift the iron');
+    expect(at(g.do({ type: 'press' }))).toContain('Lift the braid and the iron together.');
     expect(at(g.do({ type: 'lift' }).tool('meter'))).toBe('Put the first probe on R1 pad 1.');
     expect(at(g.do({ type: 'press' }))).toBe('Put the second probe on R1 pad 1.');
     expect(at(g.do({ type: 'press' }))).toContain('to start a new reading');
-    expect(at(g.aim(null))).not.toContain('new reading');
+    expect(at(g.aim(null))).toContain('Tap a place to start a new reading.');
   });
   it('covers inspect, test and done', () => {
     const g = new Player(repair()).go('inspect');
-    expect(at(g)).toBe('Choose a joint to read its report.');
+    expect(at(g)).toBe('Choose a joint to read its report. Then go to the test.');
     expect(at(g.go('test'))).toBe('Measure between supply and ground first. Then switch the power on.');
     expect(at(g.do({ type: 'probe', a: 'tp-vcc', b: 'tp-gnd' }))).toContain('No connection');
     expect(at(g.do({ type: 'power', on: true }))).toContain('The board works.');

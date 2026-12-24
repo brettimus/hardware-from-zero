@@ -72,7 +72,12 @@ test('a reset of the progress asks first, and then removes the stars', async ({ 
   await expect(kits(page).first().getByRole('img', { name: '0 of 3 stars' })).toBeVisible();
 });
 
-test('a direct link opens a project that is still locked in the list', async ({ page }) => {
+test('a direct link to a locked project shows the list and the reason (D19)', async ({ page }) => {
+  await gotoBench(page, 'test=1&level=ring');
+  expect((await state(page)).screen).toBe('levels');
+  await expect(page.getByText('Project 7 opens after project 6. You can unlock all projects in Settings.')).toBeVisible();
+  await expect(kits(page).nth(6)).toHaveAttribute('data-asked', /.*/);
+  // The debug mode of the tests opens it.
   await openProject(page, 'ring');
   expect(await state(page)).toMatchObject({ screen: 'game', project: 'ring', phase: 'brief' });
 });

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { button, clickBoard, dispatch, openProject, panel, powerOn, solderAll, state, step, watchErrors } from './helpers';
+import { button, clickBoard, desolder, dispatch, openProject, panel, powerOn, solderAll, state, step, watchErrors } from './helpers';
 import { needList } from '../src/bench/game/market';
 import type { Action } from '../src/bench/contract';
 import { getProject, PROJECTS } from '../src/bench/projects';
@@ -22,11 +22,22 @@ async function testAndFinish(page: Page, title: string): Promise<void> {
     await panel(page).getByRole('button', { name: 'Go to the test' }).click();
   } else await button(page, 'Test the board').click();
   expect(await phase(page)).toBe('test');
-  const result = await powerOn(page);
+  let result = await powerOn(page);
+  for (const i of getProject(project)!.inputs ?? []) {
+    // The board is not proved until the player moved its switch.
+    expect(result.works).toBe(false);
+    await button(page, `Slide ${i.ref} to ${i.states[1]}`).click();
+    result = (await state(page)).power.result!;
+  }
   expect(result.symptoms).toEqual([]);
   expect(result.works).toBe(true);
   await expect(panel(page)).toContainText(result.summary);
 
+  if (getProject(project)!.battery) {
+    await panel(page).getByRole('button', { name: 'Power off' }).click();
+    await panel(page).getByRole('button', { name: 'Plug in the battery' }).click();
+    await expect(panel(page)).toContainText(getProject(project)!.battery!.text);
+  }
   await panel(page).getByRole('button', { name: 'Finish' }).click();
   const s = await state(page);
   expect(s.phase).toBe('done');
@@ -48,7 +59,9 @@ async function placeAll(page: Page): Promise<void> {
   const { placed } = await state(page);
   for (const x of open) {
     expect(placed[x.ref], x.ref).toMatchObject({ partId: x.answer });
-    if (placed[x.ref].flipped) await panel(page).getByRole('button', { name: `Turn ${x.ref} by 180 degrees` }).click();
+    if (!placed[x.ref].flipped) continue;
+    if (def.rules?.desolderFirst) await desolder(page, x.ref);
+    await panel(page).getByRole('button', { name: `Turn ${x.ref} by 180 degrees` }).click();
   }
   expect(Object.values((await state(page)).placed).filter((p) => p.flipped)).toEqual([]);
 }

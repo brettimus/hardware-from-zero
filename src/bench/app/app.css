@@ -1,4 +1,8 @@
-/* Solder Bench: the page around the game, and the marks over the canvas. Class prefix: sba- */
+/*
+ * Solder Bench: the page around the game, and the marks over the canvas. Class prefix: sba-
+ * In the production build this file loads before global.css, and in the dev server after it. A rule that sets a property that a
+ * global rule also sets on the same element (.btn, headings, p, a, button) must have a higher specificity than that rule.
+ */
 #bench { --sb-dur: 180ms; }
 #bench[data-still] { --sb-dur: 0ms; }
 @media (prefers-reduced-motion: reduce) { #bench { --sb-dur: 0ms; } }
@@ -42,7 +46,8 @@ body.bench-playing #bench, body.bench-playing .bench-game { height: 100%; }
 .sba-view { display: grid; gap: 0.4rem; justify-items: start; }
 .sba-view[hidden] { display: none; }
 :where(.sb-tray:not([hidden])) + .sba-view { margin-top: 0.6rem; }
-.sba-view-btn { pointer-events: auto; min-height: 44px; background: var(--paper); font-size: 0.95rem; padding-inline: 0.8rem; }
+#bench .sba-view-btn { pointer-events: auto; min-height: 44px; background: var(--paper); font-size: 0.95rem; padding-inline: 0.8rem; }
+#bench .sba-view-btn:hover { background: var(--panel); }
 
 .sba-short { display: none; }
 
@@ -64,16 +69,33 @@ body.bench-playing #bench, body.bench-playing .bench-game { height: 100%; }
 .sba-slot-name { position: absolute; left: 50%; top: 100%; translate: -50% 4px; padding: 0.05rem 0.4rem; background: var(--paper); color: var(--ink); border-radius: 3px; font-size: 0.85rem; font-weight: 700; white-space: nowrap; }
 .sba-slot[data-state='bad'] { border: 3px solid #ff5a4d; }
 
+/* Aim point of a finger that drags. It is larger than the ring of the tip, so that the finger does not hide it. */
+.sba-aim { width: 56px; height: 56px; translate: -50% -50%; border: 3px solid #ffd428; border-radius: 50%; outline: 2px solid #1a1b3a; box-shadow: inset 0 0 0 2px #1a1b3a; animation: sba-aim var(--sb-dur) ease-out; }
+@keyframes sba-aim { from { scale: 1.6; opacity: 0; } }
+/* Place where a finger holds to feed the wire. */
+.sba-hold { width: 48px; height: 48px; translate: -50% -50%; border: 3px solid #fff; border-radius: 50%; outline: 2px solid #1a1b3a; box-shadow: inset 0 0 0 2px #1a1b3a; background: radial-gradient(#ffd428cc 0 9px, #1a1b3a 9px 11px, #ffd42840 11px); }
+
+.sba-amount { display: inline-flex; align-items: center; gap: 0.3rem; }
+.sba-amount-bar { position: relative; width: 3rem; height: 0.7rem; border: 1.5px solid currentColor; border-radius: 3px; background: var(--panel); }
+.sba-amount-bar i { position: absolute; inset: 0 auto 0 0; background: var(--mat-fill); }
+.sba-amount[data-state='enough'] i { background: var(--yellow); }
+.sba-amount[data-state='much'] i { background: var(--bad); }
+/* The line is the correct amount. */
+.sba-amount-bar::after { content: ''; position: absolute; inset-block: -4px; left: 50%; width: 2px; margin-left: -1px; background: var(--ink); box-shadow: 0 0 0 1px var(--paper); }
+
+.sba-count { position: absolute; left: 0; top: 0; z-index: 1; pointer-events: none; padding: 0.1rem 0.5rem; background: var(--paper); color: var(--ink); border: 1.5px solid var(--ink); border-radius: 4px; font-size: 0.88rem; line-height: 1.35; font-variant-numeric: tabular-nums; }
+
 /* Result of the last joint. */
-.sba-verdict { display: flex; align-items: center; gap: 0.75rem; max-width: 42rem; padding: 0.6rem 0.7rem; line-height: 1.35; }
+.sba-verdict { display: flex; align-items: center; gap: 0.75rem; max-width: 46rem; padding: 0.6rem 0.7rem; line-height: 1.35; }
 .sba-verdict-icon svg { display: block; width: 1.9rem; height: 1.9rem; stroke-width: 2; }
 .sba-verdict[data-grade='good'] .sba-verdict-icon { color: var(--good); }
 .sba-verdict[data-grade='rework'] .sba-verdict-icon { color: var(--bad); }
-.sba-verdict-text { flex: 1; }
+.sba-verdict-text { flex: 1; min-width: 0; }
 .sba-verdict-fix { font-weight: 600; }
-.sba-verdict-btn { flex: none; min-height: 44px; }
-/* Only the compact layout hides the reason and shows this button. */
-.sba-why { display: none; }
+.sba-verdict-acts { flex: none; display: flex; gap: 0.4rem; }
+#bench .sba-verdict .btn { flex: none; min-height: 44px; padding-inline: 0.8rem; white-space: nowrap; }
+/* Only the one-line card of the compact layout has this button. */
+#bench .sba-verdict .sba-why { display: none; }
 /* The result and the advice use the same room. */
 .sb-shell:has(.sba-verdict:not([hidden])) .sb-coach { display: none; }
 
@@ -90,19 +112,21 @@ body.bench-playing #bench, body.bench-playing .bench-game { height: 100%; }
 :where(.sb-shell[data-compact]) {
   /* The hand works at the joint and below it, so the view buttons stand in the top bar, beside the menu button. */
   .sba-view:not([hidden]) { position: absolute; inset: 0 3.3rem auto auto; display: flex; gap: 0.3rem; margin: 0; }
-  .sba-view-btn { min-width: 3.4rem; padding: 0 0.4rem; font-size: 0.88rem; }
+  #bench & .sba-view-btn { min-width: 3.4rem; padding: 0 0.4rem; font-size: 0.88rem; }
   .sba-full { display: none; }
   .sba-short { display: inline; }
   /* The result uses the row of the advice, above the iron controls. */
-  .sba-verdict { grid-area: 4 / 1; max-width: none; padding: 0.4rem 0.4rem 0.4rem 0.75rem; gap: 0.5rem; border-width: 1.5px 0 0; border-radius: 0; font-size: 0.92rem; line-height: 1.28; }
+  .sba-verdict { grid-area: 4 / 1; max-width: none; padding: 0.35rem 0.4rem 0.35rem 0.75rem; gap: 0.5rem; border-width: 1.5px 0 0; border-radius: 0; font-size: 0.92rem; line-height: 1.28; }
   .sba-verdict-icon svg { width: 1.5rem; height: 1.5rem; }
-  /* One line, so that the card does not cover the labels at the joint. The Why button shows the reason. */
+  /* The card of a good joint is one line. The Why button shows the reason. */
   .sba-verdict:not([data-open]) { padding-block: 0.1rem; }
   .sba-verdict:not([data-open]) :is(.sba-verdict-reason, .sba-verdict-fix) { display: none; }
   .sba-verdict-head { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .sba-verdict-text { min-width: 0; }
-  .sba-verdict .btn { flex: none; min-height: 44px; padding-inline: 0.7rem; font-size: 0.95rem; }
-  .sba-why:not([hidden]) { display: inline-flex; align-items: center; }
+  .sba-verdict-more { display: none; }
+  #bench & .sba-verdict .btn { padding-inline: 0.6rem; font-size: 0.92rem; }
+  #bench & .sba-verdict[data-grade='good'] .sba-why { display: inline-flex; align-items: center; }
+  /* The room is for the lead and the next joint. */
+  #bench & .sba-verdict[data-grade='good'] .sba-details, #bench & .sba-verdict[data-long] .sba-why { display: none; }
   .sba-line { display: block; }
   .sba-line .sb-prompt { display: inline; }
   .sba-hint { display: inline-block; margin-left: 0.4rem; padding-block: 0; font-size: 0.85rem; }
@@ -116,12 +140,15 @@ body.bench-playing #bench, body.bench-playing .bench-game { height: 100%; }
 }
 :where(.sb-shell[data-slim]) {
   /* The open card uses the full width for its text, with the buttons below. */
-  .sba-verdict[data-open] { flex-wrap: wrap; justify-content: flex-end; }
+  .sba-verdict[data-open] { flex-wrap: wrap; justify-content: flex-end; row-gap: 0.2rem; }
   .sba-verdict[data-open] .sba-verdict-text { flex: 1 0 calc(100% - 3rem); }
 }
 :where(.sb-shell[data-tight]) .sba-verdict-icon { display: none; }
-:where(.sb-shell[data-slim]:not([data-short])) {
-  /* An upright phone has no room for the bars. The label beside the joint shows the temperatures. */
+/* Beside a button, the hint would make a third line, and the controls above the prompt would move. */
+.sb-shell[data-tight] .sb-action:not([data-iron-down]) .sba-hint { display: none; }
+.sb-shell[data-compact][data-tight][data-phase='solder'] .sba-line { min-height: 3.2em; }
+:where(.sb-shell[data-slim]) {
+  /* A narrow window has no room for the bars. The label beside the joint shows the temperatures. */
   &.sb-shell .sb-heat { display: none; }
 }
 @container sb (min-width: 560px) {

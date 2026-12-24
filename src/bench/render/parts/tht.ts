@@ -86,6 +86,11 @@ function curved(c: Ctx, s: string, w: number, arc: number, r: number, y: number,
 
 // --------------------------------------------------------------------- led
 
+/** The positive lead of a new LED or electrolytic capacitor is this much longer than the other lead. */
+const LONG_LEAD = 2.4;
+/** The end of the long lead of a preview is just above the board. */
+const raised = (c: Ctx) => c.T + OUT.long + LONG_LEAD + 0.15;
+
 export function led5(c: Ctx): void {
   const { bag, type, mats, lp } = c;
   const name = type.props?.color ?? 'red';
@@ -93,15 +98,18 @@ export function led5(c: Ctx): void {
   const k = cathode(type) - 1, a = 1 - k;
   const ks = Math.sign(lp[k].x) || -1;
   const y = 1.6; // the lens sits a little above the board, on its lead stops
-  const R = 2.5;
-  // Flange with the flat side at the cathode.
-  const cut = 2.42, Rf = 2.95, th = Math.acos(cut / Rf);
+  const R = 2.35;
+  // Flange with the flat side at the cathode. It is a little wider than on a real LED, so that the flat side shows from above.
+  const cut = 2.5, Rf = 3.1, th = Math.acos(cut / Rf);
   const f = new Shape();
   f.absarc(0, 0, Rf, th, Math.PI * 2 - th, false);
   f.closePath();
   const fl = slab(f, 1, 0, 0.08, 20);
   if (ks < 0) fl.rotateY(Math.PI);
   bag.add(lens, 'lens', at(fl, 0, y, 0));
+  // Dark line on the flat side. It covers the face and the upper edge of the rim, so it shows from the front and from above.
+  const chord = 2 * Math.sqrt(Rf * Rf - cut * cut);
+  bag.add(mats.plastic(0x101114, 0.25), 'body', box(0.42, 1.12, chord - 0.1, ks * (cut + 0.05), y + 0.5, 0));
   const dome: [number, number][] = [[R, 1], [R, 6.1]];
   for (let i = 1; i <= 8; i++) { const t = (i / 8) * Math.PI / 2; dome.push([R * Math.cos(t), 6.1 + R * Math.sin(t)]); }
   bag.add(lens, 'lens', at(lathe(dome, 32), 0, y, 0));
@@ -113,10 +121,11 @@ export function led5(c: Ctx): void {
   bag.add(mats.ceramic, 'glow', box(0.55, 0.25, 0.4, ks * 0.25, y + 4.72, 0));
   for (const i of [k, a]) {
     const p = lp[i], x = Math.sign(p.x) * 1.27;
-    wireSquare(c, i, [[x, y + 0.4, 0], [x, y - 0.4, 0], [p.x, 0.5, 0], [p.x, -0.6, 0]], i === a ? 1.5 : 0);
+    wireSquare(c, i, [[x, y + 0.4, 0], [x, y - 0.4, 0], [p.x, 0.5, 0], [p.x, -0.6, 0]], i === a ? LONG_LEAD : 0);
     if (Math.abs(p.x - x) < 0.3) bag.add(mats.tin, 'lead', box(0.95, 0.35, 0.45, p.x, y - 0.75, 0)); // lead stop
   }
-  bag.light = { hex: GLOW[name], x: 0, y: y + 4.9, z: 0, size: 20 };
+  bag.light = { hex: GLOW[name], x: 0, y: y + 4.9, z: 0, size: 26 };
+  bag.raise = raised(c);
 }
 
 /** Plate in the XY plane, d mm thick, centred on z = 0. */
@@ -179,8 +188,9 @@ export function radialCap(c: Ctx): void {
   for (const a of [0.78, -0.78]) bag.add(g, 'body', box(D * 0.6, 0.02, 0.16).rotateY(a).translate(0, y + H - 0.075, 0));
   for (let i = 0; i < 2; i++) {
     const p = lp[i], s = Math.sign(p.x) || 1, x = s * (D >= 8 ? 1.75 : 1);
-    wireLead(c, i, bend([[x, y + 0.2, 0], [x, 0.2, 0], [p.x, -0.05, 0], [p.x, -0.7, 0]], 0.15, 2), LEAD.can, i === neg ? 0 : 1.2);
+    wireLead(c, i, bend([[x, y + 0.2, 0], [x, 0.2, 0], [p.x, -0.05, 0], [p.x, -0.7, 0]], 0.15, 2), LEAD.can, i === neg ? 0 : LONG_LEAD);
   }
+  bag.raise = raised(c);
 }
 
 export function discCap(c: Ctx): void {
@@ -404,9 +414,9 @@ export function slideSwitch(c: Ctx): void {
     box(0.3, H - 0.3, D, W / 2 - 0.15, y + (H - 0.3) / 2, 0), box(0.3, H - 0.3, D, -W / 2 + 0.15, y + (H - 0.3) / 2, 0));
   const black = mats.plastic(0x18191b, 0.4);
   bag.add(black, 'body', box(W - 0.5, 0.9, D - 0.5, 0, 0.5, 0), box(5.6, 1, 2.4, 0, y + H - 1.2, 0));
-  // Slider, moved toward pin 1, with grip ridges.
-  const x = Math.sign(lp[0].x) * 1.25 || -1.25;
-  bag.add(black, 'body', rbox(2.6, 4, 1.6, 0.18, x, y + H + 1.1, 0), ...[-0.7, 0, 0.7].map((d) => box(0.28, 0.2, 1.6, x + d, y + H + 3.15, 0)));
+  // Slider with grip ridges, in the middle of its travel. buildPart() moves it to one end.
+  bag.slide = Math.sign(lp[0].x) * 1.25 || -1.25;
+  bag.add(black, 'slider', rbox(2.6, 4, 1.6, 0.18, 0, y + H + 1.1, 0), ...[-0.7, 0, 0.7].map((d) => box(0.28, 0.2, 1.6, d, y + H + 3.15, 0)));
   lp.forEach((_, i) => pinLead(c, i, y + 0.3, LEAD.slide));
 }
 

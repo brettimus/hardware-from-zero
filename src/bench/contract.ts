@@ -276,11 +276,18 @@ export interface JointState {
   /** Highest pad and lead temperature while solder was fed or liquid in the latest heating. Used for feedback. */
   peakPadC: number;
   peakLeadC: number;
+  /** Number of times this joint was heated above the melting point after it arrived on the board already soldered (a repair job). Absent or 0 for a joint that the player made. */
+  reheats?: number;
 }
 
 export interface BridgeState { a: string; b: string; solder: number }
 
-export interface PartHeat { dose: number; damaged: boolean }
+export interface PartHeat {
+  dose: number;
+  damaged: boolean;
+  /** dose as a fraction of the limit of the part, 0..1 and above. */
+  frac?: number;
+}
 
 export type Defect =
   | 'lifted-pad' | 'part-damaged' | 'bridge' | 'no-solder' | 'cold-pad' | 'cold-lead'
@@ -327,6 +334,10 @@ export type SimEvent =
   | { type: 'bridge-cleared'; a: string; b: string }
   | { type: 'pad-lifted'; joint: string }
   | { type: 'part-damaged'; ref: string }
+  /** The heat dose of a part passed 60% of its limit. Sent once per heating, again only after the part cooled below 40%. */
+  | { type: 'part-hot'; ref: string }
+  /** The damage of a pad passed 0.5. Sent once per joint. */
+  | { type: 'pad-hot'; joint: string }
   | { type: 'flux-burnt'; joint: string }
   | { type: 'tip-blob' }
   | { type: 'wicked'; joint: string };
@@ -341,6 +352,8 @@ export interface WorldInit {
   seed: number;
   /** What the player has in this project, so that report sentences only suggest repairs that are possible. */
   help?: { tools: ToolId[]; freeRetry: boolean };
+  /** Condition of the tip when the project starts. Default: clean and tinned. */
+  tip?: { oxide?: number; tinned?: number };
 }
 
 /** The physical state of one board on the bench while the player solders it. Implemented in sim/world.ts. */
@@ -415,6 +428,8 @@ export interface CircuitCtx {
   weak(...pins: PinRef[]): boolean;
   /** Seeded random number, 0..1. */
   rng(): number;
+  /** Position of a control that the player can move during the test (ProjectDef.inputs). 0 when the project has no such input. */
+  input?(ref: string): 0 | 1;
 }
 
 export type OutputState =
@@ -500,6 +515,19 @@ export interface ProjectDef {
     freeRetry: boolean;
   };
   coach: CoachStep[];
+  /** Tip condition at the start, for a project that teaches tip care first. */
+  startTip?: { oxide?: number; tinned?: number };
+  rules?: {
+    /** True: the player can turn or remove a soldered part only after the solder is removed from all of its joints (each joint below 20% of its target). */
+    desolderFirst?: boolean;
+  };
+  /** Controls on the board that the player can move during the test, for example a slide switch. `states` are the labels of position 0 and position 1. Every input starts at 0. */
+  inputs?: { ref: string; label: string; states: [string, string] }[];
+  /**
+   * A battery that the player connects as the last step. The action is possible when the latest test passed and the supply is off.
+   * `ref` is the connector slot. `text` is the sentence shown after the battery is in, for example 'The board runs from the battery. The radio advertises.'
+   */
+  battery?: { ref: string; text: string };
   /** Decide what the powered board does. Pure and deterministic for a given ctx. */
   evaluate(ctx: CircuitCtx): TestResult;
 }
@@ -543,6 +571,10 @@ export type Action =
   | { type: 'power'; on: boolean }
   | { type: 'tap' }
   | { type: 'hint' }
+  /** Move a control of ProjectDef.inputs. With the power on, the test result is calculated again. */
+  | { type: 'input'; ref: string; value: 0 | 1 }
+  /** Plug the battery of ProjectDef.battery in. Refused unless the latest test passed and the power is off. */
+  | { type: 'battery' }
   | { type: 'finish' };
 
 export type GameEvent =
@@ -559,6 +591,8 @@ export type GameEvent =
   | { type: 'snip'; joint: string }
   | { type: 'probe'; reading: MeterReading }
   | { type: 'power'; on: boolean; result: TestResult | null }
+  | { type: 'input'; ref: string; value: 0 | 1 }
+  | { type: 'battery' }
   | { type: 'coach'; id: string; text: string }
   /** Something happened that the player should know, for example 'The bridge is gone.' Shown for a few seconds and announced. */
   | { type: 'notice'; text: string }
@@ -577,13 +611,16 @@ export interface Habits {
 }
 
 export interface Score {
-  /** 0..3: works at power-on; every joint good; within budget with no damaged part. */
+  /** 0..3: works at power-on; every joint good and every lead cut; within budget with no damaged part. */
   stars: number;
   works: boolean;
+  /** Every joint has grade good, and every through-hole lead that can be cut is cut. */
   allGood: boolean;
   thrifty: boolean;
   jointAvg: number;
   spentFen: number;
+  /** One plain sentence for each missing star, that names the joints or parts, for example 'J1 pad 4 and R1 pad 2 are not good.' Empty with 3 stars. */
+  missing?: string[];
 }
 
 /** Everything the renderer and the interface need to draw one frame. */
@@ -607,13 +644,29 @@ export interface SessionView {
   placed: Record<string, PlacedPart>;
   meter: { a: string | null; b: string | null; reading: MeterReading | null };
   /** `result` is the result while the power is on. `last` is the latest result of a power-on of the present board, kept after power-off and cleared when the board changes. */
-  power: { on: boolean; result: TestResult | null; last?: TestResult | null; hintLevel: 0 | 1 | 2 | 3 };
+  power: { on: boolean; result: TestResult | null; last?: TestResult | null; hintLevel: 0 | 1 | 2 | 3; /** True after the battery of ProjectDef.battery is plugged in. */ battery?: boolean };
+  /** Positions of ProjectDef.inputs. */
+  inputs?: Record<string, 0 | 1>;
+  /** Set when the latest test failed and the board has not changed since: the parts and pads of the first symptom, and its text. The place and solder steps mark them and move the camera to them. */
+  repair?: { refs: string[]; text: string } | null;
+  /** Joints with solid solder, joints in total, and the nearest joint that still has no solder (null when none). Only joints that have a lead count. */
+  progress?: { done: number; total: number; next: string | null };
+  /** A plug part (an IC for a socket) that can go in now: its socket is soldered and nothing more needs heat there. Null when none. */
+  plug?: { ref: string; into: string } | null;
+  /** Set while the player takes a part off a board where the solder must come off first: the part, and its joints that still hold it. Null in all other cases. */
+  removing?: { ref: string; left: string[] } | null;
+  /** Through-hole leads that are still long and can be cut (pad ids). */
+  untrimmed?: string[];
+  /** Joints whose result card the player has already seen since their latest heating. The inspection does not ask the player to judge these. */
+  seen?: string[];
   /** One short line that says what the next press does, for example 'Hold to feed solder into the joint.' */
   prompt: string;
   coach: { id: string; text: string } | null;
   habits: Habits;
   /** Set in phase 'done'. */
   score: Score | null;
+  /** True in phase 'done' when a star is missing: the player can go back to an earlier step and repair the board. */
+  canReopen?: boolean;
 }
 
 /** One play-through of one project. Implemented in game/session.ts. Pure: no DOM, no Three.js. */

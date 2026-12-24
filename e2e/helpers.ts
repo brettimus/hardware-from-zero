@@ -30,9 +30,11 @@ export interface BenchState {
   iron: { where: 'stand' | 'air' | 'down'; joint: string | null; onBraid: boolean };
   tip: { setC: number; tempC: number; tinned: number; oxide: number; blob: number };
   feed: { active: boolean; melting: boolean; target: string | null };
+  progress: { done: number; total: number; next: string | null } | null; plug: { ref: string; into: string } | null;
+  repair: { refs: string[]; text: string } | null; untrimmed: string[]; seen: string[]; inputs: Record<string, 0 | 1>; coach: { id: string; text: string } | null;
   joints: Record<string, JointView>; bridges: BridgeState[]; reports: JointReport[] | null;
   meter: { a: string | null; b: string | null; reading: MeterReading | null };
-  power: { on: boolean; result: TestResult | null; hintLevel: number }; score: Score | null; habits: Habits;
+  power: { on: boolean; result: TestResult | null; last: TestResult | null; hintLevel: number; battery?: boolean }; score: Score | null; habits: Habits;
 }
 
 // ------------------------------------------------------------------- pages
@@ -73,7 +75,7 @@ export async function ready(page: Page): Promise<void> {
 }
 /** Open one project in test mode, at its brief. */
 export async function openProject(page: Page, id: string, opts?: OpenOptions): Promise<void> {
-  await gotoBench(page, `test=1&level=${id}`, opts);
+  await gotoBench(page, `test=1&debug=1&level=${id}`, opts);
   await expect.poll(async () => (await state(page)).project).toBe(id);
 }
 
@@ -84,11 +86,20 @@ export const point = (page: Page, at: string, kind: PointKind = 'center'): Promi
 
 /** A visible button with exactly this name. */
 export const button = (page: Page, name: string | RegExp): Locator => page.getByRole('button', typeof name === 'string' ? { name, exact: true } : { name }).filter({ visible: true }).first();
-export const panel = (page: Page): Locator => page.getByRole('region', { name: 'Project panel' });
+/** The panel of the present step. Its name is the name of the step, for example "Test the board". */
+export const panel = (page: Page): Locator => page.locator('.sb-panel');
 
 // ------------------------------------------------------------------ phases
 
-/** Buy and place the correct parts, with other parts in some places. Then go to the solder phase. A chip for a socket stays in the bag: see pushChips(). */
+/** Wipe and tin the tip, as a good player does before the first joint. */
+export async function cleanTip(page: Page): Promise<void> {
+  await dispatch(page, { type: 'wipe' });
+  await step(page, 0.7);
+  await dispatch(page, { type: 'tin' });
+  await step(page, 0.7);
+  expect((await state(page)).tip.oxide).toBeLessThan(0.2);
+}
+/** Buy and place the correct parts, with other parts in some places. Then go to the solder phase. A tip that starts dirty is cleaned. A chip for a socket stays in the bag: see pushChips(). */
 export async function buildWith(page: Page, project: string, swap: Record<string, string> = {}, turned: string[] = []): Promise<void> {
   const def = getProject(project)!;
   const buy = needList(def).map((s) => swap[s.ref] ?? s.answer);
@@ -107,6 +118,7 @@ export async function buildWith(page: Page, project: string, swap: Record<string
   const s = await state(page);
   expect(Object.keys(s.placed).sort(), 'every place has a part').toEqual(soldered.map((x) => x.ref).sort());
   await toSolder(page);
+  if (def.startTip) await cleanTip(page);
 }
 /** Push the chips into their sockets, after the sockets are soldered. Returns to the solder phase. */
 export async function pushChips(page: Page, turned: string[] = []): Promise<void> {
@@ -123,6 +135,28 @@ export async function toSolder(page: Page): Promise<void> {
   const s = await state(page);
   expect(s.phase).toBe('solder');
   if (s.side !== getProject(s.project)!.board.solderSide) await dispatch(page, { type: 'flip' });
+  await step(page, 0);
+}
+/** Take the solder off the joints of a part with flux, braid and the iron. Ends in the place phase with the parts side up. */
+export async function desolder(page: Page, ref: string): Promise<void> {
+  const { pads } = getProject((await state(page)).project)!.board;
+  await toSolder(page);
+  for (const { id } of pads.filter((p) => p.slot === ref)) {
+    const share = async () => { const j = (await state(page)).joints[id]; return j.solder / j.target; };
+    // Two uses of the braid for 3 s are enough for every joint that comes off in a repair.
+    for (let use = 0; use < 2 && await share() >= 0.2; use++) {
+      await dispatch(page, { type: 'aim', p: null }, { type: 'select', joint: id },
+        { type: 'tool', tool: 'flux' }, { type: 'press' }, { type: 'release' },
+        { type: 'tool', tool: 'braid' }, { type: 'press' }, { type: 'release' }, { type: 'press' }, { type: 'release' });
+      expect((await state(page)).iron).toMatchObject({ where: 'down', joint: id, onBraid: true });
+      await step(page, 3);
+      await dispatch(page, { type: 'lift' });
+      await step(page, 4);
+    }
+    expect(await share(), `solder that is left on ${id}`).toBeLessThan(0.2);
+  }
+  await dispatch(page, { type: 'tool', tool: 'solder' }, { type: 'phase', phase: 'place' });
+  if ((await state(page)).side !== 'top') await dispatch(page, { type: 'flip' });
   await step(page, 0);
 }
 export const solderAll = async (page: Page): Promise<void> => { await page.evaluate(() => { window.__bench.bot.solderAll(); }); };

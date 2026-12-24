@@ -28,7 +28,7 @@ export interface FeedbackHost {
   notify(text: string): void;
   /** True while the player can see the live temperatures. */
   heat(): boolean;
-  /** A joint is solid. Returns the sentence to speak. */
+  /** A joint is solid. Returns the sentence to speak, or '' for none. */
   onFreeze(pad: PadDef): string;
 }
 
@@ -115,7 +115,8 @@ export function createFeedback({ root, session, scene, sfx, notify, heat, onFree
       case 'freeze': {
         sfx.tink();
         const p = pads.get(e.joint);
-        if (p && view.phase === 'solder') say(onFreeze(p), 'verdict');
+        const text = p && view.phase === 'solder' ? onFreeze(p) : '';
+        if (text) say(text, 'verdict');
         break;
       }
       case 'snip': sfx.snip(); scene.tools.snip(); break;

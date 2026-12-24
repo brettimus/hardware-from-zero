@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import {
-  buildWith, button, clickBoard, dispatch, feedWire, openProject, panel, powerOn, pushChips, restIron, solderAll, state, step, stepUntil, toSolder, toTest,
+  buildWith, button, clickBoard, desolder, dispatch, feedWire, inspect, openProject, panel, powerOn, pushChips, restIron, solderAll, state, step, stepUntil, toSolder, toTest,
 } from './helpers';
 import { getPart } from '../src/bench/data/parts';
 import { getProject } from '../src/bench/projects';
@@ -54,29 +54,50 @@ test('project 2, a 22 Ω resistor makes the LED too bright, and the LED still wo
   expect(await powerOn(page)).toMatchObject({ works: true });
 });
 
-test('project 3, a capacitor that smoked stays damaged until a new one is fitted', async ({ page }) => {
+test('project 3, a reversed timing capacitor survives, and a turn repairs the board', async ({ page }) => {
   await openProject(page, 'blinker');
   await buildWith(page, 'blinker', {}, ['C1']);
   await solderAll(page);
   await pushChips(page);
   await toTest(page);
-  expect((await powerOn(page)).works).toBe(false);
+  const result = await powerOn(page);
+  expect(result.works).toBe(false);
+  expect(result.outputs.filter((o) => o.kind === 'smoke')).toEqual([]);
+  expect(result.outputs).toContainEqual(expect.objectContaining({ kind: 'led', ref: 'D1', on: true }));
+  expect(result.symptoms[0]).toMatchObject({ refs: ['C1'], cause: expect.stringContaining('wrong way round') });
+
+  await dispatch(page, { type: 'phase', phase: 'place' }, { type: 'turn', ref: 'C1' });
+  await toSolder(page);
+  await solderAll(page);
+  await toTest(page);
+  expect(await powerOn(page)).toMatchObject({ works: true, symptoms: [] });
+});
+
+test('project 6, a regulator that smoked stays damaged until a new one is fitted', async ({ page }) => {
+  await openProject(page, 'sensor');
+  await buildWith(page, 'sensor', {}, ['U1']);
+  await solderAll(page);
+  await toTest(page);
+  const first = await powerOn(page);
+  expect(first.works).toBe(false);
+  expect(first.outputs).toContainEqual({ kind: 'smoke', ref: 'U1' });
 
   // Only a turn is not enough.
-  await dispatch(page, { type: 'phase', phase: 'place' }, { type: 'turn', ref: 'C1' });
+  await dispatch(page, { type: 'phase', phase: 'place' }, { type: 'turn', ref: 'U1' });
+  expect((await state(page)).prompt).toBe('U1 is destroyed. Fit a new part.');
   await toSolder(page);
   await solderAll(page);
   await toTest(page);
   const turned = await powerOn(page);
   expect(turned.works).toBe(false);
-  expect(turned.symptoms.some((x) => x.refs.includes('C1') && /new capacitor|new part/.test(x.cause))).toBe(true);
+  expect(turned.symptoms.some((x) => x.refs.includes('U1'))).toBe(true);
 
-  await dispatch(page, { type: 'phase', phase: 'place' }, { type: 'unplace', ref: 'C1' });
-  const answer = getProject('blinker')!.board.slots.find((x) => x.ref === 'C1')!.answer;
+  await dispatch(page, { type: 'phase', phase: 'place' }, { type: 'unplace', ref: 'U1' });
+  const answer = getProject('sensor')!.board.slots.find((x) => x.ref === 'U1')!.answer;
   if (!((await state(page)).inventory[answer] > 0)) {
     await dispatch(page, { type: 'phase', phase: 'shop' }, { type: 'buy', partId: answer, qty: getPart(answer).minQty }, { type: 'phase', phase: 'place' });
   }
-  await dispatch(page, { type: 'place', ref: 'C1', partId: answer, flipped: false });
+  await dispatch(page, { type: 'place', ref: 'U1', partId: answer, flipped: false });
   await toSolder(page);
   await solderAll(page);
   await toTest(page);
@@ -104,12 +125,15 @@ test('project 4, a MOSFET that is not logic-level does not switch the fan fully 
   await buildWith(page, 'switch', { Q1: 'mos-irf540n-to220' });
   await solderAll(page);
   await toTest(page);
-  const result = await powerOn(page);
+  // The fault shows only with S1 at on.
+  expect(await powerOn(page)).toMatchObject({ works: false, symptoms: [] });
+  await panel(page).getByRole('button', { name: 'S1: on', exact: true }).click();
+  const result = (await state(page)).power.result!;
   expect(result.works).toBe(false);
   // The game lets the fan creep, because this MOSFET conducts a little at 3.3 V.
   expect(result.supply.ma).toBeLessThan(50);
-  expect(result.outputs).toContainEqual(expect.objectContaining({ label: 'S1 at ON', value: 'the fan turns slowly', ok: false }));
-  expect(result.symptoms[0]).toMatchObject({ text: 'The fan only just moves when S1 is at ON.', refs: ['Q1'], cause: expect.stringContaining('logic-level') });
+  expect(result.outputs).toContainEqual(expect.objectContaining({ label: 'S1 at on', value: 'the fan turns slowly', ok: false }));
+  expect(result.symptoms[0]).toMatchObject({ text: 'S1 is at on, but the fan only just moves.', refs: ['Q1'], cause: expect.stringContaining('logic-level') });
 });
 
 test('project 7, a 2 kΩ resistor sets a charge current that is not safe', async ({ page }) => {
@@ -142,8 +166,7 @@ test('project 1, too much solder joins supply and ground: the meter beeps and th
   await toTest(page);
 
   const p = panel(page);
-  await p.getByRole('button', { name: /^Set the probes to VCC/ }).click();
-  await p.getByRole('button', { name: 'Measure' }).click();
+  await p.getByRole('button', { name: /^Measure VCC/ }).click();
   const { meter, habits } = await state(page);
   expect(meter.reading).toMatchObject({ beep: true });
   expect(habits.checkedShorts).toBe(true);
@@ -205,22 +228,32 @@ test('project 5: find the three faults and repair them', async ({ page }) => {
   await dispatch(page, { type: 'probe', a: bridge.a, b: bridge.b });
   expect((await state(page)).meter.reading).toMatchObject({ beep: true, note: expect.stringContaining('bridge') });
 
-  // The power test shows the two parts that are the wrong way round.
-  const first = await powerOn(page);
+  // The first power test names the LED. A dark LED hides the other faults.
+  const power = async () => { await toTest(page); return powerOn(page); };
+  const first = await power();
   expect(first.works).toBe(false);
-  expect(first.symptoms.map((s) => s.refs)).toEqual([['C1'], ['D1']]);
-  for (const s of first.symptoms) expect(s.cause).toContain('wrong way round');
+  expect(first.symptoms.map((x) => x.refs)).toEqual([['D1']]);
+  expect(first.symptoms[0].cause).toContain('wrong way round');
 
-  await dispatch(page, { type: 'power', on: false }, { type: 'phase', phase: 'place' });
-  await panel(page).getByRole('button', { name: 'Turn D1 by 180 degrees' }).click();
-  // C1 smoked, so it goes in the bin. The kit gives a new one.
-  await dispatch(page, { type: 'unplace', ref: 'C1' }, { type: 'place', ref: 'C1', partId: getProject('repair')!.board.slots.find((s) => s.ref === 'C1')!.answer, flipped: false });
-  await toSolder(page);
-  await page.evaluate(() => { for (const id of ['C1.1', 'C1.2', 'D1.1', 'D1.2']) window.__bench.bot.goodJoint(id); });
+  // The solder comes off before the part turns.
+  const turn = async (ref: string) => {
+    await dispatch(page, { type: 'power', on: false }, { type: 'phase', phase: 'place' });
+    const button = panel(page).getByRole('button', { name: `Turn ${ref} by 180 degrees` });
+    await button.click();
+    let now = await state(page);
+    expect(now.placed[ref].flipped, `${ref} does not turn while solder holds it`).toBe(true);
+    expect(now.prompt).toBe(`Remove the solder from both joints of ${ref} first: flux, braid, iron.`);
+    expect(now.selection.joint).toBe(`${ref}.1`);
+    await desolder(page, ref);
+    await button.click();
+    now = await state(page);
+    expect(now.placed[ref].flipped).toBe(false);
+    await toSolder(page);
+    await page.evaluate((r) => { for (const id of [`${r}.1`, `${r}.2`]) window.__bench.bot.goodJoint(id); }, ref);
+  };
+  await turn('D1');
 
-  // With both parts correct, only the bridge is left.
-  await toTest(page);
-  const second = await powerOn(page);
+  const second = await power();
   expect(second.works).toBe(false);
   expect(second.symptoms).toHaveLength(1);
   expect(second.symptoms[0].cause).toMatch(/bridge/);
@@ -234,13 +267,19 @@ test('project 5: find the three faults and repair them', async ({ page }) => {
   await dispatch(page, { type: 'lift' });
   await step(page, 4);
   expect((await state(page)).bridges).toEqual([]);
-  await page.evaluate(([a, b]) => { window.__bench.bot.goodJoint(a); window.__bench.bot.goodJoint(b); }, [bridge.a, bridge.b]);
+  await dispatch(page, { type: 'tool', tool: 'solder' });
+  // Only the joint under the braid lost solder. The other side of the bridge is good without more work.
+  await page.evaluate((a) => { window.__bench.bot.goodJoint(a); }, bridge.a);
+  expect(await inspect(page, bridge.b)).toMatchObject({ grade: 'good' });
 
   await toTest(page);
   await dispatch(page, { type: 'probe', a: bridge.a, b: bridge.b });
   expect((await state(page)).meter.reading!.beep).toBe(false);
-  const last = await powerOn(page);
-  expect(last).toMatchObject({ works: true, symptoms: [] });
+  const third = await powerOn(page);
+  expect(third.symptoms.map((x) => x.refs)).toEqual([['C1']]);
+  await turn('C1');
+
+  expect(await power()).toMatchObject({ works: true, symptoms: [] });
   await panel(page).getByRole('button', { name: 'Finish' }).click();
-  expect((await state(page)).score!.works).toBe(true);
+  expect((await state(page)).score).toMatchObject({ stars: 3, works: true });
 });

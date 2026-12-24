@@ -22,6 +22,8 @@ interface Change {
   bridges?: [string, string][];
   damaged?: string[];
   seed?: number;
+  /** Position of S1 in project 4. */
+  s1?: 0 | 1;
 }
 
 const EXTRA: Record<string, PartType> = {
@@ -58,7 +60,7 @@ function run(p: ProjectDef, c: Change = {}): TestResult {
   const ids = new Set(p.board.pads.map((x) => x.id));
   for (const id of [...(c.open ?? []), ...(c.weak ?? []), ...(c.bridges ?? []).flat()]) if (!ids.has(id)) throw new Error(`No pad ${id}`);
   return p.evaluate(createCircuit({
-    board: p.board, placed, getPart: part, supply: p.supply, seed: c.seed ?? 1,
+    board: p.board, placed, getPart: part, supply: p.supply, seed: c.seed ?? 1, inputs: { S1: c.s1 ?? 1 },
     world: {
       joints: good.joints,
       bridges: (c.bridges ?? []).map(([a, b]): BridgeState => ({ a, b, solder: 0.3 })),
@@ -195,7 +197,7 @@ describe.each(PROJECTS.map((p) => [p.id, p] as const))('project %s: data', (_id,
         ...Object.values(PARTS).filter((t) => fits(t, s)).map((t) => ({ parts: { [s.ref]: t.id } }))]),
       ...p.board.pads.flatMap((a, i) => p.board.pads.slice(i + 1).map((b) => ({ bridges: [[a.id, b.id]] as [string, string][] }))),
     ];
-    for (const c of cases) {
+    for (const c of p.inputs ? cases.flatMap((x): Change[] => [x, { ...x, s1: 0 }]) : cases) {
       const r = run(p, c);
       const name = JSON.stringify(c);
       expect(r.works, name).toBe(r.symptoms.length === 0);
@@ -217,7 +219,21 @@ describe('project 4: fan switch', () => {
     const r = go();
     expect(r).toMatchObject({ works: true, supply: { volts: 5, ma: 150, limited: false } });
     expect(out(r, 'motor')).toMatchObject({ on: true, ref: 'J2' });
-    expect([text(r, 'S1 at ON')?.value, text(r, 'S1 at OFF')?.value, text(r, 'S1 between its positions')?.value]).toEqual(['the fan turns', 'the fan stops', 'the fan stops']);
+    expect([text(r, 'S1 at on')?.value, text(r, 'S1 between its positions')?.value]).toEqual(['the fan turns', 'the fan stands still']);
+  });
+  it('S1 starts at off: the fan stands still, and that is correct', () => {
+    expect(p.inputs).toEqual([{ ref: 'S1', label: 'S1', states: ['off', 'on'] }]);
+    const r = go({ s1: 0 });
+    expect(r).toMatchObject({ works: true, symptoms: [], supply: { ma: 0 } });
+    expect(out(r, 'motor')?.on).toBe(false);
+    expect(r.summary).toMatch(/S1 is at off.*Slide S1 to on/);
+    // A fault of the on position does not show at off, and an empty place does.
+    expect(go({ s1: 0, flip: ['D1'] }).works).toBe(true);
+    broken(go({ s1: 0, parts: { D1: null } }), /D1 has no part/);
+  });
+  it('has remarks for values that work and do not agree with the order', () => {
+    expect(go({ parts: { R2: 'res-100k-axial' } })).toMatchObject({ works: true, summary: expect.stringMatching(/R2 is 100 kΩ.*order asks for 10 kΩ/) });
+    expect(go().summary).not.toMatch(/order asks/);
   });
   it('the source, the pull-down and both supply grounds are on the plane', () => {
     expect(p.board.pads.filter((x) => x.plane).map((x) => x.id).sort()).toEqual(['J1.2', 'J3.2', 'Q1.3', 'R2.2']);
@@ -235,7 +251,7 @@ describe('project 4: fan switch', () => {
   it('a reversed diode puts the supply in current limit', () => {
     const r = go({ flip: ['D1'] });
     broken(r, /D1 is the wrong way round/);
-    expect(r.supply).toEqual({ volts: 5, ma: 500, limited: true });
+    expect(r.supply).toEqual({ volts: 0.6, ma: 500, limited: true });
     expect(out(r, 'motor')?.on).toBe(false);
     expect(text(r, 'D1')?.value).toBe('gets hot');
     expect(out(r, 'smoke')).toBeUndefined();
@@ -257,8 +273,7 @@ describe('project 4: fan switch', () => {
     const states = Array.from({ length: 12 }, (_, seed) => {
       const r = go({ open: ['R2.2'], seed });
       broken(r, /R2 pad 2 does not conduct/);
-      expect(text(r, 'S1 at ON')?.ok).toBe(true);
-      expect(text(r, 'S1 at OFF')?.ok).toBe(true);
+      expect(text(r, 'S1 at on')?.ok).toBe(true);
       return text(r, 'S1 between its positions')!.value;
     });
     expect(new Set(states).size).toBe(2);
@@ -280,12 +295,16 @@ describe('project 4: fan switch', () => {
   it('drain to source bridge: the fan never stops', () => {
     const r = go({ bridges: [['Q1.2', 'Q1.3']] });
     broken(r, /drain of Q1 to ground/);
-    expect(text(r, 'S1 at OFF')?.ok).toBe(false);
+    const off = go({ bridges: [['Q1.2', 'Q1.3']], s1: 0 });
+    broken(off, /drain of Q1 to ground/);
+    expect(text(off, 'S1 at off')?.ok).toBe(false);
+    expect(out(off, 'motor')?.on).toBe(true);
   });
   it('bridges at S1 load the 3.3 V supply', () => {
     const high = go({ bridges: [['S1.1', 'S1.2']] });
     broken(high, /middle lead of S1/);
-    expect([text(high, 'S1 at OFF')?.ok, text(high, 'S1 between its positions')?.ok]).toEqual([true, false]);
+    expect(text(high, 'S1 between its positions')?.ok).toBe(false);
+    broken(go({ bridges: [['S1.1', 'S1.2']], s1: 0 }), /middle lead of S1/);
     broken(go({ bridges: [['S1.2', 'S1.3']] }), /signal to ground/);
   });
   it('gate to drain bridge: the fan turns slowly all the time', () => broken(go({ bridges: [['Q1.1', 'Q1.2']] }), /gate and the drain/));
@@ -339,7 +358,7 @@ describe('project 6: temperature sensor', () => {
   it('a bridge between regulator pins 1 and 2 shorts the rail', () => {
     const r = go({ bridges: [['U1.1', 'U1.2']] });
     broken(r, /3\.3 V copper to ground/);
-    expect(r.supply).toEqual({ volts: 5, ma: 100, limited: true });
+    expect(r.supply).toEqual({ volts: 0.5, ma: 100, limited: true });
     expect(text(r, '3.3 V rail')?.value).toBe('0 V');
   });
   it('a bridge from input to output puts 5 V on the rail', () => {
@@ -362,7 +381,7 @@ describe('project 6: temperature sensor', () => {
     const r = go({ flip: ['U1'] });
     broken(r, /U1 is the wrong way round/);
     expect(out(r, 'smoke')?.ref).toBe('U1');
-    expect(r.supply.limited).toBe(true);
+    expect(r.supply).toEqual({ volts: 1.5, ma: 100, limited: true });
   });
   it('a bridge from SDA to SCL and an open sensor joint give no answer', () => {
     broken(go({ bridges: [['U2.3', 'U2.4']] }), /two signal wires/);
@@ -377,6 +396,17 @@ describe('project 6: temperature sensor', () => {
     const u = go({ damaged: ['U1'], flip: ['U1'] });
     broken(u, /U1 is damaged.*wrong way round/);
     expect(out(u, 'smoke')).toBeUndefined();
+  });
+  it('a pulse sensor in place of the temperature sensor fails with its real address', () => {
+    const r = go({ parts: { U2: 'brk-ppg-4' } });
+    broken(r, /U2 is a pulse sensor.*read the print.*marked TEMP/);
+    expect(text(r, 'I2C address')).toMatchObject({ value: '0x57 found, but this board needs 0x48', ok: false });
+    expect(text(r, 'Temperature')?.ok).toBe(false);
+  });
+  it('has remarks for a bright LED and for a strong pull-up', () => {
+    expect(go({ parts: { R3: 'res-100r-0805' } })).toMatchObject({ works: true, summary: expect.stringMatching(/R3 is 100 Ω.*12 mA.*about 4 mA/) });
+    expect(go({ parts: { R1: 'res-1k-0805' } })).toMatchObject({ works: true, summary: expect.stringMatching(/R1 is 1 kΩ.*4\.7 kΩ/) });
+    expect(go().summary).not.toMatch(/order asks/);
   });
   it('two separate faults give two symptoms', () => expect(go({ flip: ['D1'], parts: { R1: null } }).symptoms).toHaveLength(2));
 });
@@ -395,9 +425,29 @@ describe('project 7: ring', () => {
     expect(wave.ok).toBe(true);
     expect(wave.bpm).toBeGreaterThanOrEqual(60);
     expect(wave.bpm).toBeLessThanOrEqual(80);
-    expect(r.outputs.map((o) => o.ref)).toEqual(['U1', 'J1', 'U2', 'M1', 'S1', 'S1']);
-    expect(r.summary).toMatch(/plugs into J1 last/);
+    expect(r.outputs.map((o) => o.ref)).toEqual(['U1', 'C2', 'J1', 'U2', 'M1', 'S1', 'S1']);
+    expect(r.summary).toMatch(/battery comes last/);
     expect(r.summary).toMatch(/Never solder a battery/);
+  });
+  it('a temperature sensor in place of the pulse sensor fails with its real address', () => {
+    const r = go({ parts: { S1: 'brk-temp-4' } });
+    broken(r, /S1 is a temperature sensor.*read the print.*marked PULSE/);
+    expect(text(r, 'I2C address of the pulse sensor')).toMatchObject({ value: '0x48 found, but this board needs 0x57', ok: false });
+    expect(out(r, 'wave')?.ok).toBe(false);
+    expect(out(r, 'radio')?.advertising).toBe(true);
+  });
+  it('shows only the first failed stage, and each failure has a failed stage', () => {
+    expect(go({ flip: ['J1'], parts: { S1: 'brk-temp-4', R1: 'res-2k-0805' } }).symptoms).toHaveLength(1);
+    const c2 = go({ parts: { C2: 'cap-100n-0805' } });
+    expect(c2.outputs.find((o) => o.kind === 'text' && !o.ok)).toMatchObject({ ref: 'C2', label: 'Battery voltage' });
+  });
+  it('runs from the battery at the end, and the coach says so', () => {
+    expect(p.battery?.ref).toBe('J1');
+    expect(p.coach.find((c) => c.when === 'power-ok')!.text).toMatch(/Switch the power off.*Plug in the battery/);
+  });
+  it('the housing of J1 stays on the board', () => {
+    const x = p.board.slots.find((s) => s.ref === 'J1')!.x;
+    expect(Math.abs(x) + 4).toBeLessThan(p.board.w / 2 - 0.5);
   });
   it('the parts list and the schematic give the rule for the charge resistor', () => {
     expect(p.board.slots.find((s) => s.ref === 'R1')!.want).toMatch(/mA = 1000 \/ R1 in kΩ.*20 mA to 40 mA.*more than 40 mA is not safe/);
@@ -459,7 +509,7 @@ describe('project 7: ring', () => {
   it('module bridge VCC to GND: current limit', () => {
     const r = go({ bridges: [['M1.1', 'M1.2']] });
     broken(r, /3\.3 V copper to ground/);
-    expect(r.supply).toEqual({ volts: 5, ma: 100, limited: true });
+    expect(r.supply).toEqual({ volts: 0.5, ma: 100, limited: true });
   });
   it('module bridge GND to SDA: no sensor answer', () => broken(go({ bridges: [['M1.2', 'M1.3']] }), /SDA to ground/));
   it('a bridge between unused module pads has no effect, and the summary says so', () => {

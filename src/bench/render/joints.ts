@@ -649,14 +649,19 @@ function fuse(mesh: Mesh<BufferGeometry, MeshStandardMaterial>, list: Piece[]) {
 
 const B_COLS = 26, B_ROWS = 15;
 
-/** A saddle of solder between two pads. Its ends lie inside the two joints. */
+/**
+ * A saddle of solder between two pads. Its ends lie inside the two joints. At a pad with little or no solder of its own,
+ * the saddle runs on over the bare metal, so that the picture shows solder on both pads of every bridge.
+ */
 class BridgeView {
   private readonly grid = new Grid(B_COLS, B_ROWS, false, 2, 1);
   readonly mesh: Mesh<BufferGeometry, MeshStandardMaterial>;
   private last = -1;
+  private lastA = -1;
+  private lastB = -1;
   /** From the joint on pad a to the joint on pad b. */
   private readonly d: { x: number; z: number };
-  constructor(private readonly a: PadDef, private readonly b: PadDef, board: BoardDef, mats: Mats, shared: Shared) {
+  constructor(readonly a: PadDef, readonly b: PadDef, board: BoardDef, mats: Mats, shared: Shared) {
     const m = mats.solder.clone(); m.normalMap = shared.grain; m.normalScale.setScalar(0.06); m.side = DoubleSide;
     this.mesh = new Mesh(this.grid.geo, m);
     this.mesh.castShadow = this.mesh.receiveShadow = true;
@@ -668,25 +673,31 @@ class BridgeView {
     this.mesh.position.set((pa.x + pb.x) / 2, bottom ? -board.thickness : 0, (pa.z + pb.z) / 2);
     if (bottom) this.mesh.rotation.x = Math.PI;
   }
-  update(br: BridgeState, ma: MeshStandardMaterial, mb: MeshStandardMaterial) {
+  /** fa, fb: solder on pad a and on pad b, as a fraction of a good joint. */
+  update(br: BridgeState, ma: MeshStandardMaterial, mb: MeshStandardMaterial, fa: number, fb: number) {
     this.mesh.visible = true;
     this.mesh.material.roughness = Math.min(ma.roughness, mb.roughness);
     this.mesh.material.color.copy(ma.color).lerp(mb.color, 0.5);
-    if (Math.abs(br.solder - this.last) < 0.004) return;
-    this.last = br.solder;
+    // 1 at a pad whose own solder does not meet the bridge.
+    const ea = 1 - smooth(0.12, 0.4, fa), eb = 1 - smooth(0.12, 0.4, fb);
+    if (Math.abs(br.solder - this.last) < 0.004 && Math.abs(ea - this.lastA) < 0.02 && Math.abs(eb - this.lastB) < 0.02) return;
+    this.last = br.solder; this.lastA = ea; this.lastB = eb;
     const { a, b } = this, sg = a.side === 'bottom' ? -1 : 1;
     const dx = this.d.x, dz = this.d.z * sg, len = Math.hypot(dx, dz) || 1, ux = dx / len, uz = dz / len;
     const along = Math.abs(ux) > 0.7, wid = (along ? Math.min(a.h, b.h) : Math.min(a.w, b.w)) / 2, reach = (along ? (a.w + b.w) : (a.h + b.h)) / 4;
     const gap = Math.max(0.2, len - reach * 2), W0 = Math.min(wid * 0.86, gap * 0.75 + 0.25), H0 = Math.min(0.85, wid * 0.85);
     const size = clamp(Math.cbrt(Math.max(0.01, br.solder) / (1.1 * W0 * H0 * gap)), 0.6, 1.25);
-    const L = len - reach * 0.9;
+    // Distance from the middle to each end: just inside a joint, or past the centre of a bare pad.
+    const La = len / 2 + lerp(-0.45, 0.6, ea) * reach, Lb = len / 2 + lerp(-0.45, 0.6, eb) * reach, pool = Math.min(wid * 0.9, 0.95);
     for (let i = 0; i <= B_COLS; i++) {
-      const t = (i / B_COLS) * 2 - 1, sag = t * t, w = W0 * lerp(0.62, 1, sag) * size, h = H0 * lerp(0.6, 1.02, sag) * size, end = Math.sqrt(1 - smooth(0.62, 1, Math.abs(t)) * 0.92);
+      const t = (i / B_COLS) * 2 - 1, sag = t * t, bare = t < 0 ? ea : eb, end = Math.sqrt(1 - smooth(0.62, 1, Math.abs(t)) * lerp(0.92, 1, bare));
+      // On a bare pad the solder is a low, wide pool.
+      const w = lerp(W0 * lerp(0.62, 1, sag) * size, pool * lerp(0.62, 1, sag), bare * sag), h = H0 * lerp(0.6, lerp(1.02, 0.55, bare), sag) * size, at = t * (t < 0 ? La : Lb);
       for (let k = 0; k < B_ROWS; k++) {
         const ph = (k / (B_ROWS - 1)) * Math.PI, c = Math.cos(ph), sn = Math.sin(ph);
         // A small flare at the foot, so that the saddle meets the board smoothly.
         const lat = -w * end * c * (1 + 0.16 * (1 - sag) * Math.pow(Math.abs(c), 6)), y = h * end * Math.pow(sn, 0.9) - 0.02, o = (i * B_ROWS + k) * 3;
-        this.grid.pos[o] = ux * t * L * 0.5 - uz * lat; this.grid.pos[o + 1] = y + 0.03; this.grid.pos[o + 2] = uz * t * L * 0.5 + ux * lat;
+        this.grid.pos[o] = ux * at - uz * lat; this.grid.pos[o + 1] = y + 0.03; this.grid.pos[o + 2] = uz * at + ux * lat;
       }
     }
     this.grid.commit();
@@ -716,7 +727,8 @@ export function createJointViews(board: BoardDef, mats: Mats): JointViews {
         const key = br.a < br.b ? `${br.a}|${br.b}` : `${br.b}|${br.a}`;
         let view = bridges.get(key);
         if (!view) { view = new BridgeView(pa, pb, board, mats, shared); bridges.set(key, view); group.add(view.mesh); }
-        view.update(br, views.get(br.a)!.surface, views.get(br.b)!.surface);
+        const fill = (id: string) => { const j = world.joints[id]; return j && j.phase !== 'none' ? j.solder / Math.max(1e-6, j.target) : 0; };
+        view.update(br, views.get(view.a.id)!.surface, views.get(view.b.id)!.surface, fill(view.a.id), fill(view.b.id));
       }
     },
     dispose() {

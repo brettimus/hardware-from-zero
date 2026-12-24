@@ -44,7 +44,7 @@ function setup(over: { joints?: Record<string, Electrical>; bridges?: [string, s
   const seed = over.seed ?? 7;
   return {
     ctx: createCircuit({ board, world, placed, getPart, supply: { volts: 9, limitMa: 100 }, seed }),
-    read: (a: string, b: string, switches?: Record<string, 1 | 3 | 'off'>) => meterRead({ board, world, placed, getPart, seed, switches }, a, b),
+    read: (a: string, b: string, switches?: Record<string, 1 | 3 | 'off'>, inputs?: Record<string, 0 | 1>) => meterRead({ board, world, placed, getPart, seed, switches, inputs }, a, b),
   };
 }
 const swap = (ref: string, p: PlacedPart | null) => ALL.filter((q) => q.ref !== ref).concat(p ? [p] : []);
@@ -192,6 +192,21 @@ describe('meterRead', () => {
     expect(setup().read('S1.1', 'S1.2', { S1: 'off' }).ohms).toBe(Infinity);
     expect(setup({ placed: swap('S1', put('S1', 'sw', true)) }).read('S1.2', 'S1.3').ohms).toBe(0.1);
   });
+  it('an input of the project moves the lever between pad 3 and pad 1', () => {
+    const s = setup({ placed: swap('S1', put('S1', 'sw', true)) });
+    const read = (inputs?: Record<string, 0 | 1>, a = 'S1.1') => s.read(a, 'S1.2', undefined, inputs).ohms;
+    expect([read({ S1: 1 }), read({ S1: 0 })]).toEqual([0.1, Infinity]);
+    expect([read({ S1: 1 }, 'S1.3'), read({ S1: 0 }, 'S1.3')]).toEqual([Infinity, 0.1]);
+  });
+  it('says that no connection from the supply to ground is correct', () => {
+    expect(setup().read('tp-vcc', 'tp-gnd').note).toBe('No connection between VCC and GND. That is correct.');
+    // An open joint at the lead says nothing about the copper.
+    expect(setup({ joints: { 'R1.1': 'open' } }).read('R1.1', 'tp-gnd').note).not.toMatch(/That is correct/);
+  });
+  it('ctx.input gives the position, and 0 when it is not known', () => {
+    const { ctx } = setup();
+    expect(ctx.input?.('S1')).toBe(0);
+  });
   it('an unknown place gives an open reading', () => {
     expect(setup().read('nowhere', 'tp-vcc')).toMatchObject({ ohms: Infinity, beep: false });
   });
@@ -240,7 +255,9 @@ describe('helpers for evaluate()', () => {
     const symptom = { text: 't', area: 'a', cause: 'c', refs: ['D1'] };
     expect(ok('Works.', [], 4.5454)).toEqual({ works: true, supply: { volts: 9, ma: 4.5, limited: false }, outputs: [], symptoms: [], summary: 'Works.' });
     expect(fail([symptom], [], 0)).toMatchObject({ works: false, supply: { ma: 0, limited: false }, symptoms: [symptom] });
-    expect(fail([symptom], [], Infinity).supply).toEqual({ volts: 9, ma: 100, limited: true });
+    expect(fail([symptom], [], Infinity).supply).toEqual({ volts: 0.5, ma: 100, limited: true });
+    expect(fail([symptom], [], 0, true, 1.5).supply.volts).toBe(1.5);
+    expect(fail([symptom], [], 300).supply.volts).toBe(3);
     expect(fail([symptom], [], 20, true).supply).toMatchObject({ ma: 100, limited: true });
     expect(() => fail([], [], 0)).toThrow(/symptom/);
   });

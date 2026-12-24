@@ -7,7 +7,9 @@ export const GRADE = {
   noSolder: 0.1,
   starvedBad: 0.3,
   starved: 0.6,
-  excess: 1.7,
+  excess: 1.4,
+  /** From this fraction on, the solder has the shape of a ball. */
+  ball: 2,
   excessBad: 2.6,
   /** Wetting: below wetOpen no connection, below wetWeak a weak one, below wetGood a defect. */
   wetOpen: 0.15,
@@ -20,6 +22,10 @@ export const GRADE = {
   rough: 0.5,
   /** The report blames solder from the tip when it is at least this part of the joint. */
   tipFed: 0.5,
+  /** The report blames a tip with more oxide or less tin than this, when the tip touched pad and lead at least this well. */
+  tipDark: 0.45,
+  tipDry: 0.35,
+  tipK: 0.3,
 } as const;
 
 /**
@@ -43,6 +49,14 @@ export interface JointRecord extends JointState {
   /** Highest pad temperature and total contact time at the moment when the pad came off. */
   liftedPadC?: number;
   liftedS?: number;
+  /** Oxide and tin film of the tip at the start of the heating that the report describes, and its weaker coupling to pad and lead. */
+  tipOxide?: number;
+  tipTinned?: number;
+  tipK?: number;
+  /** Highest pad temperature of the latest contact on a joint with no solder. */
+  heatPadC?: number;
+  /** True when the joint was already soldered when the board arrived. */
+  arrived?: boolean;
 }
 
 export interface GradeContext {
@@ -103,7 +117,9 @@ export function gradeJoint(j: JointRecord, ctx: GradeContext): JointReport {
   const wet = j.hasLead ? Math.min(j.wetPad, j.wetLead, j.fused ?? 1) : j.wetPad;
   const electrical = electricalState(j);
   let grade: JointReport['grade'] = 'good';
-  if (defects.length) {
+  // A long lead is information for the player. It does not change the grade of the solder.
+  const defect = defects.find((d) => d !== 'untrimmed') ?? null;
+  if (defect !== null) {
     const bad = defects.some((d) => d === 'lifted-pad' || d === 'part-damaged' || d === 'bridge' || d === 'no-solder')
       || (j.disturbed && !empty) || wet < GRADE.wetWeak || r < GRADE.starvedBad || r > GRADE.excessBad;
     grade = bad ? 'rework' : 'usable';
@@ -117,15 +133,14 @@ export function gradeJoint(j: JointRecord, ctx: GradeContext): JointReport {
   const band = grade === 'good' ? [80, 100] : grade === 'usable' ? [50, 79] : [0, 49];
   const score = Math.round(Math.max(band[0], Math.min(band[1], raw)));
 
-  const defect = defects[0] ?? null;
-  const text = sentences(defect, j, ctx, r);
+  const text = sentences(defect, j, ctx, r, defects.includes('untrimmed'));
   return { id: j.id, grade, score, defect, defects, electrical, cause: text[0], fix: text[1] };
 }
 
 const RETRY = 'Press "Try again" on this joint.';
 const lower = (s: string) => s[0].toLowerCase() + s.slice(1);
 
-function sentences(defect: Defect | null, j: JointRecord, ctx: GradeContext, r: number): [cause: string, fix: string] {
+function sentences(defect: Exclude<Defect, 'untrimmed'> | null, j: JointRecord, ctx: GradeContext, r: number, long: boolean): [cause: string, fix: string] {
   const melt = LIQUIDUS[ctx.alloy];
   const pct = Math.max(1, Math.round(r * 100));
   const tipFed = (j.tipFed ?? 0) >= GRADE.tipFed * j.solder;
@@ -146,9 +161,14 @@ function sentences(defect: Defect | null, j: JointRecord, ctx: GradeContext, r: 
     }
     if (peak >= melt && tipFed) return `The solder was fed to the tip, so most of its flux was used up before it reached the joint. It covers ${Math.round(wet * 100)}% of the ${what}.`;
     if (peak > 0 && peak < melt) return `The ${what} reached ${deg(Math.min(peak, melt - 1))}. This solder melts at ${melt} °C.`;
-    if (peak > 0) return `The ${what} reached ${deg(peak)}, but the solder had too little live flux or time to bond. It covers ${Math.round(wet * 100)}% of the ${what}.`;
+    if (peak > 0) return `The ${what} reached ${deg(peak)}, but the solder had too little fresh flux or time to bond. It covers ${Math.round(wet * 100)}% of the ${what}.`;
     return `The solder covers only ${Math.round(wet * 100)}% of the ${what}.`;
   };
+  /** A tip in bad condition that touched the joint well: the reason why it did not pass enough heat. */
+  const badTip = (j.tipOxide ?? 0) > GRADE.tipDark ? 'The tip was dark with oxide' : (j.tipTinned ?? 1) < GRADE.tipDry ? 'The tip was dry' : null;
+  const tipCause = (what: string, peak: number) => `${badTip}, so it passed little heat. The ${what} reached ${deg(Math.min(peak, melt - 1))}. This solder melts at ${melt} °C.`;
+  const tipCare = 'Wipe the tip, and then tin it.';
+  const tipBlame = (peak: number) => badTip !== null && (j.tipK ?? 0) >= GRADE.tipK && peak > 0 && peak < melt;
   const planeTip = 'This pad joins a large copper area, so use the chisel tip.';
   /** Repair of a cold joint. Flux does not survive the freeze, so a frozen joint needs new flux first. */
   const coldFix = (peak: number): string => {
@@ -160,11 +180,19 @@ function sentences(defect: Defect | null, j: JointRecord, ctx: GradeContext, r: 
     const amount = ` Add wire only if the joint needs more solder. It holds ${pct}% of the amount that it needs.`;
     return `${reflux} first. ${heat}${amount}${tipFed ? ' Feed wire into the joint, not onto the tip.' : ''}`;
   };
+  const tipFix = () => {
+    const tip = ctx.plane ? ` ${planeTip}` : '';
+    return retry ? `${RETRY} Then wipe the tip, tin it, and ${together}.${tip}` : `${tipCare}${tip} ${reflux}, and ${together}.`;
+  };
   const braid = `${has('flux') ? `Add flux to ${here}, lay` : 'Lay'} braid on ${has('flux') ? 'it' : here}, and heat ${here} through the braid${ctx.plane ? ' with the chisel tip' : ''}.`;
   const offTogether = 'lift the braid and the iron together while the solder is liquid.';
 
   switch (defect) {
     case null:
+      if (long) {
+        return ['Good joint. The lead is still long.',
+          has('cutters') ? 'Cut the lead close to the top of the solder.' : 'On a real board, make the lead short. It must end close to the top of the solder.'];
+      }
       return j.peakPadC > 0 && j.peakLeadC > 0
         ? [`The pad reached ${deg(j.peakPadC)} and the lead reached ${deg(j.peakLeadC)}. The solder bonded to both.`, '']
         : ['The solder covers the pad and the lead.', ''];
@@ -190,17 +218,20 @@ function sentences(defect: Defect | null, j: JointRecord, ctx: GradeContext, r: 
     }
     case 'no-solder': {
       const steps = 'Heat the pad and the lead together, then feed solder into the joint.';
+      if (tipBlame(j.heatPadC ?? 0)) return [tipCause('pad', j.heatPadC ?? 0), `${tipCare} ${ctx.plane ? `${planeTip} ` : ''}${steps}`];
       return [r > 0.01 ? `This joint holds only ${pct}% of the solder that it needs.` : 'There is no solder on this joint.',
         // A pad that the player did not touch yet has nothing to try again.
         r > 0.01 || j.contactS ? fix(`Then ${lower(steps)}`, steps) : steps];
     }
     case 'cold-pad':
+      if (tipBlame(j.peakPadC)) return [tipCause('pad', j.peakPadC), tipFix()];
       return [cold('pad', j.peakPadC, j.wetPad), coldFix(j.peakPadC)];
     case 'cold-lead':
       if (!j.hasLead) {
         return ['There is no part here, so the solder joins nothing.',
           fix('This removes the solder. Then place the part.', has('braid') ? `Lay braid on ${here} and heat it through the braid. Then ${offTogether} After that, place the part.` : 'Place the part before you solder.')];
       }
+      if (tipBlame(j.peakLeadC)) return [tipCause('lead', j.peakLeadC), tipFix()];
       return [cold('lead', j.peakLeadC, j.wetLead), coldFix(j.peakLeadC)];
     case 'disturbed':
       if (!j.disturbed) {
@@ -213,7 +244,7 @@ function sentences(defect: Defect | null, j: JointRecord, ctx: GradeContext, r: 
       return [`This joint holds ${pct}% of the solder that it needs.`,
         fix('Then solder it again, and feed the wire for a little longer.', 'Heat the joint again and feed a little more solder.')];
     case 'excess':
-      return [`This joint holds ${pct}% of the solder that it needs.`,
+      return [`Too much solder: ${pct}% of the amount that this joint needs. ${r >= GRADE.ball ? 'The solder is a round ball, so' : 'The sides do not curve inward, so'} you cannot see if it covers the pad.`,
         fix('Then solder it again, and stop the wire sooner.', has('braid') ? `${braid} After about 2 seconds, ${offTogether} Next time, stop the wire sooner.` : 'Next time, stop the wire sooner.')];
     case 'burnt':
       if (j.damage > GRADE.damage) {
@@ -237,8 +268,5 @@ function sentences(defect: Defect | null, j: JointRecord, ctx: GradeContext, r: 
           : 'The flux burned. The joint was hot for too long.';
         return [cause, fix('Then solder it again, and lift the iron after 2 to 4 seconds.', `${reflux}, and heat the joint for about 2 seconds. Next time, lift the iron sooner.`)];
       }
-    case 'untrimmed':
-      return ['The solder is good, but the lead is still long. A long lead can touch another lead.',
-        has('cutters') ? 'Cut the lead just above the solder.' : 'On a real board, make the lead short. It must end just above the solder.'];
   }
 }

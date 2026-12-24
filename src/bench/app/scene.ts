@@ -7,7 +7,7 @@ import type { Stage } from '../render/api';
 import { buildBoard } from '../render/board';
 import { createFx, type Fx } from '../render/fx';
 import { createJointViews } from '../render/joints';
-import { BATTERY_9V, batteryPose, buildLoad, FAN_WIRE_END, type LoadView } from '../render/loads';
+import { BATTERY_9V, batteryPose, buildLoad, FAN_WIRE_END, LIPO, lipoPose, type LoadView } from '../render/loads';
 import { buildPart, COIN_SEAT_Y, type PartView } from '../render/parts';
 import { createTools, type Tools } from '../render/tools';
 import { solderTarget } from '../sim/geometry';
@@ -23,6 +23,8 @@ export interface BenchScene {
   loadPoints(view: SessionView): Vector3[];
   /** A part fails: a dark puff, and then thin smoke for WISP_S. `waitForTop`: start when the parts side is up. */
   burn(ref: string, waitForTop: boolean): void;
+  /** The powered board shows light or radio waves. */
+  readonly glow: boolean;
   /** True while something that the session started still moves: the fan, a blinking light, or smoke. */
   readonly lively: boolean;
   dispose(): void;
@@ -30,6 +32,8 @@ export interface BenchScene {
 
 /** Distance between the 9 V battery and its snap while the power is off, mm. */
 const BATTERY_GAP = 9;
+/** The same for the plug of the pouch cell. */
+const CELL_GAP = 9;
 /** Time that a failed part gives thin smoke, s, and the longest wait for the board to turn over, s. */
 const WISP_S = 2, TURN_S = 1.5;
 const STAND: IronState = { where: 'stand', x: 0, z: 0, joint: null, padK: 0, leadK: 0, onBraid: false };
@@ -70,15 +74,19 @@ export function createScene(stage: Stage, project: ProjectDef): BenchScene {
 
   // ------------------------------------------------------------------ loads
 
-  interface Load { ref: string; view: LoadView; show(v: SessionView): void; wires?: Mesh[] }
+  interface Load { ref: string; view: LoadView; show(v: SessionView, dt: number): void; wires?: Mesh[] }
   const loads: Load[] = [];
   const bench = new Group();
   bench.name = 'loads';
   stage.scene.add(bench);
   let lively = false;
+  /** The pouch cell moves to its connector. */
+  let moving = false;
 
-  const slotWorld = (s: SlotDef) => stage.toWorld({ x: s.x, z: s.z });
   const tested = (v: SessionView) => v.phase === 'test' || v.phase === 'done';
+
+  /** The board passed its test, so the battery of the project can go in. */
+  const cellShows = (v: SessionView) => !!v.power.battery || (!!project.battery && v.phase === 'test' && !!v.power.last?.works);
 
   for (const s of board.slots) {
     if (s.package === 'coin-holder') {
@@ -134,21 +142,31 @@ export function createScene(stage: Stage, project: ProjectDef): BenchScene {
         const show = tested(v) && v.side === 'top';
         view.group.visible = show;
         for (const w of wires) w.visible = show;
-        view.setOn(!!v.power.result?.outputs.some((o) => o.kind === 'motor' && o.ref === s.ref && o.on));
+        view.setOn(v.power.on && !!v.power.result?.outputs.some((o) => o.kind === 'motor' && o.ref === s.ref && o.on));
       } });
     } else if (s.package === 'jst-ph-2') {
-      // The battery connects last: after all tests, and only to a board that works. The test uses the bench supply.
+      // The battery connects last. After a test that passed, it lies in front of its connector, and the action `battery` pushes the plug in.
       const view = buildLoad('lipo', mats);
       bench.add(view.group);
-      loads.push({ ref: s.ref, view, show(v) {
-        view.group.visible = v.phase === 'done' && !!v.power.result?.works;
-        const p = slotWorld(s);
-        // The plug is 27.5 mm behind the middle of the cell. Turned round, the cell lies in front of the board.
-        const c = Math.round(Math.cos((s.rot * Math.PI) / 180)) || 1;
-        view.group.rotation.y = c > 0 ? 0 : Math.PI;
-        view.group.rotation.y += Math.PI;
-        view.group.position.set(p.x, p.y + 0.4, p.z + (c > 0 ? -1 : 1) * 38);
-        if (c < 0) view.group.rotation.y = 0;
+      // The cell lies on a block, so that its plug is at the height of the connector.
+      const block = new Mesh(new BoxGeometry(LIPO.W + 6, 1, LIPO.L + 4), mats.plastic(0x2a2c30, 0.7));
+      block.castShadow = block.receiveShadow = true;
+      bench.add(block);
+      let near = 0;
+      loads.push({ ref: s.ref, view, wires: [block], show(v, dt) {
+        const on = !!v.power.battery;
+        view.group.visible = tested(v) && v.side === 'top' && cellShows(v) && !!parts.get(s.ref);
+        block.visible = view.group.visible;
+        if (!view.group.visible) { near = +on; return; }
+        near = dt > 0 ? near + (+on - near) * Math.min(1, dt * 6) : near;
+        moving = Math.abs(near - +on) > 0.002;
+        if (!moving) near = +on;
+        const pose = lipoPose(stage, board, s.ref, (1 - near) * CELL_GAP);
+        view.group.position.copy(pose.position);
+        view.group.quaternion.copy(pose.quaternion);
+        block.scale.y = pose.rest;
+        block.quaternion.copy(pose.quaternion);
+        block.position.set(pose.centre.x, pose.rest / 2, pose.centre.z);
       } });
     }
   }
@@ -157,6 +175,8 @@ export function createScene(stage: Stage, project: ProjectDef): BenchScene {
 
   let drawnResult: TestResult | null = null;
   let drawnOn = false;
+  /** The powered board has a light or a radio, so the room light goes down. */
+  let glow = false;
 
   function syncParts(view: SessionView): void {
     for (const [ref, p] of parts) {
@@ -172,6 +192,8 @@ export function createScene(stage: Stage, project: ProjectDef): BenchScene {
         drawnResult = null;
       }
       have.view.setFlipped(p.flipped);
+      const input = view.inputs?.[ref];
+      if (input !== undefined) have.view.setInput?.(input);
       // The session clears the damage when the player takes the part out. A turned part stays damaged.
       have.view.setDamaged(!!view.world?.partHeat[ref]?.damaged);
     }
@@ -182,13 +204,17 @@ export function createScene(stage: Stage, project: ProjectDef): BenchScene {
   };
 
   function syncOutputs(view: SessionView): void {
-    const result = view.phase === 'test' ? (view.power.on ? view.power.result : null) : view.phase === 'done' ? view.power.result : null;
-    if (result === drawnResult && view.power.on === drawnOn) return;
+    // The battery supplies the board as the bench supply did.
+    const { power } = view;
+    const result = !tested(view) ? null : power.on ? power.result : power.battery ? power.last ?? power.result : view.phase === 'done' ? power.result : null;
+    if (result === drawnResult && power.on === drawnOn) return;
     drawnResult = result;
-    drawnOn = view.power.on;
+    drawnOn = power.on;
     const by = new Map<string, OutputState>();
-    for (const o of result?.outputs ?? []) if (o.kind === 'led' || o.kind === 'wave') by.set(o.ref, o);
-    lively = [...by.values()].some((o) => (o.kind === 'led' && !!o.blinkHz && o.blinkHz < 25) || o.kind === 'wave') || !!result?.outputs.some((o) => o.kind === 'motor' && o.on);
+    for (const o of result?.outputs ?? []) if (o.kind === 'led' || o.kind === 'wave' || o.kind === 'radio') by.set(o.ref, o);
+    const moves = (o: OutputState) => (o.kind === 'led' && !!o.blinkHz && o.blinkHz < 25) || o.kind === 'wave' || (o.kind === 'radio' && o.advertising) || (o.kind === 'motor' && o.on && power.on);
+    lively = !!result?.outputs.some(moves);
+    glow = by.size > 0;
     for (const [ref, p] of parts) p.view.setOutput(by.get(ref) ?? null);
   }
 
@@ -213,7 +239,7 @@ export function createScene(stage: Stage, project: ProjectDef): BenchScene {
       }
     }
     joints.update({
-      joints: shown, bridges: (world?.bridges ?? []).filter((b) => shown[b.a].solder > 0 && shown[b.b].solder > 0),
+      joints: shown, bridges: (world?.bridges ?? []).filter((b) => shown[b.a].solder > 0 || shown[b.b].solder > 0),
       tip: world?.tip ?? coldTip, iron: world?.iron ?? STAND, alloy: project.alloy, braidOn: world?.braidOn ?? null,
     }, { heatView: heat, t: time });
   }
@@ -248,7 +274,8 @@ export function createScene(stage: Stage, project: ProjectDef): BenchScene {
 
   return {
     fx, tools,
-    get lively() { return lively || burns.size > 0; },
+    get glow() { return glow; },
+    get lively() { return lively || moving || burns.size > 0; },
     sync(view, dt, { heat, ghost: want, toolAim }) {
       time += dt;
       syncParts(view);
@@ -267,7 +294,7 @@ export function createScene(stage: Stage, project: ProjectDef): BenchScene {
         }
       }
       for (const p of parts.values()) p.view.tick(time);
-      for (const l of loads) { l.show(view); l.view.tick(time); }
+      for (const l of loads) { l.show(view, dt); l.view.tick(time); }
       tools.update({
         iron: world?.iron ?? STAND, tip: world?.tip ?? coldTip, feed: world?.feed ?? NO_FEED, tool: view.tool, hand: view.hand,
         aim: toolAim, braidOn: world?.braidOn ?? null, board, meter: view.phase === 'test' || view.phase === 'solder' ? view.meter : { a: null, b: null },
@@ -279,9 +306,9 @@ export function createScene(stage: Stage, project: ProjectDef): BenchScene {
       const out: Vector3[] = [];
       if (project.id === 'switch') out.push(new Vector3(board.w / 2 + 62, 0, 54), new Vector3(board.w / 2 + 54, 30, 38));
       if (board.slots.some((s) => s.package === 'wire-pair')) out.push(new Vector3(-board.w / 2 - 42, 28, 0));
-      // The pouch cell lies in front of the board after the project.
-      const cell = view.phase === 'done' && view.power.result?.works ? board.slots.find((s) => s.package === 'jst-ph-2') : undefined;
-      if (cell) out.push(new Vector3(cell.x - 12, 0, slotWorld(cell).z + 50));
+      // The pouch cell lies in front of the board after a test that passed.
+      const cell = project.battery && (view.power.battery || view.power.last?.works) ? board.slots.find((s) => s.package === 'jst-ph-2') : undefined;
+      if (cell) out.push(lipoPose(stage, board, cell.ref, CELL_GAP + 14).position);
       return out;
     },
     burn(ref, waitForTop) { if (!burns.has(ref)) burns.set(ref, { wait: waitForTop ? TURN_S : 0, left: WISP_S, puffed: false }); },

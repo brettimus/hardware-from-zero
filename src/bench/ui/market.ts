@@ -1,8 +1,9 @@
 /** The shop screen: the parts list of the order beside the stalls. */
 import type { Action, PartType, ProjectDef, SessionView, SlotDef, StallItem } from '../contract';
 import { formatValue, formatYuan, getPart, BAND_COLORS } from '../data/parts';
-import { canAfford, emergencyAction, matchBag, needList, priceFen, stallsFor } from '../game/market';
+import { canAfford, fits, emergencyAction, matchBag, needList, priceFen, stallsFor } from '../game/market';
 import { BANDS, kindWord, markingText, partIcon } from './partIcon';
+import { namePanel } from './shell';
 import './market.css';
 
 type Child = Node | string | null | undefined | false;
@@ -78,6 +79,7 @@ interface Drawer { partId: string; label: string; el: HTMLElement; buy: HTMLButt
 interface Line { slot: SlotDef; el: HTMLElement; state: HTMLElement; key: string }
 
 export function createMarket(root: HTMLElement, dispatch: (a: Action) => void): { update(view: SessionView): void; destroy(): void } {
+  namePanel(root, 'Buy the parts');
   const el = h('section', { class: 'mk', 'aria-label': 'Parts market' });
   const live = h('p', { class: 'mk-live', 'aria-live': 'polite' });
   const dialog = h('dialog', { class: 'mk-look', 'aria-labelledby': 'mk-look-title' });
@@ -110,8 +112,22 @@ export function createMarket(root: HTMLElement, dispatch: (a: Action) => void): 
 
   dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
 
+  /** The buy button of the open window. */
+  let lookBuy: { btn: HTMLButtonElement; note: HTMLElement; partId: string } | null = null;
+  function showLookBuy(): void {
+    if (!lookBuy || !view) return;
+    const { btn, note, partId } = lookBuy, have = view.inventory[partId] ?? 0;
+    const ok = canAfford(view.walletFen, partId, getPart(partId).minQty);
+    btn.setAttribute('aria-disabled', String(!ok));
+    note.textContent = [have ? `${have} in your bag.` : '', ok ? '' : 'Not enough money.'].filter(Boolean).join(' ');
+  }
+
   function look(partId: string, label: string) {
-    const p = getPart(partId), named = isNamed(p, label);
+    const p = getPart(partId), named = isNamed(p, label), qty = p.minQty;
+    const buy = h('button', { type: 'button', class: 'mk-buy' }, `Buy ${qty} for ${formatYuan(priceFen(p.id, qty))}`);
+    buy.onclick = () => { if (buy.getAttribute('aria-disabled') !== 'true') dispatch({ type: 'buy', partId: p.id, qty }); };
+    const note = h('p', { role: 'status' });
+    lookBuy = { btn: buy, note, partId };
     const close = h('button', { type: 'button', class: 'btn mk-close' }, 'Close');
     close.onclick = () => dialog.close();
     const facts: [string, string][] = [
@@ -133,7 +149,9 @@ export function createMarket(root: HTMLElement, dispatch: (a: Action) => void): 
           h('p', {}, p.blurb),
           howToRead(p).length > 0 && h('h3', {}, 'How to read this part'),
           ...howToRead(p).map((t) => h('p', {}, t)),
-          p.marking?.bands && colourKey(p.marking.bands)))));
+          p.marking?.bands && colourKey(p.marking.bands))),
+      h('footer', {}, note, buy)));
+    showLookBuy();
     dialog.showModal();
     dialog.scrollTop = 0;
   }
@@ -232,6 +250,23 @@ export function createMarket(root: HTMLElement, dispatch: (a: Action) => void): 
       live, dialog);
   }
 
+  /**
+   * matchBag() leaves out a part with a value that is far from the correct one. That tells the player that the choice is wrong.
+   * So a part of the right kind that no line uses also fills an open line.
+   */
+  function looseMatch(p: ProjectDef, owned: Record<string, number>) {
+    const { lines: used, extra } = matchBag(p, owned);
+    const left = extra.filter((id) => {
+      const part = getPart(id);
+      const open = needList(p).filter((s) => !used[s.ref] && fits(part, s) && getPart(s.answer).kind === part.kind);
+      for (const s of open.slice(0, owned[id])) used[s.ref] = id;
+      return open.length === 0;
+    });
+    return { lines: used, extra: left };
+  }
+  /** Parts with a value that the player works out from the order. The question is the same for a correct and a wrong value. */
+  const askValue = (id: string) => { const p = getPart(id); return (p.kind === 'resistor' || p.kind === 'capacitor') && !!p.marking && labels.has(id) && !isNamed(p, labels.get(id)!); };
+
   function announce(owned: Record<string, number>, v: SessionView) {
     const said: string[] = [];
     for (const id of new Set([...Object.keys(before), ...Object.keys(owned)])) {
@@ -252,7 +287,8 @@ export function createMarket(root: HTMLElement, dispatch: (a: Action) => void): 
     if (now === seen) return;
     seen = now;
 
-    const match = matchBag(v.project, owned);
+    showLookBuy();
+    const match = looseMatch(v.project, owned);
     for (const line of lines) {
       const id = match.lines[line.slot.ref];
       const key = id ? `${id}*${owned[id]}` : '';
@@ -261,7 +297,7 @@ export function createMarket(root: HTMLElement, dispatch: (a: Action) => void): 
       line.key = key;
       line.el.classList.toggle('got', !!id);
       line.state.replaceChildren(...(id
-        ? [h('div', { class: 'mk-got' }, h('span', { class: 'mk-tray small' }, partIcon(getPart(id), 48)), h('p', {}, h('strong', {}, `Bought ${owned[id]}:`), ' ', bagName(id)))]
+        ? [h('div', { class: 'mk-got' }, h('span', { class: 'mk-tray small' }, partIcon(getPart(id), 48)), h('p', {}, h('strong', {}, `Bought ${owned[id]}:`), ' ', bagName(id), askValue(id) && '. Does its value match this line?'))]
         : emergency(line)));
       if (lostFocus) {
         const next = el.querySelector<HTMLElement>('.mk-line:not(.got) .mk-link');
@@ -292,6 +328,7 @@ export function createMarket(root: HTMLElement, dispatch: (a: Action) => void): 
     const open = lines.filter((l) => !match.lines[l.slot.ref]).map((l) => l.slot);
     money.need.replaceChildren(...(open.length === 0 ? ['You have a part for each line.']
       : ['Still needed: ', h('strong', {}, open.map((s) => s.ref).join(', ')), ...(open.length === 1 ? [` ${open[0].want}`] : [])]));
+    money.go.classList.toggle('main', open.length === 0);
     announce(owned, v);
   }
 

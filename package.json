@@ -10,6 +10,7 @@
     "deploy": "npm run build && wrangler deploy",
     "deploy:smoke": "node scripts/deploy-smoke.mjs",
     "check": "node scripts/validate.mjs",
+    "check:css": "node scripts/css-order-check.mjs",
     "check:links": "node scripts/check-links.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p .",

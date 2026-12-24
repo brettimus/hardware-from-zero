@@ -47,7 +47,7 @@ class Player {
   power(on = true): this { return this.do({ type: 'power', on }); }
 }
 /** A project with all parts supplied. */
-const kit = (id: string): ProjectDef => ({ ...getProject(id)!, shop: null });
+const kit = (id: string): ProjectDef => ({ ...getProject(id)!, shop: null, startTip: undefined });
 const player = (id = 'practice') => new Player(kit(id));
 /** A board that the bot soldered. */
 function soldered(id = 'practice'): Player {
@@ -81,7 +81,7 @@ describe('finding 1: the result of the supply check', () => {
     const g = soldered().go('test').measure();
     g.power().power(false);
     expect(g.prompt).toBe('The board works. Finish the project.');
-    expect(g.go('solder').go('test').prompt).toBe('Switch the power on when you are ready.');
+    expect(g.go('solder').go('test').prompt).toBe('The board works. Finish the project.');
   });
   const good = () => soldered().measure();
   it.each<[string, (g: Player) => void]>([
@@ -116,7 +116,7 @@ describe('finding 5: the test and the score use a settled board', () => {
   const hotLed = () => {
     const g = soldered('light').do({ type: 'temp', c: 400 }).wait(10);
     g.w.applyFlux('D1.1');
-    return g.heat('D1.1', 4).do({ type: 'lift' }).go('test');
+    return g.heat('D1.1', 14).do({ type: 'lift' }).go('test');
   };
   it('lets the board cool before power-on, so later time changes nothing', () => {
     const g = hotLed();
@@ -155,7 +155,7 @@ describe('findings 3 and 7: broken habits show on the result', () => {
     const v = finish(g);
     expect(v.phase).toBe('done');
     expect(v.habits.fedJoint).toBe(false);
-    expect(Object.keys(v.score!).sort()).toEqual(['allGood', 'jointAvg', 'spentFen', 'stars', 'thrifty', 'works']);
+    expect(Object.keys(v.score!).sort()).toEqual(['allGood', 'jointAvg', 'missing', 'spentFen', 'stars', 'thrifty', 'works']);
   });
   it('one lift with the wire in the joint breaks solderOffFirst, also when good joints follow', () => {
     const g = player().bench().care().heat('J1.1', 1.2).do({ type: 'press' }).wait(0.7).do({ type: 'lift' }).wait(0.4).do({ type: 'release' }).wait(5);

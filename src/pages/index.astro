@@ -34,20 +34,34 @@ const order = chapters.map((c) => ({ slug: c.slug, title: c.title }));
   </div>
   <section class="bench" aria-labelledby="bench-title">
     <div class="wrap">
-      <div>
+      <div class="about">
         <h2 id="bench-title">Solder Bench: practise before you own an iron</h2>
         <p>Solder Bench is a 3D game about soldering. You read an order, buy the parts, solder them to a board, inspect each joint and switch on the power. If a joint is bad, the game tells you the cause and how to repair it.</p>
         <p>There are {PROJECTS.length} projects. We estimate 5 to 15 minutes for each one. You can use a mouse, a touch screen or only the keyboard. Your progress stays in this browser.</p>
-        <a class="btn main" href="/bench">Open Solder Bench</a>
+        <a class="btn main" href={`/bench?level=${PROJECTS[0].id}`}>Start project 1: {PROJECTS[0].title}</a>
+        <a class="btn" href="/bench">Open Solder Bench</a>
       </div>
-      <ol>
-        {PROJECTS.map((p) => (
-          <li>
-            <a href={`/bench?level=${p.id}`}>{p.title}</a>
-            <p>{p.lessons[0]}</p>
-          </li>
-        ))}
-      </ol>
+      <div class="pictures">
+        <figure>
+          <img src="/bench/solder.webp" width="1200" height="630" loading="lazy" decoding="async" alt="A row of metal leads that stand in copper pads. The first joint has a smooth, low cone of solder. The second has a large round ball of solder. A soldering iron and a solder wire touch the third. The last two have no solder yet." />
+          <figcaption>Left to right: a good joint, a joint with too much solder, and a joint in progress.</figcaption>
+        </figure>
+        <figure>
+          <img src="/bench/blinker.webp" width="1200" height="750" loading="lazy" decoding="async" alt="A green circuit board in a holder on a blue work mat. Red and black wires connect it to a 9 V battery, and its red LED is on." />
+          <figcaption>Project 3: a timer chip flashes an LED.</figcaption>
+        </figure>
+        <figure>
+          <img src="/bench/ring.webp" width="1200" height="750" loading="lazy" decoding="async" alt="A black circuit board with a radio module, a purple pulse sensor board, a white battery connector and small chip parts." />
+          <figcaption>Project 7: the electronics of a smart ring.</figcaption>
+        </figure>
+      </div>
+      <div class="list">
+        <h3>The projects, in order</h3>
+        <p>You start with project 1. Each project opens the next one.</p>
+        <ol>
+          {PROJECTS.map((p) => <li><b>{p.title}</b><p>{p.tagline}</p></li>)}
+        </ol>
+      </div>
     </div>
   </section>
   <div class="wrap">
@@ -62,14 +76,22 @@ const order = chapters.map((c) => ({ slug: c.slug, title: c.title }));
   .ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 2rem 3rem; padding-block: 3.5rem; }
   .ways p { margin-block: 0.5rem 1.1rem; }
   .bench { background: var(--panel); border-block: 1px solid var(--line); padding-block: 3rem; margin-bottom: 2rem; }
-  .bench .wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 2rem 4rem; }
+  .bench .wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 2.5rem 3.5rem; }
   .bench h2 { font-size: clamp(1.6rem, 1.2rem + 1.6vw, 2.3rem); }
-  .bench .wrap > div > p { margin-top: 1rem; max-width: 56ch; }
-  .bench .btn { margin-top: 1.5rem; }
-  .bench ol { list-style: none; counter-reset: n; margin: 0; padding: 0; }
-  .bench li { counter-increment: n; display: grid; grid-template-columns: 2.4rem 1fr; padding-block: 0.7rem; border-top: 1px solid var(--line); }
+  .about > p { margin-top: 1rem; max-width: 56ch; }
+  .about .btn { margin: 1.5rem 0.5rem 0 0; }
+  .about .btn + .btn { margin-top: 0.6rem; }
+  .pictures { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem 1rem; align-content: start; }
+  .pictures figure { margin: 0; }
+  .pictures figure:first-child { grid-column: 1 / -1; }
+  .pictures img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; }
+  figcaption { margin-top: 0.4rem; color: var(--soft); font-size: 0.92rem; line-height: 1.4; }
+  .list { grid-column: 1 / -1; }
+  .list > p { margin-top: 0.3rem; }
+  .bench ol { list-style: none; counter-reset: n; margin: 1rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); gap: 0 2.5rem; }
+  .bench li { counter-increment: n; display: grid; grid-template-columns: 2.2rem 1fr; align-content: start; padding-block: 0.7rem; border-top: 1px solid var(--line); }
   .bench li::before { content: counter(n); grid-row: 1 / 3; font: 780 1.5rem/1.2 var(--display); color: var(--mat); }
-  .bench li a { font-weight: 650; font-size: 1.1rem; }
+  .bench li b { font-weight: 650; font-size: 1.1rem; }
   .bench li p { grid-column: 2; color: var(--soft); line-height: 1.45; }
   @media (max-width: 52rem) { .bench .wrap { grid-template-columns: minmax(0, 1fr); } }
 </style>

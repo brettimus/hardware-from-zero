@@ -380,7 +380,10 @@ function clip(pts: Pt[], pads: PadDef[], w: number, h: number): Pt[][] {
   return out;
 }
 
-/** Outline, polarity marks and reference text of every soldered slot. Parts sit on the top side, so the print is there too. */
+/**
+ * Outline, polarity marks and reference text of every soldered slot. Parts sit on the top side, so the print is there too.
+ * The plus sign of an LED or an electrolytic capacitor is on both sides, because the player solders on the other side.
+ */
 function outlines(w: number, h: number, slots: SlotDef[], pads: PadDef[], marks: Map<string, 1 | 2>, labels: Map<string, Pt>, own: SilkDef[]): SilkDef[] {
   const out: SilkDef[] = [];
   const soldered = slots.filter((s) => s.mount === 'solder');
@@ -425,14 +428,15 @@ function outlines(w: number, h: number, slots: SlotDef[], pads: PadDef[], marks:
       out.push({ kind: 'circle', side: 'top', ...p, r: 0.35, filled: true });
       busy.push(boxOf({ ...p, w: 0.7, h: 0.7 }));
     };
-    const sign = (char: '+' | '-', x: number, z: number) => {
-      const s = 0.6;
+    const sign = (char: '+' | '-', x: number, z: number, side: Side = 'top', s = 0.6) => {
       const p = at(x, z);
-      const bar = (a: Pt, b: Pt) => out.push({ kind: 'line', side: 'top', pts: [a, b], width: 0.25 });
+      const bar = (a: Pt, b: Pt) => out.push({ kind: 'line', side, pts: [a, b], width: 0.25 });
       bar({ x: r3(p.x - s), z: p.z }, { x: r3(p.x + s), z: p.z });
       if (char === '+') bar({ x: p.x, z: r3(p.z - s) }, { x: p.x, z: r3(p.z + s) });
-      busy.push(boxOf({ ...p, w: 2 * s, h: 2 * s }));
+      if (side === 'top') busy.push(boxOf({ ...p, w: 2 * s, h: 2 * s }));
     };
+    /** A plus sign on the solder side, next to the plus pad of a two-lead part. dir: -1 when that pad is on the left. */
+    const plusBelow = (dir: number) => sign('+', dir * (Math.abs(fp.pads[0].dx) + fp.pads[0].w / 2 + 1), 0, 'bottom');
     const cathode = marks.get(slot.ref) ?? 2;
     const plus = marks.get(slot.ref) ?? 1;
     /** -1 when the marked pad is on the left, +1 when it is on the right. */
@@ -453,11 +457,15 @@ function outlines(w: number, h: number, slots: SlotDef[], pads: PadDef[], marks:
         const cut = 32;
         const mid = toCathode === 1 ? 0 : 180;
         arc(0, 0, hw, mid + cut, mid + 360 - cut, true);
+        // The plus sign is at the anode, where the long lead goes.
+        sign('+', -toCathode * (hw + 1), 0);
+        plusBelow(-toCathode);
         break;
       }
       case 'radial-cap':
         arc(0, 0, hw + 0.1, 0, 360);
         sign('+', toPlus * (hw + 1.2), -1.4);
+        plusBelow(toPlus);
         break;
       case 'dip-8': {
         // Between the pad rows, with the notch at the pin 1 end.
@@ -496,7 +504,10 @@ function outlines(w: number, h: number, slots: SlotDef[], pads: PadDef[], marks:
         line([[-1.9, -1.05], [1.9, -1.05]]);
         line([[-1.9, 1.05], [1.9, 1.05]]);
         // The bar beside one pad marks the cathode of a chip LED.
-        if (slot.polarized) line([[toCathode * 2.35, -1.05], [toCathode * 2.35, 1.05]], 0.3);
+        if (slot.polarized) {
+          line([[toCathode * 2.35, -1.05], [toCathode * 2.35, 1.05]], 0.3);
+          sign('+', -toCathode * 2.6, 0, 'top', 0.45);
+        }
         break;
       case 'sot-23':
       case 'sot-23-5':

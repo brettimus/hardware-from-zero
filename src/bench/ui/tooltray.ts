@@ -8,6 +8,9 @@ export const TOOL_NAMES: Record<ToolId, string> = {
   solder: 'Solder wire', flux: 'Flux pen', braid: 'Braid', cutters: 'Cutters', meter: 'Meter',
 };
 
+/** Names for the small space below an icon. */
+const TOOL_SHORT: Record<ToolId, string> = { solder: 'Wire', flux: 'Flux', braid: 'Braid', cutters: 'Cut', meter: 'Meter' };
+
 const TOOL_USE: Record<ToolId, string> = {
   solder: 'Solder wire. Feed it into the hot joint.',
   flux: 'Flux pen. Flux cleans the metal so that solder can spread.',
@@ -52,6 +55,7 @@ export function createToolTray(root: HTMLElement, dispatch: (a: Action) => void)
             () => dispatch({ type: 'tool', tool: t }),
             el('span', { class: 'sb-tool-icon', html: TOOL_ICONS[t] }),
             el('span', { class: 'sb-tool-name' }, TOOL_NAMES[t]),
+            el('span', { class: 'sb-tool-short', 'aria-hidden': 'true' }, TOOL_SHORT[t]),
             el('kbd', { 'aria-hidden': 'true' }, TOOL_KEYS[t]),
           );
           buttons.set(t, b);

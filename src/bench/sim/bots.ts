@@ -33,6 +33,13 @@ export function waitUntil(world: IWorld, done: () => boolean, maxS: number): boo
   return done();
 }
 
+/** Wipe and tin the tip when it is dark or dry. A person looks at the tip before each joint. */
+export function careForTip(world: IWorld): void {
+  if (world.tip.oxide < 0.2 && world.tip.tinned > 0.6 && world.tip.blob < 0.5) return;
+  world.wipe();
+  world.tin();
+}
+
 const padOf = (world: IWorld, id: string) => {
   const pad = world.board.pads.find((p) => p.id === id);
   if (!pad) throw new Error(`Unknown joint: ${id}`);
@@ -75,6 +82,7 @@ const bridgesOf = (world: IWorld, id: string) => world.bridges.filter((b) => b.a
 export function wickJoint(world: IWorld, jointId: string, fill = 0.9): void {
   const j = world.joints[jointId];
   chooseTip(world, jointId);
+  careForTip(world);
   tipReady(world);
   world.applyFlux(jointId);
   world.layBraid(jointId);
@@ -92,6 +100,7 @@ export function goodJoint(world: IWorld, jointId: string, opts: GoodOptions = {}
   const melt = LIQUIDUS[world.alloy];
   chooseTip(world, jointId, opts.tip);
   if (bridgesOf(world, jointId).length || j.solder > j.target * 1.4) wickJoint(world, jointId);
+  careForTip(world);
   tipReady(world);
   // Old solder needs new flux. Close pads need it so that the solder does not join them.
   if (j.solder > 0 || hasCloseNeighbour(world, jointId)) world.applyFlux(jointId);
@@ -109,6 +118,7 @@ export function badJoint(world: IWorld, jointId: string, kind: BadKind): JointRe
   const j = world.joints[jointId];
   const melt = LIQUIDUS[world.alloy];
   chooseTip(world, jointId);
+  careForTip(world);
   tipReady(world);
   const rest = (spot: 'pad' | 'both' | 'lead') => {
     const at = spotPoint(world.board, jointId, spot, world.tip.kind);
@@ -149,11 +159,6 @@ export function solderAll(world: IWorld): JointReport[] {
     if (!world.joints[pad.id].hasLead) continue;
     let report = world.report(pad.id);
     for (let attempt = 0; attempt < 3 && report.grade !== 'good'; attempt++) {
-      if (report.defect === 'untrimmed') {
-        world.trim(pad.id);
-        report = world.report(pad.id);
-        continue;
-      }
       // More heat cannot repair the bond of a pad.
       if (world.joints[pad.id].damage > GRADE.damage) break;
       world.wipe();
@@ -161,6 +166,7 @@ export function solderAll(world: IWorld): JointReport[] {
       world.setTip(pad.plane ? 'chisel' : 'conical');
       report = goodJoint(world, pad.id);
     }
+    world.trim(pad.id);
     out.push(report);
   }
   world.setTemp(setC);

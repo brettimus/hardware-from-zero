@@ -1,7 +1,7 @@
 /** Project 3: an NE555 timer that flashes an LED about once per second. repair.ts reuses the board and the evaluation. */
 import type { BoardDef, CircuitCtx, OutputState, PinRef, ProjectDef, Symptom, TestResult } from '../contract';
 import { formatValue } from '../data/parts';
-import { ledBrightness, results } from '../sim/circuit';
+import { REVERSED_VOLTS, formatOhms, ledBrightness, results } from '../sim/circuit';
 import { boardBuilder } from '../sim/footprints';
 import { type BenchResult, type LedCheck, checkLed, colourNote, missingPart, openJoint, padName, shortCircuit, withWeak } from './light';
 import { battery, box, capacitor, dot, electrolytic, ground, label, led, resistor, schematic, wire } from './schematic';
@@ -91,8 +91,9 @@ interface Timer {
   hz?: number;
   duty?: number;
   limited?: boolean;
+  /** Voltage of the supply while it is in current limit. Undefined: a direct short. */
+  limitVolts?: number;
   hot?: boolean;
-  smoke?: boolean;
   fault: Symptom | null;
 }
 
@@ -105,12 +106,14 @@ const ALL_PINS: PinRef[] = [
 
 const DARK = 'The LED stays dark.';
 const STEADY = 'The LED stays on and does not blink.';
+/** Supply voltage in current limit while the current goes through a part of U1, V. */
+const HOT_VOLTS = 2;
 const LIMIT = 'The supply is at its current limit, U1 gets hot, and the LED stays dark.';
 
 function timer(ctx: CircuitCtx): Timer {
   const off = (fault: Symptom, more: Partial<Timer> = {}): Timer => ({ out: 'off', fault, ...more });
   const high = (fault: Symptom): Timer => ({ out: 'high', fault });
-  const hot = (area: string, cause: string, refs: string[]) => off({ text: LIMIT, area, cause, refs }, { limited: true, hot: true });
+  const hot = (area: string, cause: string, refs: string[], limitVolts = REVERSED_VOLTS) => off({ text: LIMIT, area, cause, refs }, { limited: true, hot: true, limitVolts });
   const isOpen = (p: PinRef) => ctx.joint(...p) === 'open';
   const bridge = (a: string, b: string, k1: number, k2: number, text: string): Symptom => ({
     text, area: `Look at the solder side of the socket, near pins ${k1} and ${k2}.`,
@@ -144,24 +147,6 @@ function timer(ctx: CircuitCtx): Timer {
       'U1 is turned by 180 degrees, so the supply reaches the wrong pins. Switch the power off, pull U1 out of the socket and turn it.', ['U1']);
   }
 
-  // The timing capacitor fails when it is reversed or when its rating is too low. A failed capacitor is open, so it makes no more smoke.
-  if (!C1.damaged && !isOpen(['C1', '+']) && !isOpen(['C1', '-']) && !ctx.shorted('TIMING', 'GND')) {
-    const max = C1.type.props?.voltsMax ?? Infinity;
-    const reversed = ctx.on(['C1', '+'], 'GND');
-    if (reversed || max < ctx.supply.volts) {
-      return {
-        out: 'high', smoke: true,
-        fault: {
-          text: 'Smoke comes from C1.', area: reversed ? 'Switch the power off. Compare the stripe on C1 with the + mark on the board.' : 'Switch the power off. Read the voltage that is printed on C1.',
-          cause: reversed
-            ? 'C1 is the wrong way round. The stripe marks the negative lead, which goes to GND. C1 is destroyed. Fit a new capacitor of the same kind in the correct direction.'
-            : `C1 is made for at most ${max} V, and the supply is ${ctx.supply.volts} V. C1 is destroyed. Fit a new 10 µF capacitor with a higher rating, for example 25 V.`,
-          refs: ['C1'],
-        },
-      };
-    }
-  }
-
   // The type of the IC and its two supply pins.
   if (U1.damaged) {
     return off({ text: DARK, area: 'Look at U1.', cause: 'U1 is damaged and no longer works. Fit a new IC of the same kind.', refs: ['U1'] });
@@ -174,12 +159,12 @@ function timer(ctx: CircuitCtx): Timer {
 
   // Bridges. Each one has its own effect.
   if (ctx.shorted('OUT', 'VCC') && !isOpen(['U1', 3])) {
-    return off(bridge('OUT', 'VCC', 3, 4, LIMIT), { limited: true, hot: true });
+    return off(bridge('OUT', 'VCC', 3, 4, LIMIT), { limited: true, hot: true, limitVolts: HOT_VOLTS });
   }
   if (ctx.shorted('DISCH', 'VCC') && !isOpen(['U1', 7])) {
-    return off(bridge('DISCH', 'VCC', 7, 8, LIMIT), { limited: true, hot: true });
+    return off(bridge('DISCH', 'VCC', 7, 8, LIMIT), { limited: true, hot: true, limitVolts: HOT_VOLTS });
   }
-  if (ctx.shorted('OUT', 'GND') && !isOpen(['U1', 3])) return off(bridge('OUT', 'GND', 3, 1, LIMIT), { limited: true, hot: true });
+  if (ctx.shorted('OUT', 'GND') && !isOpen(['U1', 3])) return off(bridge('OUT', 'GND', 3, 1, LIMIT), { limited: true, hot: true, limitVolts: HOT_VOLTS });
   if (ctx.shorted('TIMING', 'GND')) {
     return high({
       text: STEADY, area: 'Look between the two joints of C1, and between pins 1 and 2 of the socket.',
@@ -205,6 +190,16 @@ function timer(ctx: CircuitCtx): Timer {
   if (isOpen(['U1', 7])) return off(openPin(7, 'The LED lights once, and then it stays dark.'));
   for (const p of pins('C1', '+', '-')) if (isOpen(p)) return high(openJoint(ctx, p, 'The LED looks steady. It blinks too fast to see.'));
 
+  // A reversed electrolytic capacitor leaks. R1 and R2 allow only about 0.1 mA, so it does not get hot, and it survives.
+  if (!C1.damaged && ctx.on(['C1', '+'], 'GND')) {
+    return high({
+      text: 'The LED does not blink at the correct rate. It stays on.', area: 'Look at the top side. Compare the stripe on C1 with the + mark on the board.',
+      cause: 'C1 is the wrong way round. It leaks and cannot hold its charge, so the timer never reaches the end of a cycle. The stripe marks the negative lead, which goes to GND. '
+        + 'Remove C1 and turn it. The resistors keep the current small here, so C1 survives. Directly across a supply, the same mistake can make a capacitor burst.',
+      refs: ['C1'],
+    });
+  }
+
   // The rate from the values that are really on the board.
   const R1 = ctx.part('R1')!;
   const R2 = ctx.part('R2')!;
@@ -216,14 +211,13 @@ function timer(ctx: CircuitCtx): Timer {
   }
   if (C1.damaged || !r1 || !r2 || !c) {
     const turn = ctx.on(['C1', '+'], 'GND') ? ' Turn it, so that the stripe (the negative lead) is at GND.' : '';
-    const weak = (C1.type.props?.voltsMax ?? Infinity) < ctx.supply.volts;
     return high({
       text: 'The LED looks steady. It blinks too fast to see.', area: 'Look at the top of C1.', refs: ['C1'],
-      cause: `C1 is damaged. Its top is bulged and it no longer stores charge. Fit a new ${weak ? '10 µF capacitor with a higher voltage rating, for example 25 V' : 'capacitor of the same kind'}.${turn}`,
+      cause: `C1 is damaged. Its top is bulged and it no longer stores charge. Fit a new capacitor of the same kind.${turn}`,
     });
   }
   if ((ctx.supply.volts / r1) * 1000 > ctx.supply.limitMa) {
-    return hot('Read the colour bands of R1.', `R1 is ${formatValue(R1.type)}. It limits the current into pin 7, and this value is far too small. Fit ${DESIGN.R1}.`, ['R1']);
+    return hot('Read the colour bands of R1.', `R1 is ${formatValue(R1.type)}. It limits the current into pin 7, and this value is far too small. Fit ${DESIGN.R1}.`, ['R1'], (r1 * ctx.supply.limitMa) / 1000);
   }
   const hz = astableHz(r1, r2, c);
   const run: Timer = { out: 'run', hz, duty: (r1 + r2) / (r1 + 2 * r2), fault: null };
@@ -267,23 +261,35 @@ function run(ctx: CircuitCtx): TestResult {
     ...(on && t.out === 'run' ? { blinkHz: t.hz } : {}), ...(burnt ? { burnt: true } : {}),
   };
   const outputs: OutputState[] = [lamp];
-  if (t.smoke) outputs.push({ kind: 'smoke', ref: 'C1' });
   if (t.hot) outputs.push({ kind: 'text', ref: 'U1', label: 'U1 temperature', value: 'too hot to touch', ok: false });
 
   // The timer needs current only while it has a supply. With no fault in the supply path it uses IC_MA.
   const alive = driven || (t.fault?.refs[0] === 'XU1' && !['U1', 'BT1'].some((ref) => !ctx.part(ref)) && ctx.joint('U1', 1) !== 'open' && ctx.joint('U1', 8) !== 'open');
   const ma = t.limited ? Infinity : (alive ? IC_MA : 0) + (driven && Number.isFinite(d1.ma) ? d1.ma * (t.duty ?? 1) : driven ? Infinity : 0);
 
-  // A dark LED hides what the timer does, so its own fault comes first. Smoke and heat are always visible.
+  // A dark LED hides what the timer does, so its own fault comes first.
   // An LED that is too bright still shows the rate, so both faults can be seen.
   const symptoms: Symptom[] = [];
-  if (t.fault && (!driven || t.smoke)) symptoms.push(t.fault);
+  if (t.fault && !driven) symptoms.push(t.fault);
   if (driven && d1.symptom) symptoms.push(d1.symptom);
-  if (driven && t.fault && !t.smoke && (!d1.symptom || d1.lit)) symptoms.push(t.fault);
-  if (symptoms.length) return fail(symptoms, outputs, ma);
+  if (driven && t.fault && (!d1.symptom || d1.lit)) symptoms.push(t.fault);
+  if (symptoms.length) return fail(symptoms, outputs, ma, t.limited, t.limitVolts);
 
   outputs.push(...colourNote(ctx, 'D1', 'red'), ...filterNote(ctx));
-  return ok(`The LED blinks about once per second (${t.hz!.toFixed(2)} Hz).`, outputs, ma);
+  return ok(`The LED blinks about once per second (${t.hz!.toFixed(2)} Hz).${valueNotes(ctx, d1.ma)}`, outputs, ma);
+}
+
+/** Remarks for values that work and do not agree with the order. They cost nothing. */
+function valueNotes(ctx: CircuitCtx, ledMa: number): string {
+  const c1Max = ctx.part('C1')!.type.props?.voltsMax ?? Infinity;
+  const c2 = ctx.part('C2')?.type.value ?? 0;
+  // The timer charges C1 to two thirds of the supply voltage.
+  const peak = (ctx.supply.volts * 2) / 3;
+  return [
+    c1Max <= ctx.supply.volts ? ` C1 is made for at most ${c1Max} V, and it gets up to ${peak} V here. The margin is too small. The order asks for more than 9 V.` : '',
+    ledMa < 10 ? ` R3 is ${formatOhms(ctx.part('R3')!.type.value!)}, so the LED gets only ${ledMa.toFixed(1)} mA. The order asks for 330 Ω, which gives more light.` : '',
+    c2 > 20e-9 ? ` C2 is ${formatValue(ctx.part('C2')!.type)}. The order asks for 10 nF, but this value works too.` : '',
+  ].join('');
 }
 
 const isOutOpen = (ctx: CircuitCtx) => ctx.part('U1') !== null && ctx.joint('U1', 3) === 'open';
@@ -347,13 +353,13 @@ export const blinkerProject: ProjectDef = {
   tips: ['conical', 'chisel'],
   help: { heatView: 'replay', freeRetry: false },
   coach: [
-    { id: 'blinker-placed', when: 'placed-all', text: 'Check two directions before you solder: the stripe of C1 and the flat side of D1. Leave U1 out of its socket until all joints are done.' },
-    { id: 'blinker-start', when: 'start-solder', text: 'Solder the socket without the IC. Start with one corner lead, check that the socket is flat, and then solder the other leads.' },
+    { id: 'blinker-placed', when: 'placed-all', text: 'Check two directions now. The stripe of C1 must be away from the +. The flat side of D1 must be at the flat side of the white outline.' },
+    { id: 'blinker-start', when: 'start-solder', text: 'This board has 22 joints. Solder the socket without the IC. Start with one corner lead, and then solder the opposite corner.' },
     { id: 'blinker-tip', when: 'fed-tip', text: 'The solder melted on the tip. Touch the wire to the pad and the lead.' },
     { id: 'blinker-dirty', when: 'tip-dirty', text: 'The tip is dark with oxide. Wipe it, and then tin it.' },
     { id: 'blinker-bad', when: 'first-bad-joint', text: 'Read the cause on the result card. For too much solder or a bridge, use flux and braid. Lift the braid and the iron together.' },
     { id: 'blinker-inspect', when: 'first-inspect', text: 'Look between the joints of the socket. Two neighbours must not share solder.' },
-    { id: 'blinker-before', when: 'before-power', text: 'Measure from VCC to GND first. U1 goes into its socket now, with the power off and its notch at the notch in the print. Then check the direction of C1 again.' },
+    { id: 'blinker-before', when: 'before-power', text: 'Measure from VCC to GND first. The meter must not keep beeping. Check that the notch of U1 is at the notch in the print.' },
     { id: 'blinker-fail', when: 'power-fail', text: 'Switch the power off. What the LED does tells you where to look first.' },
     { id: 'blinker-ok', when: 'power-ok', text: 'The blinker works. Tap the board to find joints that are weak.' },
   ],

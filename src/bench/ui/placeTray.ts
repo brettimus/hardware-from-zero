@@ -1,8 +1,10 @@
 /** Place panel: the parts that the player owns, and the places on the board that need a part. */
-import type { PartType, SessionView, SlotDef } from '../contract';
+import type { Action, PartType, SessionView, SlotDef } from '../contract';
 import { fits } from '../game/market';
 import { h } from '../../widgets/lib.js';
 import { partIcon } from './partIcon';
+import { damaged, isSoldered, nextStep, remember } from './next';
+import { namePanel, openSheet } from './shell';
 import { type Dispatch, type Panel, icon, liveLine, partInfo, plural, reveal, roving, section, slotOrder, steady } from './brief';
 
 /** One line that tells the player how to find the direction of a part. Only one line shows at a time, so each one explains "lead". */
@@ -49,6 +51,7 @@ function markingLine(part: PartType): string {
 
 /** `onPick` gets the picked part, or null. The 3D view shows a preview of it on the board. */
 export function createPlaceTray(root: HTMLElement, dispatch: Dispatch, onPick?: (partId: string | null) => void): Panel {
+  namePanel(root, 'Place the parts');
   const partsEl: HTMLElement = h('div', { class: 'sbp-block' });
   const slotsEl: HTMLElement = h('div', { class: 'sbp-block' });
   const foot: HTMLElement = h('div', { class: 'sbp-foot' });
@@ -66,11 +69,12 @@ export function createPlaceTray(root: HTMLElement, dispatch: Dispatch, onPick?: 
 
   let picked: string | null = null;
   let current: SessionView | null = null;
-  /** Places with a part at the last update, and at the first one. */
+  /** Places with a part at the last update. */
   let before: SessionView['placed'] | null = null;
-  let start: SessionView['placed'] = {};
   /** The player used a button of this panel to place a part, so the focus is ours to move. */
   let mine = false;
+  /** The marked place that the panel already scrolled to. */
+  let shownRef: string | null = null;
 
   const pick = (id: string) => {
     picked = picked === id ? null : id;
@@ -104,7 +108,13 @@ export function createPlaceTray(root: HTMLElement, dispatch: Dispatch, onPick?: 
     }
   }
 
-  function slotRow(view: SessionView, slot: SlotDef): HTMLElement {
+  /** Places that the latest failed test names. The entries of `repair` are places or pads. */
+  const toCheck = (view: SessionView): string[] => {
+    const refs = view.repair?.refs ?? [];
+    return slotOrder(view).filter((x) => refs.includes(x.ref) || x.pads.some((id) => refs.includes(id))).map((x) => x.ref);
+  };
+
+  function slotRow(view: SessionView, slot: SlotDef, check: boolean, broken: boolean): HTMLElement {
     const placed = view.placed[slot.ref];
     const part = placed ? partInfo(placed.partId) : null;
     const chosen = picked ? partInfo(picked) : null;
@@ -119,18 +129,20 @@ export function createPlaceTray(root: HTMLElement, dispatch: Dispatch, onPick?: 
       const text = `${slot.ref} is turned by 180 degrees.`;
       turned.set(turned.node.textContent === text ? `${text}\u00a0` : text);
     };
-    return h('li', { class: placed ? 'sbp-slot sbp-filled' : 'sbp-slot' },
+    // The panel does not say that a part is correct before a test has passed.
+    const works = !!(view.power.result ?? view.power.last)?.works;
+    const say = broken ? 'Destroyed. Remove it and fit a new part.' : check ? 'Check this part.' : slot.polarized && !works ? 'Check its direction.' : '';
+    return h('li', { class: `sbp-slot${placed ? ' sbp-filled' : ''}${check || broken ? ' sbp-mark' : ''}`, 'data-ref': slot.ref },
       h('b', { class: 'sbp-ref' }, slot.ref),
       h('div', { class: 'sbp-slot-main' },
         h('span', { class: 'sbp-want' }, slot.want),
         placed
-          // The panel does not check the direction. The player compares the part with the board.
-          ? h('span', { class: 'sbp-in' }, icon(slot.polarized ? 'look' : 'good'), part?.short ?? placed.partId,
-            slot.polarized ? h('span', { class: 'sbp-soft' }, 'Check its direction.') : null)
+          ? h('span', { class: 'sbp-in' }, icon(broken ? 'rework' : check ? 'flag' : works ? 'good' : slot.polarized ? 'look' : 'dot'), part?.short ?? placed.partId,
+            say ? h('span', { class: 'sbp-soft' }, say) : null)
           : h('span', { class: 'sbp-in sbp-soft' }, slot.mount === 'plug' && slot.into ? `Empty. Push it into the socket ${slot.into}${hasSolder(view) ? '' : ' after you solder'}.` : 'Empty')),
       placed
         ? h('div', { class: 'sbp-slot-btns' },
-          h('button', { type: 'button', class: 'sbp-small', 'data-f': `turn:${slot.ref}`, 'aria-label': `Turn ${slot.ref} by 180 degrees`, onclick: turn }, 'Turn'),
+          h('button', { type: 'button', class: 'sbp-small', 'data-f': `turn:${slot.ref}`, 'aria-label': `Turn ${slot.ref} by 180 degrees`, disabled: broken, onclick: turn }, 'Turn'),
           h('button', { type: 'button', class: 'sbp-small', 'data-f': `remove:${slot.ref}`, 'aria-label': `Remove ${slot.ref}`, onclick: () => dispatch({ type: 'unplace', ref: slot.ref }) }, 'Remove'))
         : h('button', {
           type: 'button', class: right ? 'sbp-small sbp-ready' : 'sbp-small', 'data-f': `place:${slot.ref}`, disabled: !chosen,
@@ -140,7 +152,7 @@ export function createPlaceTray(root: HTMLElement, dispatch: Dispatch, onPick?: 
 
   function update(view: SessionView): void {
     current = view;
-    if (!before) start = view.placed;
+    remember(view);
     const slots = slotOrder(view);
     const placedNow = !!before && slots.some((x) => view.placed[x.ref] && !before![x.ref]);
     const owned = Object.entries(view.inventory).filter(([, n]) => n > 0);
@@ -152,7 +164,7 @@ export function createPlaceTray(root: HTMLElement, dispatch: Dispatch, onPick?: 
     }
     prompt.set(view.prompt);
 
-    if (drawParts(JSON.stringify([owned, picked]), () => {
+    if (drawParts(JSON.stringify([owned, picked, Object.keys(view.placed).length > 0]), () => {
       const part = partInfo(picked ?? undefined);
       return [
         h('h3', {}, '1. Pick a part'),
@@ -168,7 +180,7 @@ export function createPlaceTray(root: HTMLElement, dispatch: Dispatch, onPick?: 
               h('span', { class: 'sbp-part-name' }, (twin ? t?.name : t?.short) ?? id),
               h('span', { class: 'sbp-count' }, `× ${n}`)));
           }))
-          : h('p', { class: 'sbp-soft' }, 'No loose parts are left.'),
+          : h('p', { class: 'sbp-soft' }, view.project.shop && !Object.keys(view.placed).length ? 'You have no parts yet. Go to the shop.' : 'No loose parts are left.'),
         part
           ? h('div', { class: 'sbp-rule' },
             h('b', {}, part.name), h('p', {}, directionRule(part)),
@@ -178,34 +190,38 @@ export function createPlaceTray(root: HTMLElement, dispatch: Dispatch, onPick?: 
     })) stopParts('[aria-pressed="true"]');
 
     const filled = slots.filter((x) => view.placed[x.ref]).length;
-    if (drawSlots(JSON.stringify([view.project.id, view.placed, picked]), () => [
+    const check = toCheck(view), broken = damaged(view);
+    if (drawSlots(JSON.stringify([view.project.id, view.placed, picked, check, broken, !!(view.power.result ?? view.power.last)?.works]), () => [
       h('h3', {}, '2. Pick a place on the board'),
       h('p', { class: 'sbp-soft' }, `${filled} of ${slots.length} filled`),
-      h('ul', { class: 'sbp-slots' }, slots.map((x) => slotRow(view, x))),
+      h('ul', { class: 'sbp-slots' }, slots.map((x) => slotRow(view, x, check.includes(x.ref), broken.includes(x.ref)))),
     ])) stopSlots('.sbp-ready');
 
     const empty = slots.filter((x) => !view.placed[x.ref] && x.mount !== 'plug').length;
     const chips = slots.filter((x) => !view.placed[x.ref] && x.mount === 'plug').map((x) => x.ref);
     const { solderSide } = view.project.board;
     const wrongSide = view.side !== solderSide;
-    // Only the chip was missing: all joints exist, so the player can go directly to the test.
-    const same = slots.every((x) => x.mount === 'plug' || (view.placed[x.ref]?.partId === start[x.ref]?.partId && view.placed[x.ref]?.flipped === start[x.ref]?.flipped));
-    const joints = Object.values(view.world?.joints ?? {});
-    const soldered = joints.length > 0 && same && !empty && !chips.length && joints.every((j) => !j.hasLead || j.solder > 0);
-    const cls = empty ? 'btn' : 'btn main';
-    drawFoot(JSON.stringify([view.project.id, empty, chips, wrongSide, soldered]), () => [
+    const { main } = nextStep(view, 'place');
+    const soldered = isSoldered(view);
+    const button = (f: string, cls: string, label: string, action: Action) =>
+      h('button', { type: 'button', 'data-f': f, class: cls, onclick: () => { mine = action.type === 'place'; dispatch(action); } }, label);
+    drawFoot(JSON.stringify([view.project.id, empty, chips, wrongSide, soldered, !!view.plug, main]), () => [
       empty ? h('p', { class: 'sbp-soft' }, `${plural(empty, 'place is', 'places are')} empty.`)
-        : chips.length ? h('p', { class: 'sbp-soft' }, `Push ${chips.join(', ')} into its socket${hasSolder(view) ? '' : ' after you solder'}.`) : null,
-      soldered ? h('button', { type: 'button', 'data-f': 'test', class: 'btn main', onclick: () => dispatch({ type: 'phase', phase: 'test' }) }, 'Go to the test') : null,
-      wrongSide && !soldered
-        ? h('button', { type: 'button', 'data-f': 'go', class: cls, onclick: () => dispatch({ type: 'flip' }) }, 'Flip board to solder')
-        : h('button', { type: 'button', 'data-f': 'go', class: soldered ? 'btn' : cls, onclick: () => dispatch({ type: 'phase', phase: 'solder' }) }, 'Start soldering'),
-      !wrongSide && solderSide === 'bottom'
-        ? h('button', { type: 'button', 'data-f': 'side', class: 'btn', onclick: () => dispatch({ type: 'flip' }) }, 'Show parts side')
-        : view.project.shop
-          ? h('button', { type: 'button', 'data-f': 'shop', class: 'btn', onclick: () => dispatch({ type: 'phase', phase: 'shop' }) }, 'Back to the shop')
-          : null,
+        : chips.length && !view.plug ? h('p', { class: 'sbp-soft' }, `Push ${chips.join(', ')} into its socket after you solder the socket.`) : null,
+      main ? button('main', main.ready ? 'btn main' : 'btn', main.label, main.action) : null,
+      // The way back to the joints, when the main button does something else.
+      main && main.action.type !== 'flip' && !(main.action.type === 'phase' && main.action.phase === 'solder') && (soldered || !!view.plug)
+        ? button('solder', 'btn', 'Back to soldering', { type: 'phase', phase: 'solder' }) : null,
+      !wrongSide && solderSide === 'bottom' ? button('side', 'btn', 'Show parts side', { type: 'flip' })
+        : view.project.shop && !(main?.action.type === 'phase' && main.action.phase === 'shop') ? button('shop', 'btn', 'Back to the shop', { type: 'phase', phase: 'shop' }) : null,
     ]);
+
+    // After a failed test, show the part that the symptom names. The app scrolls a new panel to its top first.
+    const target = [...broken, ...check][0] ?? null;
+    if (target && target !== shownRef) {
+      queueMicrotask(() => { const row = slotsEl.querySelector<HTMLElement>(`[data-ref="${CSS.escape(target)}"]`); if (row) { openSheet(el); reveal(row); } });
+    }
+    shownRef = target;
 
     before = view.placed;
     if (placedNow) afterPlacing(view);

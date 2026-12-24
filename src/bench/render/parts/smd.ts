@@ -90,8 +90,7 @@ export function jst(c: Ctx): void {
     ...[-1, 1].flatMap((s) => [
       box(w, H - 0.1, 3.2, s * (W / 2 - w / 2), y + H / 2 - 0.05, zb + 1.6), box(w, 1.7, D, s * (W / 2 - w / 2), y + 0.85, zc), box(w, 1.6, D, s * (W / 2 - w / 2), y + H - 0.9, zc),
     ]));
-  // Side feet that hold the shell to the board.
-  for (const s of [-1, 1]) bag.add(mats.tin, 'lead', box(1.2, 0.2, 3.0, s * (W / 2 + 0.35), y + 0.08, zf - 2.4), box(0.2, 1.8, 3.0, s * (W / 2 + 0.05), y + 0.9, zf - 2.4));
+  // No side feet: the board data has no pads for them, and they would stand past the edge of the ring board.
   bag.add(mats.plastic(0x3b382f, 0.1), 'body', box(W - 2 * w, H - 2 * w, 0.03, 0, y + H / 2, zb + 1.62));
   const pp = positive(type) - 1;
   lp.forEach((p, i) => {
@@ -157,6 +156,7 @@ export function moduleEdge(c: Ctx): void {
   const step = (2 * za) / n;
   for (let i = 0; i <= n; i++) bag.add(tr, 'lead', box(xb - xa, ht, tw, (xa + xb) / 2, top + ht / 2, -za + i * step));
   for (let i = 0; i < n; i++) bag.add(tr, 'lead', box(tw, ht, step + tw, i % 2 ? xa + tw / 2 : xb - tw / 2, top + ht / 2, -za + (i + 0.5) * step));
+  bag.radio = { x: (xa + xb) / 2, y: top + 0.1, z: 0 };
   // Pin 1 mark on the module board.
   bag.add(mats.silk, 'body', can(0.3, 0.02, 0, lp[0].x - 0.95, top, lp[0].z - sgn(lp[0].z) * 0.45, 16));
 }

@@ -37,7 +37,7 @@ The site opens at http://localhost:4747. Your progress stays in your browser.
 | `scripts/` | Content checks, build steps and the test of the deployed site |
 | `research/` | Research notes with source links |
 
-`npm run check` checks the content for structure errors. `npm run check:links` tests all external links.
+`npm run check` checks the content for structure errors. `npm run check:links` tests all external links. `npm run check:css` compares the styles of the game in the dev server with the styles in the build. It needs both servers: `npm run dev -- --port 4747`, and `npx astro preview --port 4848` after a build.
 
 ## Solder Bench
 

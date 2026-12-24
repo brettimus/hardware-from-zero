@@ -88,6 +88,8 @@ export interface Props {
   /** Position of the lamp bulb, for the warm key light. */
   readonly lamp: Vector3;
   setTheme(dark: boolean): void;
+  /** Room light as a part of the normal light, 0..1. It sets the look of the bulb, which is not a lit surface. */
+  setLight(k: number): void;
   dispose(): void;
 }
 
@@ -339,6 +341,7 @@ export function createProps(mats: Mats): Props {
   glow.position.copy(lamp);
   glow.scale.setScalar(190);
   root.add(bulb, glow);
+  let bulbHex = 0xffffff;
 
   const holder = createHolder(mats, satin, gloss, metal, contactMat);
   root.add(holder.group);
@@ -350,9 +353,11 @@ export function createProps(mats: Mats): Props {
       wallMat.color.set(dark ? 0x4a5163 : 0xe6e3da);
       woodMat.color.set(dark ? 0x8f8078 : 0xf4ece2);
       plyMat.color.copy(woodMat.color);
-      bulbMat.color.set(dark ? 0xffe2b0 : 0xd9d6cc);
+      bulbHex = dark ? 0xffe2b0 : 0xd9d6cc;
+      bulbMat.color.set(bulbHex);
       glow.visible = dark;
     },
+    setLight(k) { bulbMat.color.set(bulbHex).multiplyScalar(k); glowMat.opacity = k; },
     dispose() {
       holder.dispose();
       root.traverse((o) => { if ((o as Mesh).isMesh) (o as Mesh).geometry.dispose(); });

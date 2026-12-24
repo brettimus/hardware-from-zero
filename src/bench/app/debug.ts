@@ -11,13 +11,17 @@
  *   bot.plugAnswers();                               // parts that push into a socket, after its joints are solid
  *   dispatch({ type: 'phase', phase: 'inspect' });
  *   dispatch({ type: 'phase', phase: 'test' });
+ *   for (const i of bot.inputs()) dispatch(i);       // moves each switch of the board to its position 1
  *   dispatch({ type: 'power', on: true });
+ *   dispatch({ type: 'power', on: false });          // only for the battery
+ *   dispatch({ type: 'battery' });                   // only in a project with a battery, and not necessary for the stars
  *   dispatch({ type: 'finish' });                    // 3 stars
  */
 import type { Action, Pt } from '../contract';
 import { getPart } from '../data/parts';
 import { needList } from '../game/market';
-import { badJoint, goodJoint, solderAll, type BadKind } from '../sim/bots';
+import { DESOLDERED } from '../game/session';
+import { badJoint, goodJoint, solderAll, wickJoint, type BadKind } from '../sim/bots';
 import type { Game } from './game';
 import { TOUCH_OFFSET } from './input';
 
@@ -60,6 +64,16 @@ export function createDebug(host: DebugHost) {
     const g = game(), v = g.view(), pads = g.project.board.pads.filter((p) => p.slot === ref);
     return !!ref && !!v.placed[ref] && pads.every((p) => { const j = v.world?.joints[p.id]; return j?.phase === 'solid' && j.solder > 0; });
   };
+  /** Take the solder off the joints of a part with flux, braid and the iron, in a project where the solder comes off first. */
+  const desolder = (ref: string) => {
+    const g = game();
+    if (!g.project.rules?.desolderFirst || !g.view().world) return;
+    const held = g.project.board.pads.filter((p) => p.slot === ref && world().joints[p.id].solder >= DESOLDERED * world().joints[p.id].target);
+    if (!held.length) return;
+    toSolder();
+    g.silently(() => { for (const p of held) wickJoint(world(), p.id, DESOLDERED / 2); world().ironHome(); });
+    g.dispatch({ type: 'phase', phase: 'place' });
+  };
   /** Put the correct part in these places, in the correct direction. */
   const placeIn = (mount: 'solder' | 'plug') => {
     const g = game();
@@ -68,9 +82,11 @@ export function createDebug(host: DebugHost) {
       if (s.mount !== mount) continue;
       const have = g.view().placed[s.ref];
       if (have?.partId === s.answer && !g.view().world?.partHeat[s.ref]?.damaged) {
-        if (have.flipped) g.dispatch({ type: 'turn', ref: s.ref });
+        if (have.flipped) { desolder(s.ref); g.dispatch({ type: 'turn', ref: s.ref }); }
+        if (g.view().placed[s.ref].flipped) throw new Error(`Cannot turn ${s.ref}: ${g.view().prompt}`);
         continue;
       }
+      if (have) desolder(s.ref);
       if (have) g.dispatch({ type: 'unplace', ref: s.ref });
       g.dispatch({ type: 'place', ref: s.ref, partId: s.answer, flipped: false });
       if (!g.view().placed[s.ref]) throw new Error(`Cannot place ${s.ref}: ${g.view().prompt}`);
@@ -95,7 +111,8 @@ export function createDebug(host: DebugHost) {
           solder: round(j.solder), target: round(j.target), phase: j.phase, wetPad: round(j.wetPad), wetLead: round(j.wetLead),
           padC: round(j.padC, 10), leadC: round(j.leadC, 10), lifted: j.lifted, trimmed: j.trimmed,
         }])) : {},
-        bridges: w?.bridges ?? [], reports: late && w ? w.reports() : null,
+        bridges: w?.bridges ?? [], progress: v.progress ?? null, plug: v.plug ?? null, removing: v.removing ?? null, repair: v.repair ?? null, untrimmed: v.untrimmed ?? [], seen: v.seen ?? [], inputs: v.inputs ?? {},
+        reports: late && w ? w.reports() : null,
         meter: v.meter, power: v.power, score: v.score, habits: v.habits,
       }));
     },
@@ -121,6 +138,8 @@ export function createDebug(host: DebugHost) {
     /** Lose the graphics context, to test the message. */
     loseContext() { game().stage.renderer.forceContextLoss(); },
     bot: {
+      /** Actions that move each control of the board, for example a slide switch, to its position 1. Send them in the test phase. */
+      inputs: (): Action[] => (game().project.inputs ?? []).map((i) => ({ type: 'input', ref: i.ref, value: 1 })),
       /** Buy one correct part for each line of the list. */
       buyAnswers() {
         const g = game(), { project } = g;

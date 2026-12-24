@@ -6,6 +6,7 @@ import {
   BufferGeometry, CatmullRomCurve3, CircleGeometry, Float32BufferAttribute, Group, Matrix4, Mesh, Quaternion, Shape, TubeGeometry, Vector3,
 } from 'three';
 import type { BoardDef } from '../contract';
+import { rotate } from '../sim/footprints';
 import type { Mats, Stage } from './api';
 import { Bag, at, box, can, circleHole, decal, lathe, rbox, rectShape, slab, text, type P3 } from './parts/geo';
 import { SNAP_9V } from './parts/leads';
@@ -77,7 +78,7 @@ function blade(P: number[], I: number[]): BufferGeometry {
 export const BATTERY_9V = { W: 26.5, D: 17.5, H: 46.4 };
 
 export interface BatteryPose {
-  /** World position and rotation for the group of the 'battery-9v' load. The battery lies with its label up and its contacts in the snap. */
+  /** World position and rotation for the group of the load. A 9 V battery lies with its label up and its contacts in the snap. */
   position: Vector3;
   quaternion: Quaternion;
   /** Middle of the battery, and the height of its lower face above the bench: a block of this height supports it. */
@@ -140,9 +141,28 @@ function coinCell(mats: Mats, bag: Bag): void {
  */
 export const LIPO_WIRE_X = { red: 1, black: -1 };
 
+/** Distance from the middle of the pouch cell to the middle of a connector whose shell holds the plug, mm. */
+const LIPO_REACH = 38;
+/** Size of the pouch cell: width, length away from the board, and height, mm. */
+export const LIPO = { W: 12, L: 20, T: 4 };
+
+/**
+ * Pose of the pouch cell (the 'lipo' load) whose plug is in the connector of slot `ref`. The top side of the board must be up.
+ * gap: distance between the plug and its place in the connector, mm. 0 is connected. The cell lies at the height of the
+ * board: a block of height `rest` below `centre` supports it, as for the 9 V battery.
+ */
+export function lipoPose(stage: Pick<Stage, 'toWorld'>, board: BoardDef, ref: string, gap = 0): BatteryPose {
+  const slot = board.slots.find((s) => s.ref === ref);
+  if (!slot) throw new Error(`Slot ${ref} does not exist`);
+  // The connector opens toward the back of its footprint.
+  const o = rotate({ x: 0, z: -1 }, slot.rot), back = stage.toWorld({ x: slot.x + o.x, z: slot.z + o.z }).sub(stage.toWorld(slot)).normalize();
+  const position = stage.toWorld(slot, 0.4).addScaledVector(back, LIPO_REACH + gap);
+  return { position, quaternion: new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.atan2(back.x, back.z)), centre: position.clone().setY(position.y + LIPO.T / 2), rest: position.y };
+}
+
 function lipo(mats: Mats, bag: Bag): void {
   // 40 mAh pouch: 12 x 20 x 4 mm, with its protection board under yellow tape and a PH plug on the wires.
-  const W = 12, L = 20, T = 4;
+  const { W, L, T } = LIPO;
   bag.add(mats.paint(0xc6cad0), 'body', rbox(W, T, L - 3, 0.7, 0, T / 2, 1.5, 3), slab(rectShape(W + 0.7, L - 2.4, 0.5), 0.25, T / 2 - 0.12, 0).translate(0, 0, 1.4));
   bag.add(mats.plastic(0xd9a520, 0.7), 'body', rbox(W - 0.4, 2.4, 3.6, 0.5, 0, T / 2, -L / 2 + 1.6, 2), box(W - 2, 0.05, 2.5, 0, T + 0.01, -L / 2 + 4.2));
   decal(bag, W - 1.5, 9, (c, w) => {

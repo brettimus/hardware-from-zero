@@ -7,6 +7,7 @@ import type { Action, JointReport, PadDef, PartType, SessionView, SlotDef } from
 import { LIQUIDUS } from '../contract';
 import { formatYuan, getPart } from '../data/parts';
 import { h, s } from '../../widgets/lib.js';
+import { namePanel } from './shell';
 
 export type Dispatch = (a: Action) => void;
 export interface Panel { update(view: SessionView): void; destroy(): void }
@@ -24,13 +25,14 @@ export function partInfo(id: string | undefined): PartType | null {
 export const slotOrder = (view: SessionView): SlotDef[] => view.project.board.slots;
 export const padLabel = (pad: PadDef): string => `${pad.slot} pad ${pad.index}`;
 
-type IconName = 'good' | 'usable' | 'rework' | 'look' | 'none' | 'flag' | 'radio';
+type IconName = 'good' | 'usable' | 'rework' | 'look' | 'none' | 'dot' | 'flag' | 'radio';
 const ICONS: Record<IconName, string[]> = {
   good: ['M3 8.5 6.5 12 13 4.5'],
   usable: ['M8 2.5 14 13.5H2Z', 'M8 6.5v3.4', 'M8 11.6v.2'],
   rework: ['M4 4l8 8', 'M12 4l-8 8'],
   look: ['M1.5 8C4.5 3.2 11.5 3.2 14.5 8 11.5 12.8 4.5 12.8 1.5 8Z', 'M8 6.4a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 1 0 0-3.2'],
   none: ['M4 8h8'],
+  dot: ['M8 5.4a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 1 0 0-5.2'],
   flag: ['M8 2.2a5.8 5.8 0 1 0 0 11.6 5.8 5.8 0 1 0 0-11.6', 'M8 5v3.6', 'M8 10.8v.2'],
   radio: ['M8 13V8', 'M5.2 10.2a4 4 0 1 1 5.6 0', 'M3 12a7 7 0 1 1 10 0'],
 };
@@ -171,6 +173,7 @@ export function chapterLinks(chapters: { slug: string; label: string }[]): HTMLE
 // --------------------------------------------------------------------- brief
 
 export function createBrief(root: HTMLElement, dispatch: Dispatch): Panel {
+  namePanel(root, 'Read the order');
   const el: HTMLElement = h('div', { class: 'sbp' });
   root.append(el);
   const draw = section(el);

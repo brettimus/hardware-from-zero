@@ -1,4 +1,5 @@
 import { LIQUIDUS, type Action, type SessionView, type TipKind, type TipState } from '../contract';
+import { tipIsDirty } from '../game/coach';
 import { el, gameButton, setAttr, setHidden, setText } from './shell';
 
 export const TEMP_MIN = 250;
@@ -7,31 +8,38 @@ const TEMP_STEP = 10;
 /** Right end of the heat bars, in °C. */
 const HEAT_MAX = 350;
 
-export type TipCondition = 'clean' | 'dry' | 'oxidised' | 'blob';
+/** Three steps of the tip in use: clean, soon, now. Wiped: clean metal with no solder on it. Blob: old solder hangs on the tip. */
+export type TipCondition = 'clean' | 'soon' | 'now' | 'wiped' | 'blob';
 
 const CONDITION: Record<TipCondition, { name: string; short: string; advice: string; fix: 'wipe' | 'tin' | null }> = {
   clean: { name: 'Clean and tinned', short: 'Clean', advice: 'Ready to use.', fix: null },
-  dry: { name: 'Dry', short: 'Dry', advice: 'Tin it. A thin film of solder carries the heat.', fix: 'tin' },
-  oxidised: { name: 'Oxidised', short: 'Oxidised', advice: 'Black oxide blocks the heat. Wipe the tip, then tin it.', fix: 'wipe' },
+  soon: { name: 'Getting dark', short: 'Darker', advice: 'Wipe and tin the tip soon.', fix: 'wipe' },
+  now: { name: 'Dark and dry', short: 'Dark', advice: 'Black oxide blocks the heat. Wipe and tin the tip now.', fix: 'wipe' },
+  wiped: { name: 'Wiped, not tinned', short: 'Dry', advice: 'Tin it now. A thin film of solder carries the heat.', fix: 'tin' },
   blob: { name: 'Carrying a blob', short: 'Blob', advice: 'Old solder is on the tip. Wipe it off.', fix: 'wipe' },
 };
+
+/** Oxide at which the card asks for tip care, before the tip is dark. */
+const SOON = 0.25;
 
 /** The first condition that the player must correct. */
 export function tipCondition(tip: TipState): TipCondition {
   if (tip.blob > 0.12) return 'blob';
-  if (tip.oxide > 0.45) return 'oxidised';
-  if (tip.tinned < 0.35) return 'dry';
+  if (tipIsDirty(tip)) return 'now';
+  if (tip.oxide > SOON) return 'soon';
+  if (tip.tinned < 0.35) return 'wiped';
   return 'clean';
 }
 
 /** The tip points down. The metal colours are the same in both themes, because they show a real object. */
 function tipDrawing(kind: TipKind, c: TipCondition): string {
   const working = kind === 'chisel' ? 'M16 28h16v14l-4 13h-8l-4-13z' : 'M16 28h16v8l-6 18q-2 3-4 0l-6-18z';
-  const fill = { clean: '#dfe3ea', dry: '#a98f7c', oxidised: '#2b2a30', blob: '#b9bfca' }[c];
+  const fill = { clean: '#dfe3ea', soon: '#8a6f5c', now: '#2b2a30', wiped: '#b7b3b0', blob: '#b9bfca' }[c];
   const extra = {
     clean: '<path d="M20.5 31v9l2 7" stroke="#fff" stroke-width="2.2"/>',
-    dry: '<path d="M20 33h5M22 39h6M22 45h4" stroke="#735d4d" stroke-width="1.2"/>',
-    oxidised: '<path d="M20 32h1M27 34h1M23 38h1M26 43h1M22 45h1M25 49h1" stroke="#8d8692" stroke-width="2.2"/>',
+    soon: '<path d="M20 33h5M22 39h6M22 45h4" stroke="#4e3b2f" stroke-width="1.2"/>',
+    now: '<path d="M20 32h1M27 34h1M23 38h1M26 43h1M22 45h1M25 49h1" stroke="#8d8692" stroke-width="2.2"/>',
+    wiped: '<path d="M20 33h5M22 39h6M22 45h4" stroke="#8d8782" stroke-width="1.2"/>',
     blob: '<circle cx="24" cy="50" r="8.5" fill="#dfe3ea" stroke="#4d5162" stroke-width="1.5"/><path d="M20 48a4.5 4.5 0 0 1 4-3" stroke="#fff" stroke-width="2"/>',
   }[c];
   return `<svg viewBox="0 0 48 62" aria-hidden="true" focusable="false" fill="none" stroke-linecap="round" stroke-linejoin="round">

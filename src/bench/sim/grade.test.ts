@@ -32,7 +32,7 @@ describe('gradeJoint', () => {
 
   it('does not blame the temperature when the lead was hot enough', () => {
     const r = grade({ wetLead: 0.2, peakLeadC: 290 });
-    expect(r.cause).toContain('live flux');
+    expect(r.cause).toContain('fresh flux');
     expect(r.fix).toContain('Add flux');
   });
 
@@ -51,9 +51,36 @@ describe('gradeJoint', () => {
     expect(grade({ solder: 2.8 }).cause).toContain('200%');
   });
 
-  it('asks only long leads to be cut', () => {
-    expect(grade({ trimmed: false })).toMatchObject({ defect: 'untrimmed', grade: 'usable', electrical: 'ok' });
-    expect(grade({ trimmed: false }, { needsTrim: false }).defect).toBeNull();
+  it('a long lead is information only: it changes neither the grade, the score nor the first cause', () => {
+    expect(grade({ trimmed: false })).toMatchObject({
+      defect: null, defects: ['untrimmed'], grade: 'good', score: grade({}).score, electrical: 'ok',
+      cause: 'Good joint. The lead is still long.', fix: 'Cut the lead close to the top of the solder.',
+    });
+    expect(grade({ trimmed: false }, { needsTrim: false }).defects).toEqual([]);
+    const { defects, ...long } = grade({ trimmed: false, wetLead: 0.1 });
+    expect(defects).toEqual(['cold-lead', 'untrimmed']);
+    expect(long).toEqual((({ defects: _, ...r }) => r)(grade({ wetLead: 0.1 })));
+  });
+
+  it('more than 140% of the target is too much, and the text gives the shape', () => {
+    expect(grade({ solder: 1.4 * 1.38 }).grade).toBe('good');
+    const r = grade({ solder: 1.4 * 1.6 });
+    expect(r).toMatchObject({ grade: 'usable', defect: 'excess' });
+    expect(r.cause).toBe('Too much solder: 160% of the amount that this joint needs. The sides do not curve inward, so you cannot see if it covers the pad.');
+    expect(grade({ solder: 1.4 * 2.2 }).cause).toContain('round ball');
+  });
+
+  it('blames a dark or dry tip that touched the joint well and did not heat it', () => {
+    const dark = { tipOxide: 0.9, tipTinned: 0, tipK: 0.9 };
+    const none = grade({ solder: 0, contactS: 8, heatPadC: 117, ...dark }, { help: { tools: ['solder'], freeRetry: true } });
+    expect(none).toMatchObject({ defect: 'no-solder', cause: 'The tip was dark with oxide, so it passed little heat. The pad reached 117 °C. This solder melts at 217 °C.' });
+    expect(none.fix).toMatch(/^Wipe the tip, and then tin it\./);
+    const cold = { wetLead: 0, peakLeadC: 190 };
+    expect(grade({ ...cold, ...dark }).cause).toMatch(/^The tip was dark with oxide.*The lead reached 190 °C/);
+    expect(grade({ ...cold, ...dark, tipOxide: 0.1 }).cause).toMatch(/^The tip was dry/);
+    // On the pad only, the place of the tip is the cause.
+    expect(grade({ ...cold, ...dark, tipK: 0 }).cause).toBe('The lead reached 190 °C. This solder melts at 217 °C.');
+    expect(grade({ ...cold, tipOxide: 0.1, tipTinned: 0.9, tipK: 0.9 }).cause).toMatch(/^The lead/);
   });
 
   it('keeps score and grade consistent, and always names a cause below good', () => {

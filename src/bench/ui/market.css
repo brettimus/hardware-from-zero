@@ -4,6 +4,7 @@
 .mk h3 { font-size: 1.05rem; }
 .mk button { min-height: 44px; scroll-margin-block: 1rem 10rem; }
 .mk-cols { flex: 1; width: 100%; max-width: 88rem; margin-inline: auto; padding: 1rem; display: grid; gap: 2rem; align-items: start; }
+.mk :is(.mk-buy, .mk-back):focus-visible { border-radius: 6px; }
 
 /* parts list */
 .mk-order { color: var(--soft); }
@@ -19,7 +20,8 @@
 .mk-got { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.4rem; font-size: 0.92rem; }
 .mk-link { background: none; border: 0; padding: 0.3rem 0; color: var(--mat); text-decoration: underline; text-underline-offset: 0.18em; font-size: 0.92rem; }
 .mk-emergency { flex-basis: 100%; background: var(--yellow); color: #1a1b3a; padding: 0.7rem 0.9rem; border-radius: 4px; font-size: 0.95rem; }
-.mk-emergency .btn { color: #1a1b3a; border-color: #1a1b3a; background: none; }
+.mk-emergency .btn { color: #1a1b3a; border-color: #1a1b3a; }
+.mk .mk-emergency .btn:hover { background: #ffffff66; }
 .mk-emergency .mk-link { color: #1a1b3a; }
 .mk-emergency :focus-visible { outline-color: #1a1b3a; }
 .mk-given, .mk-extra { margin-top: 0.8rem; }
@@ -76,6 +78,8 @@ button.mk-tray:hover { filter: brightness(1.05); }
 .mk-look { width: min(52rem, 94vw); max-height: 90vh; max-height: 90dvh; padding: 0; border: 2px solid var(--ink); border-radius: 8px; background: var(--paper); color: var(--ink); overflow: auto; }
 .mk-look::backdrop { background: #14152c99; }
 .mk-look header { position: sticky; top: 0; z-index: 1; background: var(--paper); display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.8rem 1.2rem; border-bottom: 1px solid var(--line); }
+.mk-look footer { position: sticky; bottom: 0; z-index: 1; display: flex; align-items: center; justify-content: flex-end; gap: 1rem; padding: 0.6rem 1.2rem; background: var(--paper); border-top: 1px solid var(--line); }
+.mk-look footer .mk-buy { flex: none; padding-inline: 1.1rem; }
 .mk-look-body { display: grid; gap: 1.4rem; padding: 1.2rem; }
 .mk-look-body > div { min-width: 0; }
 .mk-look-body p + p, .mk-look-body h3 + p { margin-top: 0.4rem; }

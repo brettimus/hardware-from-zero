@@ -31,7 +31,7 @@ export function repairFaults(seed: number): { faults: RepairFault[]; preset: Non
   const bridges: BridgeState[] = [];
   if (faults.includes('bridge')) {
     const [a, b] = pick(BRIDGES);
-    for (const id of [a, b]) joints[id].solder = target[id] * 1.5;
+    for (const id of [a, b]) joints[id].solder = target[id] * 1.3;
     bridges.push({ a, b, solder: target[a] * 0.4 });
   }
   if (faults.includes('cold-joint')) {
@@ -59,7 +59,7 @@ export function makeRepairProject(seed: number): ProjectDef {
       'Each time you heat a pad, you can damage it.',
       'A socket protects the IC. Take the IC out before you heat the socket.',
     ],
-    story: 'A customer soldered this blinker at home. The parts are the correct types, but the board does not work. Find the three faults, and repair only what is wrong. Before you heat a joint of the socket, take the IC out of the socket. Heat can damage it. Push it in again before the test.',
+    story: 'A customer soldered this blinker at home. The parts are the correct types, but the board does not work. Find the three faults, and repair only what is wrong. A part with solder on its joints does not come out: to turn a part, first remove the solder from both of its joints with flux, braid and the iron. Before you heat a joint of the socket, take the IC out of the socket. Heat can damage it. Push it in again after the last joint of the socket is repaired.',
     chapters: [
       { slug: 'bench-and-safety', label: 'Your bench and safety' },
       { slug: 'ordering-and-bring-up', label: 'Ordering and first power-on' },
@@ -68,16 +68,17 @@ export function makeRepairProject(seed: number): ProjectDef {
     supply: { volts: 9, limitMa: 100, label: '9 V, as from a 9 V battery' },
     schematic: blinkerSchematic(false), shop: null,
     preset: repairFaults(seed).preset,
+    rules: { desolderFirst: true },
     tools: ['solder', 'flux', 'braid', 'cutters', 'meter'],
     tips: ['conical', 'chisel'],
     help: { heatView: 'replay', freeRetry: false },
     coach: [
-      { id: 'repair-inspect', when: 'first-inspect', text: 'Look at every joint first. Search for a bridge, a gap round a lead (the metal leg of a part), and a joint with too little solder.' },
-      { id: 'repair-start', when: 'start-solder', text: 'Check the direction of D1 and C1 on the top side before you heat anything. Take U1 out of its socket before you heat the socket.' },
+      { id: 'repair-inspect', when: 'first-inspect', text: 'Compare D1 and C1 with the + marks. Then look at every joint for a bridge, a gap round the lead (metal leg), or too little solder.' },
+      { id: 'repair-start', when: 'start-solder', text: 'Take U1 out of its socket before you heat the socket. To turn a part, first remove the solder from both joints: flux, braid, iron.' },
       { id: 'repair-contact', when: 'old-joint-no-flux', text: 'This joint has old solder with no fresh flux. Use the flux pen on it before you heat it.' },
       { id: 'repair-dirty', when: 'tip-dirty', text: 'The tip is dark with oxide. Wipe it, and then tin it.' },
       { id: 'repair-bad', when: 'first-bad-joint', text: 'Read the cause on the result card. Let the pad cool before you heat it again, because too much heat lifts the pad from the board.' },
-      { id: 'repair-before', when: 'before-power', text: 'A reversed capacitor can smoke. Before you switch the power on, check C1, check that U1 is in its socket, and measure from VCC to GND.' },
+      { id: 'repair-before', when: 'before-power', text: 'Check that U1 is in its socket, with its notch at the notch in the print. Then measure from VCC to GND. The meter must not keep beeping.' },
       { id: 'repair-fail', when: 'power-fail', text: 'Switch the power off. Repair one fault, and then test again.' },
       { id: 'repair-ok', when: 'power-ok', text: 'The blinker works. Tap the board. A joint with too little solder can still fail.' },
     ],

@@ -73,8 +73,14 @@ export interface Stage {
    * `keepSide`: the camera keeps its present angles, for a view that moves with the pointer. It has no effect when the preset changes.
    */
   setView(view: ViewId, focus?: Pt | null, immediate?: boolean, keepSide?: boolean): void;
+  /** Camera angles in degrees for all near views, from the next setView() on. Null: the stage chooses them. */
+  setAngles(a: { yaw: number; pitch: number } | null): void;
   /** Turn the board over, with an animation unless immediate. */
   setSide(side: Side, immediate?: boolean): void;
+  /** True while the board turns from one side to the other. The app ignores board presses during this time. */
+  readonly turning: boolean;
+  /** Dim the room light so that LEDs and other lights on the board are clear. 0 = normal light, 1 = darkest (about 35% of the normal light). Eased over about 0.4 s. */
+  setDim(level: number): void;
   /** Screen point to board point on the visible surface. Null when the ray misses the board plane by more than a 15 mm margin. */
   pick(clientX: number, clientY: number): Pt | null;
   /** World position of a board point on the visible surface, `lift` mm above it. */

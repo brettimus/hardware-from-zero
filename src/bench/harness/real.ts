@@ -6,6 +6,10 @@
  *   tools=1 (iron on the focus joint, wire feeding)   tool=flux|braid|cutters|meter (that tool on the focus joint)   tip=conical|chisel
  *   hover=1 (iron in the air above the place where pad and lead meet)   battery=1 (loads of the board, connected, with side=top)
  *   dab=<0..1> or snip=<0..1> (part of the motion)   wait=1 (iron down, wire not feeding)
+ *   led=<0..1> (light every LED with this brightness)   radio=1 (the radio sends)   dim=<0..1> (room light)   s1=0|1 (lever of the slide switch)
+ *   ghost=<ref> (this part as a preview)   turned=<ref> (this part the wrong way round)   oxide=<0..1> with tools=1 or hover=1
+ *   empty=<pad,pad> (no solder on these)   bridge=<pad>-<pad>,... with amount=<mm³> (solder between pads)
+ *   yaw=, pitch= (other camera angles, degrees)
  *   flip=<0..1> (pose of the board during a flip)   bw=, bh= (empty board of another size, for the holder)
  */
 import { BoxGeometry, Mesh } from 'three';
@@ -16,7 +20,7 @@ import type { ViewId } from '../render/api';
 import { buildBoard } from '../render/board';
 import { createFx } from '../render/fx';
 import { createJointViews } from '../render/joints';
-import { batteryPose, buildLoad } from '../render/loads';
+import { batteryPose, buildLoad, LIPO, lipoPose } from '../render/loads';
 import { buildPart, COIN_SEAT_Y, type PartView } from '../render/parts';
 import { createStage, type TurnableStage } from '../render/stage';
 import { createTools } from '../render/tools';
@@ -43,15 +47,22 @@ export async function mount(root: HTMLElement, q: URLSearchParams): Promise<void
   if (q.get('solder') !== '0' && !project.preset) solderAll(world);
   if (on('fixed')) solderAll(world);
   for (const id of badOn) { world.resetJoint(id); world.wipe(); world.tin(); badJoint(world, id, bad!); }
+  // bridge=<pad>-<pad>,...: solder between pads, also when one of them has no solder of its own (empty=<pad,pad>).
+  for (const id of (q.get('empty') ?? '').split(',').filter(Boolean)) world.resetJoint(id);
   world.ironHome();
   wait(world, 5);
+  for (const b of (q.get('bridge') ?? '').split(',').filter(Boolean)) { const [a, c] = b.split('-'); world.bridges.push({ a, b: c, solder: num('amount', 0.15) }); }
 
   stage.boardRoot.add(buildBoard(board, stage.mats).group);
   const parts: Record<string, PartView> = {};
   if (q.get('parts') !== '0') for (const p of placed) {
     const slot = board.slots.find((s) => s.ref === p.ref)!, v = (parts[p.ref] = buildPart(getPart(p.partId), slot, board, stage.mats));
-    v.setFlipped(p.flipped);
-    slot.pads.forEach((id, i) => v.setTrimmed(i + 1, world.joints[id].trimmed));
+    v.setFlipped(p.flipped !== (q.get('turned') === p.ref));
+    if (q.get('ghost') === p.ref) v.setGhost(true);
+    if (q.get('led') && getPart(p.partId).kind === 'led') v.setOutput({ kind: 'led', ref: p.ref, on: true, brightness: num('led', 1) });
+    if (on('radio')) v.setOutput(getPart(p.partId).kind === 'sensor' ? { kind: 'wave', ref: p.ref, ok: true, bpm: 70 } : { kind: 'radio', ref: p.ref, advertising: true });
+    if (q.get('s1')) v.setInput?.(num('s1', 0) as 0 | 1);
+    if (q.get('ghost') !== p.ref) slot.pads.forEach((id, i) => v.setTrimmed(i + 1, world.joints[id].trimmed));
     v.tick(0);
     stage.boardRoot.add(v.group);
   }
@@ -65,8 +76,9 @@ export async function mount(root: HTMLElement, q: URLSearchParams): Promise<void
       const block = new Mesh(new BoxGeometry(16, pose.rest, 20), stage.mats.plastic(0x2a2c30, 0.7));
       block.position.set(pose.centre.x, pose.rest / 2, pose.centre.z); block.castShadow = block.receiveShadow = true; stage.scene.add(block);
     } else if (s.package === 'jst-ph-2') {
-      // The same place as in app/scene.ts for a connector at rot 180.
-      const v = buildLoad('lipo', stage.mats), p = stage.toWorld(s); v.group.position.set(p.x, p.y + 0.4, p.z + 38); stage.scene.add(v.group);
+      const v = buildLoad('lipo', stage.mats), pose = lipoPose(stage, board, s.ref, num('gap', 0)); v.group.position.copy(pose.position); v.group.quaternion.copy(pose.quaternion); stage.scene.add(v.group);
+      const block = new Mesh(new BoxGeometry(LIPO.W - 2, pose.rest, LIPO.L - 4), stage.mats.plastic(0x2a2c30, 0.7));
+      block.position.set(pose.centre.x, pose.rest / 2, pose.centre.z); block.castShadow = block.receiveShadow = true; stage.scene.add(block);
     } else if (s.package === 'coin-holder') { const v = buildLoad('coin-cell', stage.mats); v.group.position.set(0, COIN_SEAT_Y, 0); parts[s.ref].group.add(v.group); }
   }
 
@@ -76,7 +88,7 @@ export async function mount(root: HTMLElement, q: URLSearchParams): Promise<void
   const heatView = on('heat');
   const events: SimEvent[] = [];
   const view = () => ({
-    iron: world.iron as IronState, tip: world.tip, feed: world.feed as FeedState, tool, hand: tool === 'solder' && !world.feed.active ? 'iron' as const : 'tool' as const,
+    iron: world.iron as IronState, tip: q.get('oxide') ? { ...world.tip, oxide: num('oxide', 0), tinned: Math.max(0, 1 - 2 * num('oxide', 0)) } : world.tip, feed: world.feed as FeedState, tool, hand: tool === 'solder' && !world.feed.active ? 'iron' as const : 'tool' as const,
     aim: on('hover') ? { x: world.iron.x, z: world.iron.z } : on('tools') || q.get('tool') ? { x: focus.x, z: focus.z } : null, braidOn: world.braidOn, board, meter: tool === 'meter' ? { a: focus.id, b: null } : { a: null, b: null },
   });
   const step = (dt: number) => {
@@ -107,10 +119,18 @@ export async function mount(root: HTMLElement, q: URLSearchParams): Promise<void
     if (q.get('snip')) { tools.snip(); for (let i = 0; i < num('snip', 0.5) * 0.24 * 120; i++) step(1 / 120); }
   } else for (let i = 0; i < 4; i++) step(1 / 60);
 
+  stage.setDim(num('dim', 0));
   stage.setView((q.get('view') ?? 'board') as ViewId, focus ? { x: focus.x, z: focus.z } : null, true);
   if (q.get('mag')) { stage.camera.zoom = num('mag', 1); stage.camera.updateProjectionMatrix(); }
   if (q.get('flip')) (stage as TurnableStage).setTurn(num('flip', 0.5));
   stage.renderNow();
+  if (q.get('pitch')) {
+    // The stage still has one frame to draw, and that frame sets its own angles.
+    for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+    const c = stage.camera, at = stage.toWorld(focus, 2), d = c.position.distanceTo(at), a = (num('yaw', 0) * Math.PI) / 180, b = (num('pitch', 50) * Math.PI) / 180;
+    c.position.set(at.x + d * Math.sin(a) * Math.cos(b), at.y + d * Math.sin(b), at.z + d * Math.cos(a) * Math.cos(b)); c.lookAt(at); c.updateMatrixWorld();
+    stage.renderer.render(stage.scene, c);
+  }
 
   /** Numbers for the report: frame cost, CPU time and joint grades. */
   const info = () => {

@@ -5,10 +5,10 @@
  * The 5 V supply and the test computer connect to test pads (probe points) with clips. The board has no
  * connector: all joints are on the top side, and the only surface-mount connector is the battery connector.
  *
- * regulatorCheck() and busFault() are also used by ring.ts.
+ * regulatorCheck(), checkBus() and pullNote() are also used by ring.ts.
  */
 import type { CircuitCtx, OutputState, ProjectDef, Symptom, TestResult } from '../contract';
-import { formatOhms, ledBrightness, results } from '../sim/circuit';
+import { REVERSED_VOLTS, formatOhms, ledBrightness, results } from '../sim/circuit';
 import { boardBuilder } from '../sim/footprints';
 import { Sheet, extraNotes, faultOf } from './switch';
 
@@ -24,6 +24,8 @@ export interface RailCheck {
   symptom: Symptom | null;
   /** True when the supply reaches its current limit. */
   limited: boolean;
+  /** Voltage of the supply while it is in current limit. Undefined: a direct short. */
+  limitVolts?: number;
   smoke: boolean;
 }
 
@@ -43,7 +45,7 @@ export function regulatorCheck(ctx: CircuitCtx, ref: string, input: string, inpu
     return rail(0, '0 V', {
       text: `The supply goes into current limit, and ${ref} gets hot.`, area: `Look at the direction of ${ref}.`,
       cause: `${ref} is the wrong way round. Its input is at ground and its ground lead is at the supply. The part is destroyed. Fit a new one with its dot at the dot on the board.`, refs: [ref],
-    }, { limited: true, smoke: true });
+    }, { limited: true, limitVolts: REVERSED_VOLTS, smoke: true });
   }
   if (ctx.shorted(input, '3V3')) {
     return rail(inputVolts, `${inputVolts.toFixed(1)} V`, {
@@ -96,10 +98,52 @@ export interface BusParts {
   controller: string | null;
   /** Name for the reader in the text, for example 'The test computer'. */
   reader: string;
+  /** The sensor that this board needs. */
+  want: SensorModel;
 }
 
-/** First reason why the sensor gives no answer on the I2C bus. Null: the bus works. The rail must be good. */
-export function busFault(ctx: CircuitCtx, bus: BusParts): Symptom | null {
+type SensorModel = 'temp' | 'ppg';
+/** Address, name and print of each sensor board. Two boards of one shape can have different functions. */
+export const SENSORS: Record<SensorModel, { address: string; name: string; print: string }> = {
+  temp: { address: '0x48', name: 'temperature sensor', print: 'TEMP' },
+  ppg: { address: '0x57', name: 'pulse sensor', print: 'PULSE' },
+};
+
+export interface BusCheck {
+  /** I2C address that answers, or null. The address belongs to the board that is really fitted. */
+  address: string | null;
+  /** First reason why the correct sensor gives no answer. Null: the bus works, and the sensor is the correct one. */
+  fault: Symptom | null;
+}
+
+/** What the reader finds on the I2C bus. The rail must be good. */
+export function checkBus(ctx: CircuitCtx, bus: BusParts): BusCheck {
+  const fault = busFault(ctx, bus);
+  if (fault) return { address: null, fault };
+  const model = ctx.part(bus.sensor)!.type.props?.model as SensorModel;
+  const [found, want] = [SENSORS[model], SENSORS[bus.want]];
+  if (model === bus.want) return { address: found.address, fault: null };
+  return {
+    address: found.address,
+    fault: {
+      text: `${bus.reader} finds a device at ${found.address}, but no ${want.name} at ${want.address}.`, area: `Read the print on ${bus.sensor}.`,
+      cause: `${bus.sensor} is a ${found.name}, and this board needs a ${want.name}. The two boards have the same shape, so read the print. Fit the board marked ${want.print}.`, refs: [bus.sensor],
+    },
+  };
+}
+
+/** Text for the I2C address. */
+export const addressText = ({ address, fault }: BusCheck, want: SensorModel): string =>
+  (address === null ? 'none found' : fault ? `${address} found, but this board needs ${SENSORS[want].address}` : `${address} found`);
+
+/** A remark for pull-ups that work but are far from the 4.7 kΩ of the order. */
+export function pullNote(ctx: CircuitCtx, refs: string[]): string {
+  return refs.map((ref) => ({ ref, ohms: ctx.part(ref)!.type.value! })).filter(({ ohms }) => ohms < 2200 || ohms > 10_000)
+    .map(({ ref, ohms }) => ` ${ref} is ${formatOhms(ohms)}, and the order asks for 4.7 kΩ. It works here with little margin.`).join('');
+}
+
+/** First reason why no device answers on the I2C bus. Null: a device answers. */
+function busFault(ctx: CircuitCtx, bus: BusParts): Symptom | null {
   const say = (area: string, cause: string, refs: string[]): Symptom => ({ text: `${bus.reader} finds no sensor.`, area, cause, refs });
 
   if (ctx.shorted('SDA', 'SCL')) {
@@ -195,6 +239,8 @@ const schematic = new Sheet()
 
 /** Smallest LED current that is easy to see, mA. */
 const LED_MIN_MA = 0.5;
+/** The order asks for about 4 mA. Outside this range the summary has a remark. */
+const LED_ORDER: [number, number] = [2, 8];
 
 function evaluate(ctx: CircuitCtx): TestResult {
   const { ok, fail } = results(ctx);
@@ -243,16 +289,17 @@ function evaluate(ctx: CircuitCtx): TestResult {
     }
   }
 
-  const bus = rail.good ? busFault(ctx, { sensor: 'U2', sda: 'R1', scl: 'R2', controller: null, reader: 'The test computer' }) : null;
-  if (bus) symptoms.push(bus);
-  const answer = rail.good && !bus;
-  const outputs: OutputState[] = [railOut, ledOut, answer ? text('U2', 'I2C address', '0x48 found', true) : noAnswer];
+  const bus = rail.good ? checkBus(ctx, { sensor: 'U2', sda: 'R1', scl: 'R2', controller: null, reader: 'The test computer', want: 'temp' }) : null;
+  if (bus?.fault) symptoms.push(bus.fault);
+  const outputs: OutputState[] = [railOut, ledOut, bus ? text('U2', 'I2C address', addressText(bus, 'temp'), !bus.fault) : noAnswer];
   if (rail.smoke) outputs.push({ kind: 'smoke', ref: 'U1' });
-  if (answer) outputs.push(text('U2', 'Temperature', '24.5 °C', true));
+  if (bus?.address) outputs.push(bus.fault ? text('U2', 'Temperature', 'no reading', false) : text('U2', 'Temperature', '24.5 °C', true));
 
   const ma = rail.volts > 0 ? 1.2 + ledMa : 0;
-  if (symptoms.length > 0) return fail(symptoms, outputs, ma, rail.limited);
-  return ok(`The 3.3 V rail is correct, the LED is on, and the sensor answers at address 0x48.${extraNotes(ctx, board.slots, NETS, 'C1')}`, outputs, ma);
+  if (symptoms.length > 0) return fail(symptoms, outputs, ma, rail.limited, rail.limitVolts);
+  const asked = ledMa > LED_ORDER[1] || ledMa < LED_ORDER[0]
+    ? ` R3 is ${formatOhms(ctx.part('R3')!.type.value!)}, so the LED gets ${ledMa.toFixed(ledMa < 10 ? 1 : 0)} mA. The order asks for about 4 mA. Use 330 Ω.` : '';
+  return ok(`The 3.3 V rail is correct, the LED is on, and the sensor answers at address 0x48.${asked}${pullNote(ctx, ['R1', 'R2'])}${extraNotes(ctx, board.slots, NETS, 'C1')}`, outputs, ma);
 }
 
 // ------------------------------------------------------------------- project
@@ -263,7 +310,7 @@ export const sensorProject: ProjectDef = {
   tagline: 'Your first board with parts that lie flat on the copper.',
   lessons: [
     'Small pads need little heat and a very short feed of solder wire.',
-    'Flux helps the solder flow to the metal and stay off the board.',
+    'The solder wire contains flux, which is enough for one clean joint. Use the flux pen for close pads and for each repair.',
     'Check for short circuits with the meter before you connect the power.',
     'Two parts can look the same and do different jobs. Read the code.',
   ],
@@ -302,14 +349,14 @@ export const sensorProject: ProjectDef = {
   tips: ['conical', 'chisel'],
   help: { heatView: 'replay', freeRetry: false },
   coach: [
-    { id: 'start', when: 'start-solder', text: 'These parts lie flat on their pads. Put flux on the pads first. Rest the tip where the bare pad meets the lead (the metal end of the part).' },
+    { id: 'start', when: 'start-solder', text: 'These parts lie flat on their pads. Rest the tip where the bare pad meets the lead (the metal end of the part). The flux in the wire is enough for a clean joint.' },
     { id: 'feed', when: 'first-feed', text: 'A pad of this size needs less than 1 mm³ of solder. Feed for about 1 second at a chip part, and for about half a second at U1. Then take the solder wire away.' },
-    { id: 'close', when: 'close-pads', text: 'The pads of U1 are close together. Use the conical tip or a narrow chisel tip. The chisel tip on this bench is wide. Feed for only about half a second, so that no solder joins two pads.' },
-    { id: 'bad', when: 'first-bad-joint', text: 'Read the cause on the result card. For too much solder, lay braid on the joint, rest the iron on the braid, and lift both together. For too little, add flux and feed a little more.' },
-    { id: 'placed', when: 'placed-all', text: 'Check the directions of U1, U2 and D1 now. The mark on D1 is at its cathode, and the thick line on the board shows where the cathode goes.' },
+    { id: 'close', when: 'close-pads', text: 'These pads are close together. Use the flux pen and the conical tip. Feed for only about half a second, so that no solder joins two pads.' },
+    { id: 'bad', when: 'first-bad-joint', text: 'Read the cause on the result card. For too much solder, add flux, lay braid on the joint, rest the iron on the braid, and lift both together. For too little, add flux and feed a little more.' },
+    { id: 'placed', when: 'placed-all', text: 'Check the directions of U1, U2 and D1 now. The mark on D1 is at its cathode (the negative side) and must be at the thick line on the board, away from the +. Read the print on U2 too.' },
     { id: 'power', when: 'before-power', text: 'Measure 5 V to ground, and then 3.3 V to ground. The meter must not keep beeping. A beep that continues means a short circuit. On a real board, one short beep can be a capacitor that charges.' },
-    { id: 'fail', when: 'power-fail', text: 'Test in order. First the 3.3 V rail (the copper that supplies 3.3 V to the parts), then the LED, then the sensor. A later step cannot work before the earlier one is correct.' },
-    { id: 'works', when: 'power-ok', text: 'The sensor has the address 0x48. A scan of all addresses is a good first test for each new I2C board.' },
+    { id: 'fail', when: 'power-fail', text: 'Switch the power off, and look at the stages in order. First the 3.3 V rail (the copper that supplies 3.3 V to the parts), then the LED, then the sensor. A later step cannot work before the earlier one is correct.' },
+    { id: 'works', when: 'power-ok', text: 'The temperature sensor has the address 0x48. A scan of all addresses is a good first test for each new I2C board.' },
   ],
   evaluate,
 };

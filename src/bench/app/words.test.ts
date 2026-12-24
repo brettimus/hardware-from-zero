@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { JointState, PadDef, SessionView } from '../contract';
-import { inputHint, jointName, jointStateText } from './words';
+import { inputHint, jointName, jointStateText, shortText } from './words';
 
 const view = (o: { phase?: string; prompt: string; down?: boolean; feeding?: boolean; joint?: string | null; tool?: string }) => ({
   phase: o.phase ?? 'solder', prompt: o.prompt, tool: o.tool ?? 'solder', aim: null, selection: { joint: o.joint ?? null, spot: 'both', feedTarget: 'joint' },
@@ -11,7 +11,7 @@ const near = { far: false };
 describe('inputHint', () => {
   it('names the key, the mouse action and the touch action for the same prompt', () => {
     const v = view({ prompt: 'Hold to feed solder wire into the joint.', down: true });
-    expect([inputHint(v, 'keys', near), inputHint(v, 'mouse', near), inputHint(v, 'touch', near)]).toEqual(['hold F', 'hold the button', 'hold on the joint']);
+    expect([inputHint(v, 'keys', near), inputHint(v, 'mouse', near), inputHint(v, 'touch', near)]).toEqual(['hold F', 'hold the button', 'hold just below the joint']);
   });
   it('says nothing while the player must wait', () => {
     expect(inputHint(view({ prompt: 'Wait. The lead is still too cold.', down: true }), 'keys', near)).toBe('');
@@ -41,5 +41,14 @@ describe('jointStateText', () => {
     expect(jointStateText(joint({ phase: 'solid' }))).toBe('soldered');
     expect(jointStateText(joint({ phase: 'solid', lifted: true }))).toBe('the pad is lifted');
     expect(jointStateText(undefined)).toBe('no part');
+  });
+});
+
+describe('shortText', () => {
+  it('keeps full sentences up to the limit', () => {
+    const t = 'The lead reached 150.5 °C. This solder melts at 183 °C. Heat both together.';
+    expect(shortText(t, 60)).toBe('The lead reached 150.5 °C. This solder melts at 183 °C.');
+    expect(shortText(t, 10)).toBe('The lead reached 150.5 °C.');
+    expect(shortText('', 10)).toBe('');
   });
 });

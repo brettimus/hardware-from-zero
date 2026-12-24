@@ -5,6 +5,9 @@ import '../styles/global.css';
 import { site } from '../data';
 
 const { title, description = site.tagline } = Astro.props;
+// Link previews need complete addresses, so the host is fixed here.
+const host = 'https://hardware.boots.lol';
+const fullTitle = title ? `${title} | ${site.title}` : site.title;
 const path = Astro.url.pathname.replace(/\/$/, '') || '/';
 const nav = [
   ['/learn', 'Chapters'],
@@ -23,7 +26,18 @@ const nav = [
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content={description} />
-    <title>{title ? `${title} | ${site.title}` : site.title}</title>
+    <title>{fullTitle}</title>
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={site.title} />
+    <meta property="og:title" content={title ?? site.title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={host + path} />
+    <meta property="og:image" content={`${host}/bench/solder.jpg`} />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="The 3D game Solder Bench: a soldering iron and solder wire touch one of a row of joints." />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <script is:inline>
       try { const t = localStorage.getItem('hardware-notes-theme'); if (t) document.documentElement.dataset.theme = t; } catch {}

@@ -97,7 +97,7 @@ describe('finding 3: wire fed to the tip', () => {
 describe('findings 4 and 11: bridges', () => {
   /** U1.1 with so much solder that it bridges to the bare pad U1.2. */
   const bridged = () => {
-    const w = smdWorld({ props: { U1: { heatLimitC: 260, heatLimitS: 8 } } });
+    const w = smdWorld({ props: { U1: { heatLimitC: 300, heatLimitS: 12 } } });
     hand(w, 'U1.1', { heat: 1, feed: 6, hold: 0.5, cool: 10 });
     expect(w.bridges).toHaveLength(1);
     expect(w.joints['U1.2']).toMatchObject({ solder: 0, phase: 'none' });
@@ -152,7 +152,8 @@ describe('finding 6: repair of a disturbed joint', () => {
   };
   it('needs both surfaces above the liquidus together', () => {
     const w = moved();
-    const r = hand(w, J, { spot: 'pad', heat: 1.55 });
+    // The tip is no longer fresh, so the pad needs a little longer.
+    const r = hand(w, J, { spot: 'pad', heat: 1.85 });
     expect(w.joints[J].peakPadC).toBeGreaterThan(217);
     expect(w.joints[J].peakLeadC).toBeLessThan(217);
     expect(r).toMatchObject({ defect: 'disturbed', grade: 'rework', electrical: 'weak' });

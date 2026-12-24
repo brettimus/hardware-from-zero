@@ -3,7 +3,7 @@ import { ICON, announce, el, focusBoard, gameButton, setAttr, setHidden, setText
 
 /**
  * The coach bubble: one short piece of advice above the prompt line. The player can hide it.
- * In the compact layout it is a strip of one line, with a button that shows all of the text.
+ * In the compact layout it shows two lines, with a button that shows all of a longer text.
  */
 export function createCoach(root: HTMLElement, live?: HTMLElement) {
   const text = el('p');
@@ -22,10 +22,10 @@ export function createCoach(root: HTMLElement, live?: HTMLElement) {
   function setOpen(open: boolean): void {
     bubble.toggleAttribute('data-open', open);
     more.setAttribute('aria-expanded', String(open));
-    more.setAttribute('aria-label', open ? 'Show one line of this advice' : 'Show all of this advice');
+    more.setAttribute('aria-label', open ? 'Show less of this advice' : 'Show all of this advice');
   }
-  /** The button is there only when the line cuts the text. */
-  const fit = () => { if (!bubble.hasAttribute('data-open') && !bubble.hidden) setAttr(bubble, 'data-cut', text.scrollWidth > text.clientWidth + 1 ? '' : null); };
+  /** The button is there only when two lines cut the text. */
+  const fit = () => { if (!bubble.hasAttribute('data-open') && !bubble.hidden) setAttr(bubble, 'data-cut', text.scrollHeight > text.clientHeight + 2 ? '' : null); };
   const sizes = new ResizeObserver(fit);
   sizes.observe(text);
   root.append(bubble);

@@ -99,7 +99,7 @@ export function createTools(stage: Stage, mats: Mats): Tools {
     for (let i = 0; i < n; i++) {
       const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(z, x);
       at[i] = y;
-      edge[i] = 0.5 + 0.22 * Math.sin(a * 3 + y * 1.7) + 0.18 * Math.sin(a * 2 - y * 3.1 + 1.2) + 0.12 * Math.sin(y * 6.3 + a * 5) - smooth(1.5, 7, y) * 0.2;
+      edge[i] = 0.5 + 0.22 * Math.sin(a * 3 + y * 1.7) + 0.18 * Math.sin(a * 2 - y * 3.1 + 1.2) + 0.12 * Math.sin(y * 6.3 + a * 5) + smooth(0.5, 5, y) * 0.12;
       edge[i] = Math.max(0.12, edge[i]);
     }
     geo.setAttribute('color', new BufferAttribute(col, 3));
@@ -319,7 +319,8 @@ export function createTools(stage: Stage, mats: Mats): Tools {
   const probeA = makeProbe('probe-red', 0xc8241c, front(160, 4.4, 19), 5), probeB = makeProbe('probe-black', 0x1b1c20, front(157, 4.4, 33), 2);
 
   // ------------------------------------------------------------------ frame
-  const BARE = new Color(0x9ea2a6), BRIGHT = new Color(0xf0f2f3), OX = new Color(0x1c1410), OX2 = new Color(0x3d2c22);
+  /** Working end: worn plating, fresh solder, and oxide from its first brown film to the black crust. The band starts at BAND_Y mm. */
+  const BARE = new Color(0x8f8f8d), BRIGHT = new Color(0xffffff), OX = new Color(0x0f0a08), OX2 = new Color(0x4a2f1c), BAND_Y = 4.7;
   const c0 = new Color(), c1 = new Color(), c2 = new Color(), pos = new Vector3(), dir = new Vector3();
   let endKey = '';
   const place = (id: string, board: BoardDef): Pt | null => board.probes.find((p) => p.id === id) ?? board.pads.find((p) => p.id === id) ?? null;
@@ -369,20 +370,24 @@ export function createTools(stage: Stage, mats: Mats): Tools {
     if (key !== endKey) {
       endKey = key;
       const ox = clamp(tip.oxide), tin = clamp(tip.tinned) * (1 - ox * 0.8);
-      c0.copy(BARE).lerp(BRIGHT, tin).multiplyScalar(1 - 0.45 * ox);
+      c0.copy(BARE).lerp(BRIGHT, tin).multiplyScalar(1 - 0.5 * ox);
       for (const e of ends) {
         for (let i = 0; i < e.edge.length; i++) {
-          const k = smooth(e.edge[i] - 0.4, e.edge[i] + 0.3, ox * 1.3 - 0.2) * smooth(0, 0.12, ox);
+          // Dark patches start at about 0.2 and join at about 0.7.
+          const k = smooth(e.edge[i] - 0.4, e.edge[i] + 0.25, ox * 1.45 - 0.2) * smooth(0.02, 0.2, ox);
           c1.copy(c0).lerp(c2.copy(OX2).lerp(OX, k), k);
           // Bright working end, then the band, then the dark shaft.
           const y = e.at[i];
-          c1.lerp(c2.copy(BAND_COLD).lerp(BAND_HOT, hot), smooth(2.5, 2.7, y)).lerp(SHAFT, smooth(3.4, 3.7, y));
+          c1.lerp(c2.copy(BAND_COLD).lerp(BAND_HOT, hot), smooth(BAND_Y, BAND_Y + 0.2, y)).lerp(SHAFT, smooth(BAND_Y + 0.9, BAND_Y + 1.2, y));
           e.col[i * 3] = c1.r; e.col[i * 3 + 1] = c1.g; e.col[i * 3 + 2] = c1.b;
         }
         (e.mesh.geometry.attributes.color as BufferAttribute).needsUpdate = true;
       }
       endMat.color.setRGB(1, 1, 1);
-      endMat.roughness = lerp(lerp(0.42, 0.24, tin), 0.92, ox); endMat.metalness = lerp(1, 0.15, ox * ox);
+      // Fresh solder is a wet mirror. Oxide is matt from the start, so the shine goes before the colour is black.
+      const matt = smooth(0.1, 0.65, ox);
+      endMat.roughness = lerp(lerp(0.46, 0.13, tin), 0.95, matt); endMat.metalness = lerp(1, 0.1, matt);
+      endMat.envMapIntensity = mats.steel.envMapIntensity * lerp(1, 1.45, tin * (1 - matt));
     }
     // Carried solder hangs under the tip.
     blob.visible = tip.blob > 0.01;
