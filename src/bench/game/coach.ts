@@ -53,6 +53,8 @@ const CLOSE_GAP = 1;
 export function tipIsDirty(tip: TipState): boolean {
   return tip.oxide > 0.45;
 }
+/** The tip still works, but it needs care soon. On a pad that needs much heat it can be too weak already. */
+export const tipGetsDark = (tip: TipState): boolean => tip.oxide > 0.25;
 
 /** Pads that have a neighbour at a free distance of 1 mm or less. */
 export function closePads(board: BoardDef): ReadonlySet<string> {

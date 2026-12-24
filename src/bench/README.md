@@ -41,7 +41,7 @@ Some fields of `SessionView` drive the interface directly:
 | `focusPart` | The part that the place step is about: the part last placed or turned, or the first part of `repair`. "Check direction" shows it |
 | `card` | The joint whose result card shows and offers "Try again" |
 | `progress` | Joints with solder, joints in total, and the next joint |
-| `seen` | Joints whose result card the player saw. The inspection does not ask about them again |
+| `seen` | Joints whose result card the player saw. The inspection does not ask about them again. In a project with no free retry, the prompt asks for the repair of these joints before the test |
 | `untrimmed` | Joints with a long lead. A long lead does not change the grade, but it costs star 2 |
 | `plug` | The IC that can go into its socket now, or null |
 | `repair` | The parts or the pads (for example `J1.4`) and the text of the first symptom after a failed test. A change of the board clears it |
@@ -96,6 +96,8 @@ Unit tests are next to the code, in files that end in `.test.ts`. `npx vitest ru
 
 `window.__bench` is there when a test robot controls the browser, or with `?debug=1`. A link to a locked project shows the level list. With `debug=1` in the address, or with the setting "Unlock all projects", the link opens the project. `test=1` stops the clock: time moves only with `__bench.step(seconds)`.
 
+The game asks before a link or a reload discards a board with work on it (`app/main.ts`). Playwright accepts the question of the browser when a test has no `dialog` listener.
+
 The bots play a project in this order, in one script:
 
 1. `bot.buyAnswers()` and `bot.placeAnswers()`. A part for a socket stays in the bag. In project 5, `placeAnswers()` also takes the solder off the parts that must turn.
@@ -109,7 +111,7 @@ The bots play a project in this order, in one script:
 
 `__bench.state()` also has `progress`, `plug`, `removing`, `repair`, `untrimmed`, `seen` and `inputs` from `SessionView`.
 
-The end-to-end tests are in `e2e/`. `e2e/decisions.spec.ts` checks the decisions of the third playtest, and `e2e/decisions4.spec.ts` checks those of the fourth, with the rules for the keyboard focus. A prompt change needs a new text in these tests.
+The end-to-end tests are in `e2e/`. `e2e/decisions.spec.ts` checks the decisions of the third playtest, `e2e/decisions4.spec.ts` checks those of the fourth, with the rules for the keyboard focus, and `e2e/decisions5.spec.ts` checks the findings of the fifth. A prompt change needs a new text in these tests.
 
 In the build, the CSS of the game loads before `src/styles/global.css`. In the dev server it loads after it. A game rule with the same specificity as a site rule then gives a different result. Use the root class in the selector, and run `npm run check:css` after a CSS change. It compares the two servers in both themes.
 

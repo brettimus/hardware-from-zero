@@ -283,7 +283,7 @@ export const lightProject: ProjectDef = {
     { id: 'light-bad', when: 'first-bad-joint', text: 'This joint needs work. Read the cause on the result card before you heat it again. Press Details to see its temperatures.' },
     { id: 'light-inspect', when: 'long-leads', text: 'Cut all long leads before the test, because a long lead can touch another lead. On a real bench, hold the lead while you cut. The cut end can hit an eye.' },
     { id: 'light-before', when: 'before-power', text: 'Measure from VCC to GND before you switch the power on. The meter must not beep.' },
-    { id: 'light-fail', when: 'power-fail', text: 'Switch the power off. Check the direction of D1, then the bands of R1, then each joint.' },
+    { id: 'light-fail', when: 'power-fail', text: 'Switch the power off. Check the direction of D1 and BT1, then the bands of R1, then each joint.' },
     { id: 'light-ok', when: 'power-ok', text: 'The light works. Tap the board to find joints that are weak.' },
   ],
   evaluate: evaluateLight,

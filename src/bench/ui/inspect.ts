@@ -242,7 +242,7 @@ export function createInspect(root: HTMLElement, dispatch: Dispatch): Panel {
     const from = sel ? order.indexOf(sel) : -1;
     const rest = [...order.slice(from + 1), ...order.slice(0, Math.max(0, from))];
     const next = (rest.find((p) => hidden(p.id)) ?? rest.find((p) => reports.get(p.id)?.grade !== 'good') ?? rest[0])?.id ?? null;
-    const canRetry = !!sel && view.project.help.freeRetry && world.joints[sel.id]?.solder > 0;
+    const canRetry = !!sel && view.project.help.freeRetry && (world.joints[sel.id]?.solder > 0 || world.joints[sel.id]?.lifted);
     const selRep = sel ? reports.get(sel.id) : undefined;
     // The key has only what the player changes. The grades and the report follow below, in the same elements.
     if (drawList(JSON.stringify([view.project.id, view.placed, sel?.id, !!sel && hidden(sel.id), canRetry, !!selRep]), () => {

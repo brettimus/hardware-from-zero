@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { JointState, PadDef, SessionView } from '../contract';
 import { fixText, inputHint, jointName, jointStateText, shortText } from './words';
 
-const view = (o: { phase?: string; prompt: string; down?: boolean; feeding?: boolean; joint?: string | null; tool?: string }) => ({
-  phase: o.phase ?? 'solder', prompt: o.prompt, tool: o.tool ?? 'solder', aim: null, selection: { joint: o.joint ?? null, spot: 'both', feedTarget: 'joint' },
+const view = (o: { phase?: string; prompt: string; down?: boolean; feeding?: boolean; joint?: string | null; tool?: string; act?: string }) => ({
+  phase: o.phase ?? 'solder', prompt: o.prompt, tool: o.tool ?? 'solder', mainAction: o.act, aim: null, selection: { joint: o.joint ?? null, spot: 'both', feedTarget: 'joint' },
   world: { iron: { where: o.down ? 'down' : 'air', onBraid: false }, feed: { active: !!o.feeding } },
 } as unknown as SessionView);
 const near = { far: false };
@@ -29,6 +29,12 @@ describe('inputHint', () => {
     expect([inputHint(v, 'keys', { far: true }), inputHint(v, 'mouse', { far: true })]).toEqual(['W', 'press Wipe']);
     expect(inputHint(view({ prompt: 'Tin the tip.' }), 'keys', { far: true })).toBe('T');
     expect(inputHint(view({ prompt: 'Rest the tip on the pad and the lead of R1.' }), 'mouse', { far: true })).toBe('click a joint');
+  });
+  it('names the tool until the player has it in the hand (P4)', () => {
+    const prompt = 'Put flux on D1 pad 1, and then lay the braid on it.', kinds = ['mouse', 'touch', 'keys'] as const;
+    expect(kinds.map((k) => inputHint(view({ prompt, act: 'flux', joint: 'D1.1' }), k, near))).toEqual(['press Flux', 'press Flux', '2']);
+    expect(inputHint(view({ prompt, act: 'flux', tool: 'flux', joint: 'D1.1' }), 'touch', near)).toBe('tap the joint');
+    expect(inputHint(view({ prompt: 'D1 pad 1 has fresh flux. Lay the braid on it next.', act: 'braid', tool: 'flux', joint: 'D1.1' }), 'touch', near)).toBe('press Braid');
   });
   it('asks for the release only when the prompt does', () => {
     expect(inputHint(view({ prompt: 'Solder flows into the joint.', down: true, feeding: true }), 'keys', near)).toBe('');

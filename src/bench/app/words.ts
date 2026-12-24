@@ -21,11 +21,11 @@ export function jointStateText(j: JointState | undefined, mark: JointMark = null
 /** What the player already knows from the result card of a joint that is not good. */
 export type JointMark = 'usable' | 'rework' | null;
 
-type Act = 'select' | 'press' | 'feed' | 'release' | 'lift' | 'wipe' | 'tin' | 'flip' | 'closer';
+type Act = 'select' | 'press' | 'feed' | 'release' | 'lift' | 'wipe' | 'tin' | 'flip' | 'closer' | 'flux' | 'braid';
 const HINTS: Record<InputKind, Record<Act, string>> = {
-  mouse: { select: 'click a joint', press: 'click', feed: 'hold the button', release: 'release the button', lift: 'right-click or Space', wipe: 'press Wipe', tin: 'press Tin', flip: 'press Flip board', closer: 'click a joint' },
-  touch: { select: 'tap a joint', press: 'tap the joint', feed: 'hold just below the joint', release: 'lift your finger', lift: 'press Lift', wipe: 'press Wipe', tin: 'press Tin', flip: 'press Flip', closer: 'tap a joint' },
-  keys: { select: 'arrow keys', press: 'Enter', feed: 'hold F', release: 'release F', lift: 'Space', wipe: 'W', tin: 'T', flip: 'B', closer: 'arrow keys' },
+  mouse: { select: 'click a joint', press: 'click', feed: 'hold the button', release: 'release the button', lift: 'right-click or Space', wipe: 'press Wipe', tin: 'press Tin', flip: 'press Flip board', closer: 'click a joint', flux: 'press Flux', braid: 'press Braid' },
+  touch: { select: 'tap a joint', press: 'tap the joint', feed: 'hold just below the joint', release: 'lift your finger', lift: 'press Lift', wipe: 'press Wipe', tin: 'press Tin', flip: 'press Flip', closer: 'tap a joint', flux: 'press Flux', braid: 'press Braid' },
+  keys: { select: 'arrow keys', press: 'Enter', feed: 'hold F', release: 'release F', lift: 'Space', wipe: 'W', tin: 'T', flip: 'B', closer: 'arrow keys', flux: '2', braid: '3' },
 };
 
 /** The action that the prompt asks for, or null. The words of the prompt decide, so that the hint never says something else. */
@@ -46,6 +46,8 @@ export function promptedAct(v: SessionView, o: { far: boolean }): Act | null {
   if (/\btin (the tip|it)\b/i.test(text)) return 'tin';
   // These two work also in the view of the whole board. All other actions need a joint that is near.
   if (o.far) return 'closer';
+  // The tool comes first. A press on the joint with another tool in the hand does something else.
+  if ((v.mainAction === 'flux' || v.mainAction === 'braid') && v.tool !== v.mainAction) return v.mainAction;
   if (/\b(choose|select) a\b|\bnext joint\b/i.test(text)) return 'select';
   return /^(rest|lay|put|cut|heat)\b/i.test(text) ? (v.selection.joint || v.aim ? 'press' : 'select') : null;
 }

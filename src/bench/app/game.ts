@@ -194,7 +194,7 @@ async function build(o: GameOptions, cleanup: Cleanup): Promise<Game> {
     follow(a);
     feedback.acted(a);
     jobs.forEach((run) => run());
-    if (a.type === 'select') review(a.joint);
+    if (a.type === 'select') { leaveCard(a.joint); review(a.joint); }
     wake();
   }
 
@@ -294,6 +294,10 @@ async function build(o: GameOptions, cleanup: Cleanup): Promise<Game> {
     },
   });
   cleanup.push(() => verdict.destroy());
+  /** The card of a joint that is not good has no time limit. It goes away when the player works on another joint. */
+  function leaveCard(id: string | null): void {
+    if (id && verdict.joint && verdict.joint !== id && verdict.grade !== 'good') verdict.hide();
+  }
   /** Tell the card what the player can do now. */
   function updateVerdict(): void {
     const v = view(), id = verdict.joint;
@@ -639,6 +643,7 @@ async function build(o: GameOptions, cleanup: Cleanup): Promise<Game> {
       const { world } = view();
       rested = e.joint && world && !world.iron.onBraid && world.joints[e.joint].hasLead ? { joint: e.joint, at: world.time } : null;
     } else if (e.type === 'lift') showColdTip();
+    else if (e.type === 'flux' || e.type === 'braid') leaveCard(e.joint);
     else if (e.type === 'snip') updateVerdict();
     // The tip is ready again, so the card about a joint with no solder is out of date.
     else if (e.type === 'tin') { if (verdict.joint && view().world?.joints[verdict.joint].phase === 'none') verdict.hide(); }

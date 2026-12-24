@@ -13,7 +13,7 @@ export interface Verdict {
   readonly grade: JointReport['grade'];
   /** The card on the page. */
   readonly card: HTMLElement;
-  /** Returns the text for the live region, or '' when a more important card stays. `stay`: the card has no time limit. */
+  /** Returns the text for the live region, or '' when a more important card stays. `stay`: the card has no time limit. The card of a joint that is not good never has one. */
   show(pad: PadDef, report: JointReport, o?: { stay?: boolean }): string;
   /** What the player can do now. Call it when the view changes. */
   update(o: { /** The lead of the joint of the card is long, and cutters are on the bench. */ long: boolean; /** Another joint has no solder. */ next: boolean;
@@ -35,8 +35,8 @@ export interface VerdictActions {
   onHide(timeUp: boolean): void;
 }
 
-/** Time that the card stays, s. A good joint needs less reading. */
-const STAY_S = 12, STAY_GOOD_S = 7;
+/** Time that the card of a good joint stays, s. The card of another joint stays until the player acts. */
+const STAY_GOOD_S = 7;
 /** A better result of another joint does not replace a bad one in this time, s. */
 const KEEP_S = 1.5;
 /** Most characters for the cause. One line on a desktop. The repair can be longer, see fixText(). */
@@ -118,7 +118,7 @@ export function createVerdict(root: HTMLElement, opts: VerdictActions): Verdict 
       joint = pad.id;
       grade = r.grade;
       age = 0;
-      stays = !!o.stay;
+      stays = !!o.stay || r.grade !== 'good';
       // The reason of a joint that needs work shows at once, also in a small window.
       setOpen(r.grade !== 'good');
       icon.innerHTML = GRADES[r.grade].icon;
@@ -139,8 +139,9 @@ export function createVerdict(root: HTMLElement, opts: VerdictActions): Verdict 
       const cuts = o.long && grade !== 'rework';
       setHidden(lead, !cuts);
       setHidden(cut, !cuts);
-      setHidden(next, !o.next || grade === 'rework');
-      next.classList.toggle('main', o.main ? o.main === 'next-joint' : grade === 'good');
+      setHidden(next, !o.next);
+      // A repair comes first, so the button that skips it is not blue.
+      next.classList.toggle('main', grade !== 'rework' && (o.main ? o.main === 'next-joint' : grade === 'good'));
       retry.classList.toggle('main', o.main === 'retry');
       card.toggleAttribute('data-long', cuts);
     },
@@ -155,7 +156,7 @@ export function createVerdict(root: HTMLElement, opts: VerdictActions): Verdict 
       // Reading with the pointer or the focus on the card does not run out of time.
       if ((canHover.matches && card.matches(':hover')) || card.contains(document.activeElement)) return;
       age += dt;
-      if (age > (grade === 'good' ? STAY_GOOD_S : STAY_S)) hide(true);
+      if (age > STAY_GOOD_S) hide(true);
     },
     destroy() { card.remove(); },
   };

@@ -134,6 +134,21 @@ function start(): void {
     leave = then;
     leaveModal.open();
   }
+  // The other pages of the site and a reload also discard the board. A link gets the window of the game.
+  document.addEventListener('click', (e) => {
+    const a = (e.target as Element).closest?.<HTMLAnchorElement>('a[href]');
+    if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || (a.target && a.target !== '_self') || a.hasAttribute('download')) return;
+    const samePage = a.origin === location.origin && a.pathname === location.pathname && a.search === location.search && a.hash !== '';
+    if (samePage || !/^https?:$/.test(a.protocol) || !unfinished()) return;
+    e.preventDefault();
+    askToLeave(() => location.assign(a.href));
+  });
+  addEventListener('beforeunload', (e) => {
+    // The player said yes in the window of the game, or the 3D view stopped and its message asks for the reload.
+    if (!leaving && unfinished() && !document.querySelector('.sba-lost[open]')) e.preventDefault();
+  });
+  // The Back button can bring this page back with its board. A new question is then necessary.
+  addEventListener('pageshow', (e) => { if (e.persisted) leaving = false; });
   /** Back to the list. The Back button of the browser does the same. */
   function toLevels(): void {
     if (history.state?.inside) history.back();

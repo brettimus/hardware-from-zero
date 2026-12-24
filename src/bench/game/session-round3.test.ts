@@ -233,7 +233,7 @@ describe('heat (D10, D13, FP1, VA13)', () => {
   it('a lost pad never gets the advice to add flux', () => {
     const g = player('repair').bench();
     Object.assign(g.w.joints['R2.2'], { lifted: true, damage: 1 });
-    expect(g.aim(g.s.spotPoint('R2.2', 'both')).prompt).toBe('This pad is lost. Continue with another joint.');
+    expect(g.aim(g.s.spotPoint('R2.2', 'both')).prompt).toBe('The pad of R2 pad 2 lifted, so the joint stays weak. Inspect your joints.');
   });
   it('says at the third heating of an old joint that the bond is weaker', () => {
     const g = player('repair').bench();

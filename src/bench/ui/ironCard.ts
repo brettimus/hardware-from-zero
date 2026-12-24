@@ -1,5 +1,5 @@
 import { LIQUIDUS, type Action, type SessionView, type TipKind, type TipState } from '../contract';
-import { tipIsDirty } from '../game/coach';
+import { tipGetsDark, tipIsDirty } from '../game/coach';
 import { mainAction } from './next';
 import { el, gameButton, setAttr, setHidden, setText } from './shell';
 
@@ -20,14 +20,11 @@ const CONDITION: Record<TipCondition, { name: string; short: string; advice: str
   blob: { name: 'Carrying a blob', short: 'Blob', advice: 'Old solder is on the tip. Wipe it off.', fix: 'wipe' },
 };
 
-/** Oxide at which the card asks for tip care, before the tip is dark. */
-const SOON = 0.25;
-
 /** The first condition that the player must correct. */
 export function tipCondition(tip: TipState): TipCondition {
   if (tip.blob > 0.12) return 'blob';
   if (tipIsDirty(tip)) return 'now';
-  if (tip.oxide > SOON) return 'soon';
+  if (tipGetsDark(tip)) return 'soon';
   if (tip.tinned < 0.35) return 'wiped';
   return 'clean';
 }

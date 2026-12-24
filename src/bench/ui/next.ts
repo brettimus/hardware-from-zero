@@ -35,9 +35,9 @@ const inBag = (view: SessionView, slot: SlotDef) => Object.keys(view.inventory).
   try { return fits(getPart(id), slot); } catch { return false; }
 });
 
-/** Joints with a lead and no solder. The session uses the same limit. A lost pad cannot get a joint, so it does not count. */
+/** Joints with a lead and no solder. The session uses the same limit. */
 export const openJoints = (view: SessionView): string[] =>
-  Object.values(view.world?.joints ?? {}).filter((j) => j.hasLead && !j.lifted && !(j.solder >= GRADE.noSolder * j.target)).map((j) => j.id);
+  Object.values(view.world?.joints ?? {}).filter((j) => j.hasLead && !(j.solder >= GRADE.noSolder * j.target)).map((j) => j.id);
 /** Leads that the player can cut now. */
 export const longLeads = (view: SessionView): string[] => (view.project.tools.includes('cutters') && view.untrimmed) || [];
 
@@ -164,12 +164,16 @@ function inspectNext(view: SessionView): Next {
   return { main: test(true), extra: null };
 }
 
-/** A control of the board that must move before the board can work, for example a switch that is off. */
+/**
+ * The control that the test still waits for, for example a switch that is off. The control can be in the correct position already:
+ * a move with the power off does not test the board.
+ */
 export function waitingInput(view: SessionView): NonNullable<ProjectDef['inputs']>[number] | null {
   const r = view.power.result ?? view.power.last;
   // At its first position the board can only show that it does nothing wrong. It has no symptom then, and it does not work yet.
   if (!r || r.symptoms.length || r.works) return null;
-  return view.project.inputs?.find((i) => !view.inputs?.[i.ref]) ?? null;
+  const list = view.project.inputs ?? [];
+  return list.find((i) => !view.inputs?.[i.ref]) ?? list[0] ?? null;
 }
 
 function testNext(view: SessionView): Next {
@@ -209,7 +213,7 @@ function named(view: SessionView, phase: SessionView['phase'], base: Next): Step
     case 'cut-all': return CUT;
     case 'retry': {
       if (phase !== 'solder' && phase !== 'inspect') return SOLDER;
-      const refs = [view.selection.joint, ...(view.repair?.refs ?? [])], joint = refs.find((id) => id && (view.world?.joints[id]?.solder ?? 0) > 0);
+      const refs = [view.selection.joint, ...(view.repair?.refs ?? [])], joint = refs.find((id) => { const j = id ? view.world?.joints[id] : null; return !!j && (j.solder > 0 || j.lifted); });
       // The card of this joint has the same button.
       return joint && view.card !== joint ? { label: 'Try again', action: { type: 'retry', joint }, ready: true } : null;
     }

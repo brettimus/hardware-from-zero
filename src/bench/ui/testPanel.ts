@@ -195,7 +195,8 @@ export function createTestPanel(root: HTMLElement, dispatch: Dispatch): Panel {
       lampRow(r.outputs),
       r.works && !waiting ? h('p', { class: 'sbp-verdict sbp-good', 'data-verdict': true, tabindex: -1 }, r.summary) : null,
       waiting ? h('p', { class: 'sbp-verdict', 'data-verdict': true, tabindex: -1 },
-        r.summary || `${waiting.ref} is ${waiting.states[0]}. Slide ${waiting.ref} to ${waiting.states[1]} to test the board.`) : null,
+        view.inputs?.[waiting.ref] ? `Switch the power on to test the board with ${waiting.ref} at ${waiting.states[1]}.`
+          : r.summary || `${waiting.ref} is ${waiting.states[0]}. Slide ${waiting.ref} to ${waiting.states[1]} to test the board.`) : null,
       r.symptoms.length
         ? h('div', { class: 'sbp-verdict sbp-rework', 'data-verdict': true, tabindex: -1, role: 'group', 'aria-label': 'Symptom' }, r.symptoms.map((q) => h('div', { class: 'sbp-symptom' },
           h('p', { class: 'sbp-grade' }, q.text),

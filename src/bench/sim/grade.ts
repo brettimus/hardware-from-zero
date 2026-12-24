@@ -204,7 +204,7 @@ function sentences(defect: Exclude<Defect, 'untrimmed'> | null, j: JointRecord, 
       const peak = j.liftedPadC || j.maxPadC || j.peakPadC;
       const how = [time ? `The iron heated this joint for ${seconds(time)} in total` : '', peak ? `${time ? 'the' : 'The'} pad reached ${deg(peak)}` : ''].filter(Boolean).join(', and ');
       return [`Too much heat lifted this pad off the board.${how ? ` ${how}.` : ''}`,
-        `A lifted pad cannot be repaired in this game. On a real board, a small wire from the lead to the copper trace repairs it.${retry ? ' Press "Try again" on this joint to get a new pad.' : ''} Next time, lift the iron after 2 to 4 seconds.`];
+        `A lifted pad cannot be repaired in this game, so its joint stays weak. On a real board, a small wire from the lead to the copper trace repairs it.${retry ? ' Press "Try again" on this joint to get a new pad.' : ''} Next time, lift the iron after 2 to 4 seconds.`];
     }
     case 'part-damaged':
       return [`Part ${ctx.damagedPart} was hot for too long${j.peakLeadC > 0 ? `. This lead reached ${deg(j.peakLeadC)}` : ''}.`,
