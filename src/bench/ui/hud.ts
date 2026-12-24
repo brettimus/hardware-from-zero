@@ -67,7 +67,7 @@ export function primaryFor(view: SessionView): Primary | null {
     case 'solder':
       return { label: 'Inspect joints', key: 'I', action: { type: 'phase', phase: 'inspect' }, ready: !!view.world && Object.values(view.world.joints).every((j) => !j.hasLead || j.solder > 0) };
     case 'inspect': return { label: 'Test the board', action: { type: 'phase', phase: 'test' }, ready: true };
-    case 'test': return { label: 'Finish', action: { type: 'finish' }, ready: !!view.power.result?.works };
+    case 'test': return { label: 'Finish', action: { type: 'finish' }, ready: !!(view.power.result ?? view.power.last)?.works };
     default: return null;
   }
 }

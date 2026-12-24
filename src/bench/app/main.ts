@@ -41,6 +41,12 @@ function start(): void {
   let game: Game | null = null;
   /** What the renderer of the last project still held after it closed. For the tests. */
   let left: { geometries: number; textures: number } | null = null;
+  /** The project on the screen, also while it loads or after a failed start. Null for the level list. */
+  let shown: string | null = null;
+  /** What the player asked for before the leave window opened. */
+  let leave: () => void = () => {};
+  /** The player agreed to leave, so the next history step needs no question. */
+  let leaving = false;
   /** Changes with each screen change, so that a slow load that is out of date can stop. */
   let turn = 0;
   const sfx = createSfx();
@@ -79,7 +85,7 @@ function start(): void {
   createSafetyCard(safetyModal.body, () => safetyModal.close());
 
   const leaveModal = createModal(root, { label: 'Leave this project' });
-  const leaveYes = el('button', { type: 'button', class: 'btn main', onclick: () => { leaveModal.close(); toLevels(); } }, 'Leave the project');
+  const leaveYes = el('button', { type: 'button', class: 'btn main', onclick: () => { leaveModal.close(); leaving = true; leave(); } }, 'Leave the project');
   leaveModal.body.append(
     el('h2', {}, 'Leave this project?'),
     el('p', { class: 'sb-lede' }, 'The board on the bench is not saved. You start this project again from the brief.'),
@@ -107,15 +113,31 @@ function start(): void {
     sfx.unlock();
     void go(id);
   }
+  /** Number of the present history entry. With it, a Back step can be undone exactly. */
+  let entry = 0;
+  function push(id: string | null): void {
+    entry++;
+    history.pushState({ n: entry, level: id, inside: !!id }, '', levelUrl(id));
+  }
   /** Open a project and add it to the browser history. */
   async function go(id: string): Promise<void> {
-    history.pushState({ level: id, inside: true }, '', levelUrl(id));
+    push(id);
     await openLevel(id);
+  }
+  /** The board has work that the player would lose. A repair board has parts and solder from the start. */
+  function unfinished(): boolean {
+    const v = game?.view();
+    if (!v || v.phase === 'done' || (v.project.preset && !v.world)) return false;
+    return Object.keys(v.placed).length > 0 || Object.values(v.world?.joints ?? {}).some((j) => j.solder > 0);
+  }
+  function askToLeave(then: () => void): void {
+    leave = then;
+    leaveModal.open();
   }
   /** Back to the list. The Back button of the browser does the same. */
   function toLevels(): void {
     if (history.state?.inside) history.back();
-    else { history.pushState(null, '', levelUrl(null)); void showLevels(); }
+    else { push(null); void showLevels(); }
   }
 
   function closeGame(): void {
@@ -126,6 +148,8 @@ function start(): void {
 
   async function showLevels(): Promise<void> {
     turn++;
+    shown = null;
+    leaving = false;
     w.__ready = false;
     const from = game?.project.id;
     closeWindows();
@@ -153,6 +177,8 @@ function start(): void {
     const index = PROJECTS.findIndex((p) => p.id === id);
     if (index < 0) return showLevels();
     const mine = ++turn;
+    shown = id;
+    leaving = false;
     w.__ready = false;
     closeWindows();
     closeGame();
@@ -172,7 +198,7 @@ function start(): void {
         root: gameEl, project: projectFor(PROJECTS[index], seed), seed, settings: save.settings, sfx, test,
         onLevels() {
           const v = game?.view();
-          if (!v || v.phase === 'brief' || v.phase === 'done') toLevels(); else leaveModal.open();
+          if (unfinished() || (v && v.phase !== 'brief' && v.phase !== 'done')) askToLeave(toLevels); else toLevels();
         },
         onSettings: openSettings,
         onLimits: () => limitsModal.open(),
@@ -199,12 +225,29 @@ function start(): void {
 
   // ----------------------------------------------------------------- start
 
+  const levelInUrl = () => new URLSearchParams(location.search).get('level');
   /** Show the screen that the address names. */
   const route = () => {
-    const id = new URLSearchParams(location.search).get('level');
+    const id = levelInUrl();
     return id ? openLevel(id) : showLevels();
   };
-  addEventListener('popstate', () => void route());
+  if (typeof history.state?.n === 'number') entry = history.state.n;
+  else history.replaceState({ ...history.state, n: entry }, '');
+  addEventListener('popstate', () => {
+    // An entry without a number comes from a link inside the page, such as "Skip to content". It follows the present entry.
+    if (typeof history.state?.n !== 'number') history.replaceState({ n: entry + 1 }, '');
+    const to: number = history.state.n, back = entry - to;
+    // The open project keeps its board when the address still names it.
+    if (shown && levelInUrl() === shown) { entry = to; return; }
+    if (back && !leaving && unfinished()) {
+      // Go back to the entry of the project at once. The player can then stay, and Back works again later.
+      history.go(back);
+      askToLeave(() => history.go(-back));
+      return;
+    }
+    entry = to;
+    void route();
+  });
   root.toggleAttribute('data-still', save.settings.reducedMotion === true);
 
   if (debugActive(params)) {
@@ -217,7 +260,7 @@ function start(): void {
         if (!PROJECTS.some((p) => p.id === id)) throw new Error(`Unknown project: ${id}`);
         await go(id);
       },
-      async levels() { history.pushState(null, '', levelUrl(null)); await showLevels(); },
+      async levels() { push(null); await showLevels(); },
     });
   }
   void route();

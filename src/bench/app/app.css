@@ -21,6 +21,8 @@ body.bench-playing #bench, body.bench-playing .bench-game { height: 100%; }
 .sba-loading h2 { color: var(--ink); }
 .sba-cover { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; padding: 1rem; background: var(--panel); color: var(--soft); }
 .sba-cover-card { max-width: 30rem; padding: 1.4rem 1.5rem; display: grid; gap: 0.8rem; justify-items: start; background: var(--paper); color: var(--ink); border: 1.5px solid var(--ink); border-radius: 8px; }
+/* The dialog has the frame. */
+.sba-lost .sba-cover-card { max-width: none; border: 0; }
 .sba-leave { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1.2rem; }
 .sba-leave .btn, .sba-more .btn { min-height: 44px; }
 .sba-more { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1.6rem; }

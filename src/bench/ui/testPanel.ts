@@ -1,7 +1,7 @@
 /** Test panel: first the meter, then the power supply. */
 import type { MeterReading, OutputState, SessionView, TestResult } from '../contract';
 import { h, s } from '../../widgets/lib.js';
-import { type Dispatch, type Panel, icon, liveLine, padLabel, reveal, section, slotOrder } from './brief';
+import { type Dispatch, type Panel, icon, liveLine, padLabel, reveal, section, slotOrder, steady } from './brief';
 import { openSheet } from './shell';
 
 export function ohmsText(r: MeterReading): string {
@@ -82,6 +82,8 @@ export function createTestPanel(root: HTMLElement, dispatch: Dispatch): Panel {
   /** Hint level that the player asked for. One press always reveals one new line. */
   let wanted = 0;
   let shownOutcome = '';
+  /** Hints that the player opened. They stay while the last result shows with the power off. */
+  let hints = 0;
   let places = new Map<string, Place>();
   let pair: { supply: Place; ground: Place } | null = null;
 
@@ -153,8 +155,9 @@ export function createTestPanel(root: HTMLElement, dispatch: Dispatch): Panel {
 
   function results(view: SessionView, r: TestResult): (Node | null)[] {
     const on = view.power.on;
-    const level = view.power.hintLevel;
+    const level = hints;
     return [
+      on ? null : h('p', { class: 'sbp-soft' }, h('b', {}, 'Last test, power is now off')),
       r.works ? h('p', { class: 'sbp-verdict sbp-good', 'data-verdict': true, tabindex: -1 }, r.summary) : null,
       r.symptoms.length
         ? h('div', { class: 'sbp-verdict sbp-rework', 'data-verdict': true, tabindex: -1, role: 'group', 'aria-label': 'Symptom' }, r.symptoms.map((q) => h('div', { class: 'sbp-symptom' },
@@ -164,14 +167,14 @@ export function createTestPanel(root: HTMLElement, dispatch: Dispatch): Panel {
         : null,
       r.symptoms.length
         ? h('div', { class: 'sbp-btns' },
-          level < 3
+          on && level < 3
             ? h('button', { type: 'button', class: 'btn', 'data-f': 'hint', onclick: () => { wanted = level < 2 ? 2 : 3; dispatch({ type: 'hint' }); } },
               level < 2 ? 'Hint: where to look' : 'Hint: show the cause')
             : null,
           toPlace(),
           h('button', { type: 'button', class: 'btn', 'data-f': 'solder', onclick: () => dispatch({ type: 'phase', phase: 'solder' }) }, 'Back to soldering'))
         : null,
-      h('h4', {}, on ? 'What the board does' : 'What the board did in the last test'),
+      h('h4', {}, on ? 'What the board does' : 'What the board did'),
       ...outputs(r.outputs),
       r.works ? null : h('p', { class: 'sbp-soft' }, 'The board does not work yet. You can repair it, or finish with fewer stars.'),
     ];
@@ -223,12 +226,14 @@ export function createTestPanel(root: HTMLElement, dispatch: Dispatch): Panel {
       : `${missing.map((x) => x.ref).join(', ')}: this place is empty. Push the part into its socket before you switch the power on.`;
     drawMissing(why, () => (why ? [h('div', { class: 'sbp-row sbp-missing' }, h('p', {}, why))] : []));
 
-    const { on, result } = view.power;
-    if (!result) wanted = 0;
+    const { on } = view.power;
+    const result = view.power.result ?? view.power.last ?? null;
+    if (!on) wanted = 0;
+    if (on || !result) hints = view.power.hintLevel;
     const limited = on && !!result?.supply.limited;
     const volts = on && result ? result.supply.volts : 0;
     const ma = on && result ? result.supply.ma : 0;
-    drawPower(JSON.stringify([view.project.id, on, volts, ma, limited]), () => [
+    drawPower(JSON.stringify([view.project.id, on, volts, ma, limited, !!result]), () => [
       h('h3', {}, 'Step 2: power'),
       h('p', { class: 'sbp-soft' }, `${view.project.supply.label.replace(/\.$/, '')}. The supply gives at most ${view.project.supply.limitMa} mA.`),
       missingEl,
@@ -238,10 +243,10 @@ export function createTestPanel(root: HTMLElement, dispatch: Dispatch): Panel {
           h('div', {}, h('dt', {}, 'Current'), h('dd', {}, ma < 10 && ma > 0 ? ma.toFixed(1) : String(Math.round(ma)), h('small', {}, ' mA')))),
         h('p', { class: limited ? 'sbp-flag sbp-on' : 'sbp-flag' }, icon(limited ? 'flag' : 'none'), limited ? 'Current limit reached' : on ? 'Below the current limit' : 'Power is off')),
       on ? h('p', { class: 'sbp-soft' }, 'A tap shakes the board. A weak joint can fail when you do this.')
-        : h('p', { class: 'sbp-soft' }, 'Switch the power on once before you finish.'),
+        : result ? null : h('p', { class: 'sbp-soft' }, 'Switch the power on once before you finish.'),
       resultEl,
     ]);
-    drawResult(JSON.stringify([on, result, view.power.hintLevel]), () => (result ? results(view, result) : []));
+    drawResult(JSON.stringify([on, result, hints]), () => (result ? results(view, result) : []));
     // The result is below the supply. Show it, and let the keyboard go on from there.
     const outcome = on && result ? JSON.stringify([result.works, result.symptoms.map((q) => q.text)]) : '';
     if (outcome !== shownOutcome) {
@@ -261,7 +266,7 @@ export function createTestPanel(root: HTMLElement, dispatch: Dispatch): Panel {
     } else live.set('');
 
     drawFoot(JSON.stringify([on, !!result, !!result?.works, !!why]), () => [
-      h('button', { type: 'button', 'data-f': 'power', class: on || why ? 'btn' : 'btn main', onclick: () => dispatch({ type: 'power', on: !on }) }, on ? 'Power off' : 'Power on'),
+      h('button', { type: 'button', 'data-f': 'power', class: on || why || result?.works ? 'btn' : 'btn main', onclick: () => dispatch({ type: 'power', on: !on }) }, on ? 'Power off' : 'Power on'),
       // With a symptom, the same button stands below the symptom.
       why && !result?.symptoms.length ? toPlace() : null,
       on ? h('button', { type: 'button', 'data-f': 'tap', class: 'btn', onclick: () => dispatch({ type: 'tap' }) }, 'Tap the board') : null,
@@ -272,5 +277,5 @@ export function createTestPanel(root: HTMLElement, dispatch: Dispatch): Panel {
     if (wanted && view.power.hintLevel < wanted) { wanted = 0; dispatch({ type: 'hint' }); } else wanted = 0;
   }
 
-  return { update, destroy() { el.remove(); } };
+  return steady(el, update);
 }

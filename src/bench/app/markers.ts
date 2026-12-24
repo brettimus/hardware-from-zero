@@ -49,9 +49,16 @@ export function createMarkers(stage: Stage, framing: Framing, session: ISession,
     return [s.ref, { n, label, box: slotBox(board, s) }] as const;
   }));
   const pick = el('span', { class: 'sba-pick', hidden: true });
-  const row = (name: string) => { const v = el('b'); return { v, n: el('span', { class: 'sba-temp-row' }, name, v) }; };
+  // The state is also in words, because a screen reader does not say the colour.
+  const row = (name: string) => {
+    const v = el('b'), state = el('span', { class: 'sb-hush' });
+    return { v, state, n: el('span', { class: 'sba-temp-row' }, name, v, ' ', state) };
+  };
   const pad = row('Pad '), lead = row('Lead ');
-  const temp = el('div', { class: 'sba-temp', hidden: true }, pad.n, lead.n);
+  // The other marks repeat what the game says. The temperatures stand only here when there is no room for the bars, so a screen reader must reach them.
+  const temp = el('div', { class: 'sba-temp', role: 'group', 'aria-label': 'Joint temperature', hidden: true }, pad.n, lead.n);
+  const readable = el('div', { class: 'sba-marks' }, temp);
+  layer.after(readable);
 
   const land = el('span', { class: 'sba-land', hidden: true, html: RING });
   const half = { pad: land.querySelector('[data-half="pad"]')!, lead: land.querySelector('[data-half="lead"]')! };
@@ -59,7 +66,7 @@ export function createMarkers(stage: Stage, framing: Framing, session: ISession,
   const chip = () => el('span', { class: 'sba-chip' });
   const chips = [chip(), chip()];
   const tag = el('div', { class: 'sba-tag', hidden: true }, ...chips);
-  layer.append(pick, temp, wire, land, tag);
+  layer.append(pick, wire, land, tag);
 
   const put = (n: HTMLElement, x: number, y: number) => {
     const t = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
@@ -180,6 +187,8 @@ export function createMarkers(stage: Stage, framing: Framing, session: ISession,
         setText(lead.v, `${Math.round(j.leadC)} °C`);
         setAttr(pad.n, 'data-hot', j.padC >= melt ? '' : null);
         setAttr(lead.n, 'data-hot', j.leadC >= melt ? '' : null);
+        setText(pad.state, j.padC >= melt ? 'hot enough' : 'too cold');
+        setText(lead.state, j.leadC >= melt ? 'hot enough' : 'too cold');
         // A finger that feeds covers the joint and the area below it, so the label stands above.
         const q = spot(p);
         const y = touch ? Math.max(framing.free.y + 4, q.y - q.half - 1.7 * k - 30) : q.y + q.half + (near ? 0.55 * k : 14) + (tag.hidden ? 0 : 32);
@@ -201,6 +210,6 @@ export function createMarkers(stage: Stage, framing: Framing, session: ISession,
         put(s.n, (l + r) / 2 - c.left, (t + u) / 2 - c.top);
       }
     },
-    destroy() { layer.remove(); },
+    destroy() { layer.remove(); readable.remove(); },
   };
 }

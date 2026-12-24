@@ -28,6 +28,7 @@ import { createInput, KEYS } from './input';
 import { createMarkers } from './markers';
 import { createScene, type Ghost } from './scene';
 import { createVerdict } from './verdict';
+import { isShown, popoverOpen, prepareBrowser } from './support';
 import { inputHint, jointName } from './words';
 
 type Settings = SaveData['settings'];
@@ -77,13 +78,39 @@ const isDark = () => (document.documentElement.dataset.theme ?? (matchMedia('(pr
 const AWAKE_S = 12;
 /** Drawing continues this long after the last input, so that tools can finish their moves, s. */
 const SETTLE_S = 1.2;
+/** Time that the stage takes to turn the board over, s. The same value as FLIP_S in render/stage.ts, which the stage does not report. */
+const FLIP_S = 0.5;
+const AWAY_TEXT = 'The game is paused and the iron is lifted. Click or tap the board to go on.';
+const BACK_TEXT = 'The iron was lifted while the game was paused. Rest it on the joint again.';
 
+/** Things to release, in the order in which the game made them. */
+type Cleanup = (() => void)[];
+/** Release everything, the newest first. An error in one step does not stop the others. */
+function release(cleanup: Cleanup): void {
+  while (cleanup.length) {
+    try { cleanup.pop()!(); } catch (e) { console.error(e); }
+  }
+}
+
+/** Start a project. When the start fails at any point, everything that was made is released before the error goes on. */
 export async function createGame(o: GameOptions): Promise<Game> {
+  const cleanup: Cleanup = [];
+  try {
+    return await build(o, cleanup);
+  } catch (e) {
+    release(cleanup);
+    throw e;
+  }
+}
+
+async function build(o: GameOptions, cleanup: Cleanup): Promise<Game> {
+  prepareBrowser();
   const { project, test, sfx } = o;
   const { board } = project;
   let settings = o.settings;
   const session = createSession(project, { seed: o.seed, getPart });
   const shell = createShell(o.root);
+  cleanup.push(() => shell.destroy());
   const shellEl = shell.canvas.parentElement!;
   const cover = el('div', { class: 'sba-cover', role: 'status' }, el('p', {}, 'Preparing the bench.'));
   shellEl.append(cover);
@@ -91,19 +118,30 @@ export async function createGame(o: GameOptions): Promise<Game> {
   // The stage gets the motion setting with each move, so that a change applies at once.
   const still = () => test || reduced();
   /** The game waits while a window or the help is open. */
-  const paused = () => !!document.querySelector('dialog[open], [popover]:popover-open');
+  const paused = () => !!document.querySelector('dialog[open]') || popoverOpen();
   const reduced = () => settings.reducedMotion ?? matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let stage: Stage;
-  try {
-    stage = await createStage({ canvas: shell.canvas, test, reducedMotion: false });
-  } catch (e) {
-    shell.destroy();
-    throw e;
-  }
+  /** What the renderer still holds after its end. */
+  let left = { geometries: 0, textures: 0 };
+  // Browsers allow only a few graphics contexts. Give this one back at the end, also when the stage did not start.
+  cleanup.push(() => shell.canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext());
+  const stage: Stage = await createStage({ canvas: shell.canvas, test, reducedMotion: false });
+  cleanup.push(() => {
+    stage.dispose();
+    const { geometries, textures } = stage.renderer.info.memory;
+    left = { geometries, textures };
+  });
   stage.setBoardSize(board.w, board.h, board.thickness);
   stage.setTheme(isDark());
 
   let destroyed = false, lost = false, realtime = !test;
+  /** The player is in another window or the input stopped. The clock waits for the next input. */
+  let away = false;
+  /** The iron was lifted because the player went away. */
+  let liftedAway = false;
+  /** The last step of the loop was in a pause. */
+  let wasStopped = false;
+  /** Time until the board has turned over, s. It counts the frames of the stage. */
+  let turnLeft = 0;
   let now = 0;
   let awakeUntil = 0, drawUntil = 0;
   let ghost: Ghost | null = null;
@@ -120,6 +158,7 @@ export async function createGame(o: GameOptions): Promise<Game> {
   const padPoint = (id: string | null | undefined): Pt | null => (board.pads.some((p) => p.id === id) ? jointFocusPoint(board, id!) : null);
 
   const scene = createScene(stage, project);
+  cleanup.push(() => scene.dispose());
   const framing = createFraming(stage, shell, board, { still: still(), frozen: () => ironDown() });
 
   function dispatch(a: Action): void {
@@ -136,12 +175,16 @@ export async function createGame(o: GameOptions): Promise<Game> {
     onLevels: o.onLevels, onSettings: o.onSettings, onLimits: o.onLimits, onSound: o.onSound, keys: KEYS,
     sound: settings.sound, heatView: settings.heatView, reducedMotion: settings.reducedMotion,
   });
+  cleanup.push(() => hud.destroy());
   const notify = (text: string) => { refused = true; hud.notify(text); wake(); };
   const feedback = createFeedback({
     root: shellEl, session, scene, sfx, notify,
+    heat: () => heatOn(view()),
     onFreeze: (pad) => verdict.show(pad, view().world!.report(pad.id)),
   });
+  cleanup.push(() => feedback.destroy());
   const markers = createMarkers(stage, framing, session, shell);
+  cleanup.push(() => markers.destroy());
   const verdict = createVerdict(shell.bottom, {
     freeRetry: project.help.freeRetry,
     onRetry(joint) {
@@ -152,6 +195,7 @@ export async function createGame(o: GameOptions): Promise<Game> {
     onDetails(joint) { dispatch({ type: 'phase', phase: 'inspect' }); dispatch({ type: 'select', joint }); },
     onHide: () => wake(),
   });
+  cleanup.push(() => verdict.destroy());
   // The hint for mouse, touch or keys stands with the prompt.
   const hint = el('span', { class: 'sba-hint', hidden: true });
   const promptEl = shell.bottom.querySelector<HTMLElement>('.sb-prompt')!;
@@ -305,6 +349,7 @@ export async function createGame(o: GameOptions): Promise<Game> {
 
   let panel: Panel | null = null;
   let panelPhase: Phase | null = null;
+  cleanup.push(() => panel?.destroy());
   function mountPanel(phase: Phase): void {
     if (phase === panelPhase) return;
     panelPhase = phase;
@@ -345,6 +390,8 @@ export async function createGame(o: GameOptions): Promise<Game> {
       frameView();
     } else if (e.type === 'flipped') {
       stage.setSide(e.side, still());
+      turnLeft = still() ? 0 : FLIP_S;
+      input.cancel();
       frameView();
     } else if (e.type === 'power' && e.on) {
       // The lights and the fan are on the parts side.
@@ -354,6 +401,8 @@ export async function createGame(o: GameOptions): Promise<Game> {
     }
   });
 
+  cleanup.push(offEvents);
+
   // ----------------------------------------------------------------- loop
 
   const heatOn = (v: SessionView) => project.help.heatView === 'live' && settings.heatView && v.phase === 'solder';
@@ -361,6 +410,7 @@ export async function createGame(o: GameOptions): Promise<Game> {
   /** The view for the HUD. The prompt of the session does not know the camera and the kind of input. */
   function shownView(): SessionView {
     const v = view(), solder = v.phase === 'solder' && v.side === board.solderSide;
+    if (away && liftedAway) return { ...v, prompt: AWAY_TEXT };
     if (solder && input.dragging) {
       return { ...v, prompt: v.hand === 'iron' ? 'The tip rests at the mark when you lift your finger.' : 'The tool works above your finger. Lift your finger to use it.' };
     }
@@ -400,11 +450,12 @@ export async function createGame(o: GameOptions): Promise<Game> {
   let focused: HTMLElement | null = null;
   const onFocus = (e: FocusEvent) => { focused = e.target as HTMLElement; };
   shellEl.addEventListener('focusin', onFocus);
+  cleanup.push(() => shellEl.removeEventListener('focusin', onFocus));
   /** When the control with the focus goes away, the focus goes to the board and not to the page. */
   function keepFocus(): void {
     const on = document.activeElement as HTMLElement | null;
     if (!focused || (on && on !== document.body && on !== focused) || paused()) return;
-    if (focused.isConnected && focused.checkVisibility({ visibilityProperty: true })) return;
+    if (isShown(focused)) return;
     focused = null;
     shell.canvas.focus({ preventScroll: true });
   }
@@ -421,19 +472,23 @@ export async function createGame(o: GameOptions): Promise<Game> {
   const warm = (v: SessionView) => Object.values(v.world?.joints ?? {}).some((j) => j.phase === 'liquid' || Math.max(j.padC, j.leadC) > 40);
 
   let raf = 0, last = 0;
+  cleanup.push(() => cancelAnimationFrame(raf));
   function tick(t: number): void {
     raf = 0;
     if (destroyed || document.hidden || lost) return;
     const dt = Math.min(0.1, Math.max(0, (t - last) / 1000));
     last = t;
     now += dt;
-    const stopped = paused();
+    const stopped = paused() || away;
+    if (stopped && !wasStopped) { input.cancel(); feedback.hush(); }
+    wasStopped = stopped;
     if (realtime && !stopped) { session.step(settings.slow ? dt / 2 : dt); verdict.tick(dt); }
     if (pending.length) { const list = pending; pending = []; list.forEach((a) => session.dispatch(a)); }
     const v = view();
     updateGhost(v);
     updateUi();
-    feedback.tick(dt);
+    // Messages, sounds and the feed time wait with the clock.
+    if (!stopped) feedback.tick(dt);
     const moving = lively(v) || now < drawUntil;
     stage.setContinuous(moving);
     if (v.phase === 'solder' || moving || now < awakeUntil || warm(v)) raf = requestAnimationFrame(tick);
@@ -448,6 +503,7 @@ export async function createGame(o: GameOptions): Promise<Game> {
 
   const offFrame = stage.onFrame((dt) => {
     if (destroyed) return;
+    turnLeft = Math.max(0, turnLeft - dt);
     const v = view();
     if (framing.step(dt)) drawUntil = Math.max(drawUntil, now + 0.1);
     input.refresh(dt);
@@ -457,61 +513,115 @@ export async function createGame(o: GameOptions): Promise<Game> {
     queueMicrotask(() => { if (!destroyed) markers.update(view(), { keys: input.mode === 'keys', heat: heatOn(v), touch: input.kind === 'touch', slots: slotMarks }); });
   });
 
+  cleanup.push(offFrame);
+
   const input = createInput({
     canvas: shell.canvas, panel: shell.panel, shell: shellEl, stage, framing, session, dispatch, zoom, placeAt, notify,
     onInput(gesture) { if (gesture) sfx.unlock(); wake(); },
     verdict: () => verdict.act(),
     blocked: () => lost || paused(),
+    turning: () => turnLeft > 0,
+    // The clock stops only when the iron was down. Else there is nothing that the player can lose.
+    interrupted: () => { if (ironDown()) goAway(); },
   });
+  cleanup.push(() => input.destroy());
 
   // --------------------------------------------------------------- window
 
+  /** Add a listener that goes away with the game. */
+  function listen(target: EventTarget, type: string, fn: (e: any) => void, capture = false): void {
+    target.addEventListener(type, fn, capture);
+    cleanup.push(() => target.removeEventListener(type, fn, capture));
+  }
+  /** The player cannot control the iron now. Stop the wire first, then lift the iron, so that the joint stays clean. */
+  function goAway(): void {
+    const down = ironDown();
+    input.cancel();
+    if (down) { dispatch({ type: 'lift' }); liftedAway = true; notify(AWAY_TEXT); }
+    away = true;
+    feedback.hush();
+  }
+  function comeBack(): void {
+    if (!away) return;
+    away = false;
+    if (liftedAway) notify(BACK_TEXT);
+    liftedAway = false;
+    wake();
+  }
   const onVisible = () => {
     if (document.hidden) {
-      input.cancel();
-      feedback.hush();
+      goAway();
       stage.setContinuous(false);
       cancelAnimationFrame(raf);
       raf = 0;
       sfx.setMuted(true);
-    } else { sfx.setMuted(!settings.sound); wake(); }
+    } else {
+      sfx.setMuted(!settings.sound);
+      if (document.hasFocus()) comeBack();
+      wake();
+    }
   };
-  const lostCard = el('div', { class: 'sba-cover', role: 'alert', hidden: true },
-    el('div', { class: 'sba-cover-card' },
+  // A real modal window, so that the keyboard cannot reach the controls behind it.
+  const lostCard = el('dialog', { class: 'sb-modal sba-lost', 'aria-label': 'The 3D view stopped' },
+    el('div', { class: 'sba-cover-card', role: 'alert' },
       el('h2', {}, 'The 3D view stopped'),
       el('p', {}, 'The browser took the graphics memory away. Reload the page to go on. Finished projects are saved, but this board is not.'),
       el('button', { type: 'button', class: 'btn main', onclick: () => location.reload() }, 'Reload the page')));
   shellEl.append(lostCard);
-  const onLost = () => { lost = true; input.cancel(); feedback.hush(); lostCard.hidden = false; lostCard.querySelector('button')!.focus(); };
-  const onRestored = () => { lost = false; lostCard.hidden = true; wake(); };
-  // Touches on a button while another finger is on the canvas do not make a click. The Lift button must work then.
-  const onSecondTouch = (e: PointerEvent) => {
+  const showLost = () => {
+    if (lostCard.open) return;
+    lostCard.showModal();
+    lostCard.querySelector('button')!.focus();
+  };
+  // Escape does not close it. Some browsers close it at the second Escape without a question.
+  listen(lostCard, 'cancel', (e: Event) => e.preventDefault());
+  listen(lostCard, 'close', () => { if (lost && !destroyed) showLost(); });
+  listen(shell.canvas, 'webglcontextlost', () => { goAway(); lost = true; showLost(); });
+  listen(shell.canvas, 'webglcontextrestored', () => {
+    lost = false;
+    lostCard.close();
+    // The browser gives the focus back to the last control. When that one is not there any more, the board gets it.
+    const on = document.activeElement as HTMLElement | null;
+    if (!paused() && !(on && shellEl.contains(on) && isShown(on))) shell.canvas.focus({ preventScroll: true });
+    if (document.hasFocus()) comeBack();
+    wake();
+  });
+  // Touches on a button while another finger is on the canvas do not make a click. The Lift button must work then, and at once.
+  let endSwallow = () => {};
+  listen(shellEl, 'pointerdown', (e: PointerEvent) => {
     if (e.pointerType !== 'touch' || e.isPrimary) return;
-    const b = (e.target as Element).closest('button');
+    const b = (e.target as Element).closest<HTMLElement>('.sb-act-lift');
     if (!b) return;
+    endSwallow();
+    b.click();
     // Some browsers send a click later. Only one of the two may count.
     const swallow = (c: Event) => { if (c.isTrusted) { c.stopImmediatePropagation(); c.preventDefault(); } };
-    b.click();
     b.addEventListener('click', swallow, true);
-    setTimeout(() => b.removeEventListener('click', swallow, true), 500);
-  };
+    const timer = setTimeout(() => endSwallow(), 500);
+    endSwallow = () => { clearTimeout(timer); b.removeEventListener('click', swallow, true); };
+  });
+  cleanup.push(() => endSwallow());
   const theme = new MutationObserver(() => stage.setTheme(isDark()));
+  cleanup.push(() => theme.disconnect());
   theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-  const scheme = matchMedia('(prefers-color-scheme: dark)');
-  const onScheme = () => stage.setTheme(isDark());
+  listen(matchMedia('(prefers-color-scheme: dark)'), 'change', () => stage.setTheme(isDark()));
   const sizes = new ResizeObserver(() => { framing.measure(); wake(); });
+  cleanup.push(() => sizes.disconnect());
   sizes.observe(shell.canvas);
   sizes.observe(shell.panel);
 
-  document.addEventListener('visibilitychange', onVisible);
-  scheme.addEventListener('change', onScheme);
-  shell.canvas.addEventListener('webglcontextlost', onLost);
-  shell.canvas.addEventListener('webglcontextrestored', onRestored);
-  shellEl.addEventListener('pointerdown', onSecondTouch);
+  listen(document, 'visibilitychange', onVisible);
+  listen(window, 'blur', goAway);
+  listen(window, 'focus', comeBack);
+  // Before the handlers of the board, so that the input that ends the pause also counts.
+  listen(window, 'pointerdown', comeBack, true);
+  listen(window, 'keydown', comeBack, true);
 
   // ---------------------------------------------------------------- start
 
   sfx.setMuted(!settings.sound);
+  // A failed start must also stop the loop.
+  cleanup.push(() => { destroyed = true; });
   mountPanel('brief');
   hud.update(shownView());
   frameView();
@@ -563,31 +673,8 @@ export async function createGame(o: GameOptions): Promise<Game> {
     destroy() {
       if (destroyed) return { geometries: 0, textures: 0 };
       destroyed = true;
-      cancelAnimationFrame(raf);
-      document.removeEventListener('visibilitychange', onVisible);
-      scheme.removeEventListener('change', onScheme);
-      shell.canvas.removeEventListener('webglcontextlost', onLost);
-      shell.canvas.removeEventListener('webglcontextrestored', onRestored);
-      shellEl.removeEventListener('pointerdown', onSecondTouch);
-      theme.disconnect();
-      sizes.disconnect();
-      input.destroy();
-      offFrame();
-      offEvents();
-      feedback.destroy();
-      panel?.destroy();
-      hud.destroy();
-      markers.destroy();
-      verdict.destroy();
-      shellEl.removeEventListener('focusin', onFocus);
-      scene.dispose();
-      const { renderer } = stage;
-      stage.dispose();
-      const { geometries, textures } = renderer.info.memory;
-      // Browsers allow only a few graphics contexts. Give this one back now.
-      renderer.forceContextLoss();
-      shell.destroy();
-      return { geometries, textures };
+      release(cleanup);
+      return left;
     },
   };
 }

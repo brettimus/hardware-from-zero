@@ -1,4 +1,5 @@
 /** Sounds, smoke puffs and spoken messages for the events of a session. */
+import { LIQUIDUS } from '../contract';
 import type { Action, GameEvent, ISession, PadDef, Phase } from '../contract';
 import type { Sfx } from '../audio/sfx';
 import { announce, el } from '../ui/shell';
@@ -14,7 +15,7 @@ export interface Feedback {
   say(text: string, topic?: string): void;
   /** Drive the continuous sounds. Call it on each step of the loop. */
   tick(dt: number): void;
-  /** Stop the continuous sounds. */
+  /** Stop the continuous sounds. Call it when the game stops, and do not call tick() until the game goes on. */
   hush(): void;
   destroy(): void;
 }
@@ -25,6 +26,8 @@ export interface FeedbackHost {
   scene: BenchScene;
   sfx: Sfx;
   notify(text: string): void;
+  /** True while the player can see the live temperatures. */
+  heat(): boolean;
   /** A joint is solid. Returns the sentence to speak. */
   onFreeze(pad: PadDef): string;
 }
@@ -36,7 +39,7 @@ const REPEAT_S = 3;
 const COLD_S = 0.4;
 const STEP: Record<Phase, string> = { brief: 'Brief', shop: 'Shop', place: 'Place the parts', solder: 'Solder', inspect: 'Inspect the joints', test: 'Test the board', done: 'Project ended' };
 
-export function createFeedback({ root, session, scene, sfx, notify, onFreeze }: FeedbackHost): Feedback {
+export function createFeedback({ root, session, scene, sfx, notify, heat, onFreeze }: FeedbackHost): Feedback {
   // The HUD has its own live region. Joint messages have a second one, so that the coach text does not replace them.
   const live = el('div', { class: 'sb-hush', 'aria-live': 'polite' });
   root.append(live);
@@ -58,6 +61,8 @@ export function createFeedback({ root, session, scene, sfx, notify, onFreeze }: 
   /** The wire as the last message described it. */
   let wire: 'off' | 'pushed' | 'cold' | 'joint' | 'tip' = 'off';
   let pushed = 0;
+  /** The hot surfaces that the last message named, for the present contact of the tip. */
+  let hot: 'none' | 'pad' | 'lead' | 'both' = 'none';
   let probed: string | null = null;
   let powered = false;
 
@@ -78,6 +83,19 @@ export function createFeedback({ root, session, scene, sfx, notify, onFreeze }: 
     else say(feed.target === 'board' ? 'The wire touches bare board.' : 'The wire does not melt yet.', 'wire');
   }
 
+  /** Say when the pad and the lead pass the melting temperature. The bars and the label show the same. */
+  function sayHeat(): void {
+    const w = session.view().world, j = w?.iron.where === 'down' && w.iron.joint ? w.joints[w.iron.joint] : null;
+    if (!w || !j) { hot = 'none'; return; }
+    if (!heat() || hot === 'both') return;
+    const melt = LIQUIDUS[w.alloy], pad = j.padC >= melt, lead = j.leadC >= melt;
+    const next = pad && lead ? 'both' : pad ? 'pad' : lead ? 'lead' : hot;
+    if (next === hot) return;
+    hot = next;
+    if (next === 'both') say(`The pad and the lead are above ${melt} °C. Solder melts on both.`, 'heat');
+    else say(`The ${next} is above ${melt} °C. The ${next === 'pad' ? 'lead' : 'pad'} is still too cold.`, 'heat');
+  }
+
   function onEvent(e: GameEvent): void {
     if (quiet) return;
     const view = session.view(), { world } = view;
@@ -85,6 +103,7 @@ export function createFeedback({ root, session, scene, sfx, notify, onFreeze }: 
       case 'phase': say(`Step: ${STEP[e.phase]}.`, 'phase'); break;
       case 'contact': {
         sfx.contact();
+        hot = 'none';
         if (!e.joint) { say('The tip is on bare board.', 'iron'); break; }
         const { padK = 0, leadK = 0 } = world?.iron ?? {};
         const on = padK >= 0.5 && leadK >= 0.5 ? 'the pad and the lead of ' : padK > leadK ? 'the pad only, at ' : 'the lead only, at ';
@@ -148,7 +167,7 @@ export function createFeedback({ root, session, scene, sfx, notify, onFreeze }: 
       probed = v.meter.reading ? null : v.meter.a;
     },
     tick(dt) {
-      if (!quiet) sayWire(dt);
+      if (!quiet) { sayWire(dt); sayHeat(); }
       const world = session.view().world;
       const { feed } = world ?? {};
       const burn = world ? burning(world) : null;

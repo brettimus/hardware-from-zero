@@ -1166,7 +1166,7 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
 
   return {
     view: () => ({
-      project, phase, world, side, tool, hand: hand(), aim, selection, walletFen, spentFen: spent(), inventory, placed, meter, power,
+      project, phase, world, side, tool, hand: hand(), aim, selection, walletFen, spentFen: spent(), inventory, placed, meter, power: { ...power, last: lastResult },
       prompt: prompt(), coach: coach.current, habits: { ...habits.habits }, score,
     }),
     dispatch(action) {

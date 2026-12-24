@@ -114,6 +114,8 @@
 .sb-tip { display: grid; grid-template-columns: 3.1rem 1fr; align-items: center; gap: 0.7rem; min-height: 5.6rem; }
 .sb-tip-pic { align-self: stretch; display: grid; place-items: center; background: var(--panel); border-radius: 4px; padding: 0.3rem 0; }
 .sb-tip-pic svg { display: block; height: 4.4rem; }
+/* A press counts for the button, not for the picture inside it. The picture can change during the press, and then the browser makes no click. */
+.sb-shell button > * { pointer-events: none; }
 .sb-tip-name { display: block; line-height: 1.25; }
 .sb-tip-advice { display: block; margin-top: 0.15rem; font-size: 0.9rem; line-height: 1.35; color: var(--soft); }
 .sb-tip-short { display: none; }
@@ -220,6 +222,8 @@ label.sb-set { cursor: pointer; }
 .sb-confirm div { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.8rem; }
 .sb-danger { border-color: var(--bad); color: var(--bad); }
 .sb-reset-done:not(:empty) { margin-top: 0.6rem; color: var(--good); font-weight: 600; }
+.sb-reset-done[data-failed], .sb-unsaved { color: var(--bad); font-weight: 600; }
+.sb-unsaved:empty { display: none; }
 
 /* ---- cards */
 .sb-safety-head { display: flex; align-items: center; gap: 0.8rem; margin: -1.4rem -1.5rem 0; padding: 1rem 4rem 1rem 1.5rem; background: var(--yellow); color: #1a1b3a; }

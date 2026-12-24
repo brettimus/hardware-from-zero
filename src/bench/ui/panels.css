@@ -77,6 +77,8 @@
 .sbp-small.sbp-ready:hover { background: var(--mat-fill); filter: brightness(1.12); }
 
 /* inspect */
+/* Holds a part of the report that is drawn again on its own. Its contents take part in the layout around it. */
+.sbp-live { display: contents; }
 .sbp-summary { display: grid; gap: 0.7rem; }
 .sbp-tally { display: flex; flex-wrap: wrap; gap: 0.3rem 1.1rem; font-weight: 600; }
 .sbp-tally span { display: inline-flex; align-items: center; gap: 0.3rem; }
@@ -166,6 +168,7 @@
 .sbp-symptom + .sbp-symptom { margin-top: 0.6rem; }
 
 /* result */
+.sbp-unsaved { color: var(--bad); font-weight: 600; }
 .sbp-stars { display: flex; align-items: center; gap: 0.35rem; }
 .sbp-stars strong { font: 700 1.15rem var(--display); margin-left: 0.5rem; }
 .sbp-star { width: 2.4rem; height: 2.4rem; fill: none; stroke: var(--soft); stroke-width: 1.5; stroke-linejoin: round; stroke-dasharray: 2.5 2.5; }

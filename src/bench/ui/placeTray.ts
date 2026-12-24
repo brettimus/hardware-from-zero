@@ -3,7 +3,7 @@ import type { PartType, SessionView, SlotDef } from '../contract';
 import { fits } from '../game/market';
 import { h } from '../../widgets/lib.js';
 import { partIcon } from './partIcon';
-import { type Dispatch, type Panel, icon, liveLine, partInfo, plural, reveal, roving, section, slotOrder } from './brief';
+import { type Dispatch, type Panel, icon, liveLine, partInfo, plural, reveal, roving, section, slotOrder, steady } from './brief';
 
 /** One line that tells the player how to find the direction of a part. Only one line shows at a time, so each one explains "lead". */
 export function directionRule(part: PartType): string {
@@ -212,5 +212,5 @@ export function createPlaceTray(root: HTMLElement, dispatch: Dispatch, onPick?: 
     mine = false;
   }
 
-  return { update, destroy() { el.remove(); } };
+  return steady(el, update);
 }

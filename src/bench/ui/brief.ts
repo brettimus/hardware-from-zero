@@ -67,6 +67,39 @@ export function section(el: HTMLElement): (key: string, draw: () => (Node | null
   };
 }
 
+/**
+ * Hold the updates of a panel while the player presses one of its buttons. An update can move or replace the button, and
+ * then the release does not make a click. The latest view is drawn after the click.
+ */
+export function steady(el: HTMLElement, update: (view: SessionView) => void): Panel {
+  let press: number | null = null;
+  let late: SessionView | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const off = new AbortController();
+  const free = () => {
+    press = null;
+    if (late) { const v = late; late = null; update(v); }
+  };
+  const on = (type: string, fn: (e: PointerEvent) => void) => window.addEventListener(type, fn as (e: Event) => void, { capture: true, signal: off.signal });
+  on('pointerdown', (e) => {
+    const mine = el.contains((e.target as Element).closest?.('button') ?? null);
+    if (!mine && e.pointerId !== press) return;
+    clearTimeout(timer);
+    if (mine) press = e.pointerId; else free();
+  });
+  // On a touch screen the click can come a little later than the release.
+  const release = (e: PointerEvent) => { if (e.pointerId === press) { clearTimeout(timer); timer = setTimeout(free, 100); } };
+  on('pointerup', release);
+  on('pointercancel', release);
+  // The handler of the button runs after this one, and its own update must not wait.
+  on('click', () => { if (press === null) return; press = null; clearTimeout(timer); timer = setTimeout(free); });
+  on('blur', () => { clearTimeout(timer); free(); });
+  return {
+    update(view) { if (press !== null) late = view; else { late = null; update(view); } },
+    destroy() { off.abort(); clearTimeout(timer); el.remove(); },
+  };
+}
+
 /** Scroll the panel so that this element shows. When it is taller than the panel, its top shows. */
 export function reveal(n: HTMLElement): void {
   const box = n.closest<HTMLElement>('.sb-panel');

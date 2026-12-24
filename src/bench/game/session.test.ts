@@ -540,10 +540,28 @@ const OPEN = { ...DONE, wetLead: 0.05 };
 describe('power', () => {
   it('clears the result when the power goes off, and the score still counts the test', () => {
     const g = tested().do({ type: 'power', on: true }, { type: 'power', on: false });
-    expect(g.v.power).toEqual({ on: false, result: null, hintLevel: 0 });
+    expect(g.v.power).toMatchObject({ on: false, result: null, hintLevel: 0 });
     g.do({ type: 'finish' });
     expect(g.v.score?.works).toBe(true);
     expect(g.v.power).toMatchObject({ on: false, result: { works: true } });
+  });
+  it('keeps the last result after the power goes off, until the board changes', () => {
+    const g = tested();
+    expect(g.v.power.last).toBeNull();
+    g.do({ type: 'power', on: true });
+    const { result } = g.v.power;
+    expect(g.v.power.last).toBe(result);
+    g.do({ type: 'power', on: false });
+    expect(g.v.power).toMatchObject({ on: false, result: null, last: { works: true } });
+    // A look at the joints changes nothing. A new try of a joint does.
+    g.go('inspect').go('test');
+    expect(g.v.power.last).toBe(result);
+    g.go('inspect').do({ type: 'retry', joint: 'R1.1' });
+    expect(g.v.power.last).toBeNull();
+  });
+  it('gives the result of the tap test as the last result', () => {
+    const g = tested(repair({ 'R1.1': WEAK })).do({ type: 'power', on: true }, { type: 'tap' }, { type: 'power', on: false });
+    expect(g.v.power).toMatchObject({ result: null, last: { works: false } });
   });
   it('opens weak joints in the tap test, until the player solders them again', () => {
     const g = tested(repair({ 'R1.1': WEAK })).do({ type: 'power', on: true });
@@ -587,7 +605,7 @@ describe('power', () => {
   });
   it('forgets the result when the player goes back to repair', () => {
     const g = tested().do({ type: 'power', on: true }).go('solder').go('test');
-    expect(g.v.power).toEqual({ on: false, result: null, hintLevel: 0 });
+    expect(g.v.power).toEqual({ on: false, result: null, last: null, hintLevel: 0 });
     expect(g.refusal({ type: 'finish' })).toContain('power on once');
   });
 });

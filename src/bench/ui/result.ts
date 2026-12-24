@@ -2,6 +2,7 @@
 import type { Habits, ProjectDef, SessionView } from '../contract';
 import { formatYuan } from '../data/parts';
 import { h, s } from '../../widgets/lib.js';
+import { NOT_SAVED, progressSaved } from './settings';
 import { type Dispatch, type Panel, chapterLinks, icon, section } from './brief';
 
 export interface ResultOptions {
@@ -45,7 +46,8 @@ export function createResult(root: HTMLElement, _dispatch: Dispatch, opts: Resul
   return {
     update(view: SessionView) {
       const { score, project, habits } = view;
-      draw(JSON.stringify([project.id, score, habits, view.power.result?.summary, view.power.result?.works]), () => {
+      const saved = progressSaved();
+      draw(JSON.stringify([saved, project.id, score, habits, view.power.result?.summary, view.power.result?.works]), () => {
         if (!score) return [h('p', { class: 'sbp-soft' }, 'There is no result yet.')];
         const summary = view.power.result?.works ? view.power.result.summary : '';
         const budget = project.shop?.budgetFen;
@@ -63,6 +65,7 @@ export function createResult(root: HTMLElement, _dispatch: Dispatch, opts: Resul
           h('p', { class: 'sbp-kicker' }, `Project ${project.n}: ${project.title}`),
           h('h2', { class: 'sbp-title' }, score.works ? 'Project complete' : 'Project ended'),
           h('div', { class: 'sbp-stars' }, [1, 2, 3].map((n) => star(score.stars >= n)), h('strong', {}, `${score.stars} of 3 stars`)),
+          saved ? null : h('p', { class: 'sbp-unsaved' }, `${NOT_SAVED} This result is lost when you close or reload the page.`),
           h('ul', { class: 'sbp-goals' }, goals.map((g) => h('li', {}, icon(g.on ? 'good' : 'rework'),
             h('span', {}, h('span', { class: 'sbp-sr' }, g.on ? 'Star earned: ' : 'Star not earned: '), g.on ? g.yes : g.no)))),
           h('dl', { class: 'sbp-facts' },

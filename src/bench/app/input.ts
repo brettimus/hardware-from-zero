@@ -71,6 +71,10 @@ export interface InputHost {
   onInput(gesture: boolean): void;
   /** True while a window is open or the game is paused. */
   blocked(): boolean;
+  /** True while the board turns over. The picture and the board points do not agree then. */
+  turning(): boolean;
+  /** The browser took the pointer away in the middle of a press. */
+  interrupted(): void;
 }
 
 export interface Input {
@@ -84,9 +88,9 @@ export interface Input {
   readonly hover: Pt | null;
   /** Aim again at the last pointer place. Call it on each frame, because the camera can move under the pointer. */
   refresh(dt: number): void;
-  /** Stop feeding and forget any press, for example when the window loses the focus. */
+  /** Stop feeding and forget any press, for example when a window opens. The release of that press then does nothing. */
   cancel(): void;
-  /** Forget the pointer place, for example after a change of phase. */
+  /** The same, and forget the pointer place, for example after a change of phase. */
   forget(): void;
   destroy(): void;
 }
@@ -101,7 +105,8 @@ export function createInput(host: InputHost): Input {
   /** Last pointer place in client pixels, or null when no pointer is over the canvas. */
   let at: { x: number; y: number } | null = null;
   let hover: Pt | null = null;
-  let mouseDown = false;
+  /** Pointer that holds the left mouse button (or a pen) down on the board, or null. */
+  let mouseId: number | null = null;
   let kind: InputKind = matchMedia('(pointer: coarse)').matches ? 'touch' : 'mouse';
   /** Time that the aim point has been at the edge of the free area, s. */
   let edgeFor = 0;
@@ -114,6 +119,7 @@ export function createInput(host: InputHost): Input {
     offset: boolean;
   }
   let touch: Touch | null = null;
+  /** Fingers that went down on the board and still count. A finger that is not in this list does nothing when it goes up. */
   const fingers = new Map<number, { x: number; y: number }>();
   let pinch: { d: number; x: number; y: number } | null = null;
 
@@ -133,7 +139,7 @@ export function createInput(host: InputHost): Input {
   function aimAt(x: number, y: number): void {
     mode = 'pointer';
     at = { x, y };
-    setAim(stage.pick(x, y));
+    setAim(host.turning() ? null : stage.pick(x, y));
   }
 
   // ------------------------------------------------------------------ mouse
@@ -224,6 +230,8 @@ export function createInput(host: InputHost): Input {
   function onDown(e: PointerEvent): void {
     if (host.blocked()) return;
     host.onInput(true);
+    // The iron is up while the board turns, so there is nothing to lift.
+    if (host.turning()) return;
     try { canvas.setPointerCapture(e.pointerId); } catch { /* The pointer is gone already. */ }
     if (e.pointerType === 'touch') {
       kind = 'touch';
@@ -235,7 +243,7 @@ export function createInput(host: InputHost): Input {
     kind = 'mouse';
     aimAt(e.clientX, e.clientY);
     if (e.button === 2 || (e.button === 0 && e.ctrlKey)) return lift();
-    if (e.button === 0) { mouseDown = true; mousePress(); }
+    if (e.button === 0) { mouseId = e.pointerId; mousePress(); }
   }
   function onMove(e: PointerEvent): void {
     if (host.blocked()) return;
@@ -252,31 +260,47 @@ export function createInput(host: InputHost): Input {
     aimAt(e.clientX, e.clientY);
     // A second mouse button does not send pointerdown while the first one is down.
     if (e.button === 2 && e.buttons & 2) lift();
-    if (mouseDown && !(e.buttons & 1)) { mouseDown = false; dispatch({ type: 'release' }); }
-    if (!mouseDown && e.button === 0 && e.buttons & 1) { mouseDown = true; mousePress(); }
+    if (mouseId !== null && !(e.buttons & 1)) releaseMouse();
+    if (mouseId === null && e.button === 0 && e.buttons & 1 && !host.turning()) { mouseId = e.pointerId; mousePress(); }
   }
+  function releaseMouse(): void {
+    if (mouseId === null) return;
+    mouseId = null;
+    dispatch({ type: 'release' });
+  }
+  /** A pointer that is down on the board went up or was cancelled, anywhere in the window. */
   function onUp(e: PointerEvent): void {
+    if (e.pointerId !== mouseId && !fingers.has(e.pointerId)) return;
     host.onInput(e.type === 'pointerup');
-    if (e.pointerType === 'touch') {
-      const known = fingers.delete(e.pointerId);
-      if (!known) return;
+    if (e.type === 'pointercancel') { cancel(); return host.interrupted(); }
+    // A window opened after the press. The release only clears the press.
+    if (host.blocked()) return cancel();
+    if (fingers.delete(e.pointerId)) {
       if (pinch) { if (fingers.size === 0) pinch = null; return; }
       if (touch?.id !== e.pointerId) return;
-      if (e.type === 'pointercancel') return dropTouch();
+      // Without the pointer capture, a finger can go up over another control. That is not a press on the board.
+      if (touch.act !== 'feed' && e.target !== canvas) return dropTouch();
       touch.x = e.clientX; touch.y = e.clientY;
       if (touch.act !== 'feed') touchMove(touch);
       return touchUp(touch);
     }
-    if (mouseDown && (e.type === 'pointercancel' || !(e.buttons & 1))) { mouseDown = false; dispatch({ type: 'release' }); }
+    if (!(e.buttons & 1)) releaseMouse();
+  }
+  /** After a normal release the pointer is not in the lists any more. Else the browser took the capture away, and the release may never arrive. */
+  function onLostCapture(e: PointerEvent): void {
+    if (e.pointerId === mouseId) releaseMouse();
+    if (!fingers.delete(e.pointerId)) return;
+    if (touch?.id === e.pointerId) dropTouch();
+    if (fingers.size === 0) pinch = null;
   }
   function onLeave(e: PointerEvent): void {
     // The iron and the tool stay where they are when the mouse goes to a button.
-    if (e.pointerType !== 'touch' && !mouseDown) { at = null; hover = null; }
+    if (e.pointerType !== 'touch' && mouseId === null) { at = null; hover = null; }
   }
   let wheel = 0, wheelAt = 0;
   function onWheel(e: WheelEvent): void {
     e.preventDefault();
-    if (host.blocked()) return;
+    if (host.blocked() || host.turning()) return;
     host.onInput(false);
     const v = view();
     if ((v.phase !== 'solder' && v.phase !== 'place') || ironDown(v)) return;
@@ -329,10 +353,12 @@ export function createInput(host: InputHost): Input {
     if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || host.blocked()) return;
     const on = document.activeElement;
     if (isFormControl(on)) return;
-    if (!on || on === document.body || host.shell.contains(on)) kind = 'keys';
+    // The keys belong to the game only when no control of the site has the focus.
+    if (on && on !== document.body && !host.shell.contains(on)) return;
+    kind = 'keys';
     const v = view();
     if (e.key === 'Escape') {
-      if (!on || on === canvas || !host.shell.contains(on)) return;
+      if (!on || on === canvas || on === document.body) return;
       e.preventDefault();
       canvas.focus({ preventScroll: true });
       return;
@@ -368,6 +394,7 @@ export function createInput(host: InputHost): Input {
         host.notify(target === 'tip' ? 'F now feeds solder to the tip.' : 'F now feeds solder to the joint.');
       }; break;
       case 'Enter': if (solder || v.phase === 'test') run = () => {
+        if (host.turning()) return;
         if (solder && v.tool === 'solder' && ironDown(v)) return host.notify('The iron is on the board. Hold F to feed solder, or press Space to lift.');
         if (!v.selection.joint && v.side === board.solderSide) selectNext(1);
         dispatch({ type: 'press' });
@@ -407,23 +434,23 @@ export function createInput(host: InputHost): Input {
 
   function cancel(): void {
     stopFeed();
-    if (mouseDown) { mouseDown = false; dispatch({ type: 'release' }); }
+    releaseMouse();
     dropTouch();
     fingers.clear();
     pinch = null;
   }
-  const onBlur = () => cancel();
 
   canvas.addEventListener('pointerdown', onDown);
   canvas.addEventListener('pointermove', onMove);
-  canvas.addEventListener('pointerup', onUp);
-  canvas.addEventListener('pointercancel', onUp);
+  canvas.addEventListener('lostpointercapture', onLostCapture);
+  // On the window, because the canvas does not get these events when the pointer capture fails.
+  addEventListener('pointerup', onUp, true);
+  addEventListener('pointercancel', onUp, true);
   canvas.addEventListener('pointerleave', onLeave);
   canvas.addEventListener('wheel', onWheel, { passive: false });
   canvas.addEventListener('contextmenu', stop);
   addEventListener('keydown', onKey);
   addEventListener('keyup', onKeyUp);
-  addEventListener('blur', onBlur);
 
   return {
     get mode() { return mode; },
@@ -431,15 +458,16 @@ export function createInput(host: InputHost): Input {
     get dragging() { return touch?.act === 'drag'; },
     get hover() { return hover; },
     refresh(dt) {
+      if (host.blocked()) return cancel();
       if (touch) {
         aimTouch(touch);
         if (touch.act === 'drag' && touch.lift < TOUCH_OFFSET) touch.lift = Math.min(TOUCH_OFFSET, touch.lift + Math.max(dt, 1 / 60) * 500);
       }
       if (mode !== 'pointer' || !at) { edgeFor = 0; return; }
       const v = view();
-      const aims = touch ? touch.act === 'drag' : !mouseDown;
+      const aims = touch ? touch.act === 'drag' : mouseId === null;
       let px = 0, py = 0;
-      if (aims && hover && ready(v) && framing.view === 'close' && !ironDown(v) && !host.blocked()) {
+      if (aims && hover && ready(v) && framing.view === 'close' && !ironDown(v) && !host.turning()) {
         // The view moves when the aim point stays at the edge of the free area.
         const c = canvas.getBoundingClientRect(), f = framing.free;
         const push = (k: number) => (k < 0 || k > 1 ? 0 : k < EDGE ? k / EDGE - 1 : k > 1 - EDGE ? (k - 1) / EDGE + 1 : 0);
@@ -447,21 +475,21 @@ export function createInput(host: InputHost): Input {
       }
       edgeFor = px || py ? edgeFor + dt : 0;
       if (edgeFor > EDGE_WAIT) framing.pan(px * EDGE_SPEED * dt, py * EDGE_SPEED * dt);
-      if (!touch) setAim(stage.pick(at.x, at.y));
+      if (!touch) setAim(host.turning() ? null : stage.pick(at.x, at.y));
     },
     cancel,
-    forget() { at = null; hover = null; setAim(null); },
+    forget() { cancel(); at = null; hover = null; setAim(null); },
     destroy() {
       canvas.removeEventListener('pointerdown', onDown);
       canvas.removeEventListener('pointermove', onMove);
-      canvas.removeEventListener('pointerup', onUp);
-      canvas.removeEventListener('pointercancel', onUp);
+      canvas.removeEventListener('lostpointercapture', onLostCapture);
+      removeEventListener('pointerup', onUp, true);
+      removeEventListener('pointercancel', onUp, true);
       canvas.removeEventListener('pointerleave', onLeave);
       canvas.removeEventListener('wheel', onWheel);
       canvas.removeEventListener('contextmenu', stop);
       removeEventListener('keydown', onKey);
       removeEventListener('keyup', onKeyUp);
-      removeEventListener('blur', onBlur);
     },
   };
 }
