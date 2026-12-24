@@ -1,5 +1,6 @@
 import { LIQUIDUS, type Action, type SessionView, type TipKind, type TipState } from '../contract';
 import { tipIsDirty } from '../game/coach';
+import { mainAction } from './next';
 import { el, gameButton, setAttr, setHidden, setText } from './shell';
 
 export const TEMP_MIN = 250;
@@ -162,8 +163,11 @@ export function createIronCard(root: HTMLElement, dispatch: (a: Action) => void,
       enable(wipe, !down, 'Lift the iron first.');
       enable(tin, !down, 'Lift the iron first.');
       enable(lift, down, 'The iron is not on the board.');
-      setAttr(wipe, 'data-next', !down && CONDITION[c].fix === 'wipe' ? '' : null);
-      setAttr(tin, 'data-next', !down && CONDITION[c].fix === 'tin' ? '' : null);
+      // The session names the action of the prompt. While the player must wait it names none, and no button is blue.
+      const act = mainAction(view)?.kind;
+      setAttr(wipe, 'data-next', !down && act === 'wipe' ? '' : null);
+      setAttr(tin, 'data-next', !down && act === 'tin' ? '' : null);
+      setAttr(lift, 'data-next', down && act === 'lift' ? '' : null);
       setText(wire, `${Math.round(w.feed.usedMm)} mm`);
 
       if (showHeat && joint) {

@@ -39,11 +39,14 @@ export function setHidden(n: HTMLElement, hidden: boolean): void {
   if (had) focusNear(n);
 }
 
-/** Focus the main button beside an element that went away, or another button of the same region, or the board. */
+/** This button ends the project. The game never moves the focus to it, because a second Enter would then press it. */
+export const endsProject = (b: HTMLElement) => b.textContent!.trim().startsWith('Finish');
+
+/** Focus the main button beside an element that went away, or else the board. Another button could do something that the player did not ask for. */
 function focusNear(n: HTMLElement): void {
   for (const area of [n.parentElement, n.closest('.sb-bottom, .sb-left, .sb-right, .sb-panel')]) {
     const list = [...(area?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])].filter((b) => b.getClientRects().length > 0);
-    const next = list.find((b) => b.classList.contains('sb-main')) ?? list[0];
+    const next = list.find((b) => b.classList.contains('main') && b.getAttribute('aria-disabled') !== 'true' && !endsProject(b));
     if (next) return next.focus({ preventScroll: true });
   }
   focusBoard(n);

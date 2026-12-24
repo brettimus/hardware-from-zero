@@ -130,12 +130,12 @@
 .sb-act:hover:not([aria-disabled]) { background: var(--panel); }
 .sb-act[aria-disabled] { border-color: var(--line); font-weight: 400; }
 .sb-act[aria-disabled] kbd { opacity: 0.75; }
-.sb-act[data-next] { background: var(--yellow); color: #1a1b3a; }
-.sb-act[data-next] kbd { background: transparent; color: inherit; border-color: #1a1b3a66; }
 .sb-act-lift { grid-column: 1 / -1; }
-.sb-act-lift:not([aria-disabled]) { background: var(--mat-fill); border-color: var(--mat-fill); color: #fff; }
-.sb-act-lift:not([aria-disabled]):hover { background: var(--mat-fill); filter: brightness(1.12); }
-.sb-act-lift:not([aria-disabled]) kbd { background: transparent; color: inherit; border-color: #ffffff80; }
+/* The button of the action that the prompt asks for. It looks like the main button of the action bar. */
+.sb-act[data-next]:not([aria-disabled]) { background: var(--mat-fill); border-color: var(--mat-fill); color: #fff; }
+.sb-act[data-next]:not([aria-disabled]):hover { background: var(--mat-fill); filter: brightness(1.12); }
+.sb-act[data-next]:not([aria-disabled]) kbd, .sb-tool[data-next] kbd { background: transparent; color: inherit; border-color: #ffffff80; }
+.sb-tool[data-next], .sb-tool[data-next]:hover { background: var(--mat-fill); border-color: var(--mat-fill); color: #fff; }
 .sb-wire { font-size: 0.9rem; color: var(--soft); }
 .sb-wire strong { color: var(--ink); font-variant-numeric: tabular-nums; }
 
@@ -167,6 +167,7 @@
 .sb-action[data-notice] .btn:not(.main) { color: inherit; border-color: currentColor; }
 .sb-action[data-notice] .btn:not(.main):hover { background: #ffffff66; }
 .sb-action .btn { flex: none; min-height: 44px; padding-inline: 1rem; line-height: 1.2; white-space: nowrap; }
+#bench .sb-action .btn[data-twin] { display: none; }
 .sb-action .btn kbd { margin-left: 0.5rem; }
 .sb-action .btn.main kbd { background: transparent; color: inherit; border-color: #ffffff80; }
 .sb-action[data-notice] .btn:not(.main) kbd { background: transparent; color: inherit; border-color: #1a1b3a66; }
@@ -336,9 +337,11 @@ label.sb-set { cursor: pointer; }
   .sb-action .btn [data-short] { font-size: 0; }
   .sb-action .btn [data-short]::after { content: attr(data-short); font-size: 0.95rem; }
   .sb-action[data-long] .sb-prompt { font-size: 0.86rem; line-height: 1.2; }
+  /* Three lines beside a button. */
+  .sb-action[data-long='very']:not([data-iron-down]) .sb-prompt { font-size: 0.8rem; line-height: 1.17; }
   .sb-hand, .sb-action[data-iron-down] .btn { display: none; }
   /* The open sheet has the same buttons in its foot. */
-  &.sb-shell[data-panel-open]:not([data-sheet-down]) .sb-action .btn { display: none; }
+  &.sb-shell[data-panel-open]:not([data-sheet-down]) .sb-action .btn:not(.sb-extra[data-turn]) { display: none; }
 
   .sb-coach { max-width: none; border-width: 1.5px 0 0; border-radius: 0; }
   .sb-coach p { flex: 1; min-width: 0; padding: 0.62rem 0 0.5rem 0.75rem; font-size: 0.93rem; line-height: 1.3; }
@@ -412,11 +415,9 @@ label.sb-set { cursor: pointer; }
   /* The height of a prompt with three small lines, so that the rows above do not move. */
   .sb-shell .sb-action { min-height: 56px; }
 }
-/* Two buttons beside the prompt do not fit on a phone. */
+/* Two buttons beside the prompt do not fit on a phone, and a second line of buttons would move the controls above. Only the main one shows, or the turn of a part. */
 @container sb (max-width: 559.98px) {
-  .sb-shell:not([data-panel-open]) .sb-action:has(.sb-extra:not([hidden])) { flex-wrap: wrap; }
-  .sb-action:has(.sb-extra:not([hidden])) .sb-prompt { flex-basis: 100%; }
-  .sb-action:has(.sb-extra:not([hidden])) .btn { flex: 1; }
+  .sb-shell .sb-action .sb-extra:not([data-turn]) { display: none; }
 }
 @media (max-width: 720px) {
   .btn.sb-start { display: block; width: 100%; min-height: 48px; margin-top: 0.9rem; }

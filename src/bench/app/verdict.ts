@@ -4,7 +4,7 @@
  */
 import type { JointReport, PadDef } from '../contract';
 import { el, gameButton, ICON, setHidden, svg } from '../ui/shell';
-import { jointName, shortText } from './words';
+import { fixText, jointName, shortText } from './words';
 
 export interface Verdict {
   /** Joint of the card, or null when no card shows. */
@@ -13,10 +13,11 @@ export interface Verdict {
   readonly grade: JointReport['grade'];
   /** The card on the page. */
   readonly card: HTMLElement;
-  /** Returns the text for the live region, or '' when a more important card stays. */
-  show(pad: PadDef, report: JointReport): string;
+  /** Returns the text for the live region, or '' when a more important card stays. `stay`: the card has no time limit. */
+  show(pad: PadDef, report: JointReport, o?: { stay?: boolean }): string;
   /** What the player can do now. Call it when the view changes. */
-  update(o: { /** The lead of the joint of the card is long, and cutters are on the bench. */ long: boolean; /** Another joint has no solder. */ next: boolean }): void;
+  update(o: { /** The lead of the joint of the card is long, and cutters are on the bench. */ long: boolean; /** Another joint has no solder. */ next: boolean;
+    /** The action that the prompt asks for, when the session names it. Its button is blue. */ main?: string | null }): void;
   hide(): void;
   /** Press the first button of a card that asks for work. Returns false when there is none. */
   act(): boolean;
@@ -38,7 +39,7 @@ export interface VerdictActions {
 const STAY_S = 12, STAY_GOOD_S = 7;
 /** A better result of another joint does not replace a bad one in this time, s. */
 const KEEP_S = 1.5;
-/** Most characters for the cause and for the repair. Each one is one line on a desktop. */
+/** Most characters for the cause. One line on a desktop. The repair can be longer, see fixText(). */
 const LINE = 76;
 /** The card has this button, so the sentence about it is not necessary. */
 const RETRY = /^Press "Try again" on this joint\.\s*(Then (\w))?/;
@@ -69,6 +70,7 @@ export function createVerdict(root: HTMLElement, opts: VerdictActions): Verdict 
   let joint: string | null = null;
   let grade: JointReport['grade'] = 'good';
   let age = 0;
+  let stays = false;
   /** Close the card and do something with its joint. */
   const press = (run: (id: string) => void) => () => {
     if (!joint) return;
@@ -110,18 +112,19 @@ export function createVerdict(root: HTMLElement, opts: VerdictActions): Verdict 
     get joint() { return joint; },
     get grade() { return grade; },
     card,
-    show(pad, report) {
+    show(pad, report, o = {}) {
       const r = shownGrade(report);
       if (joint && joint !== pad.id && age < KEEP_S && RANK[r.grade] < RANK[grade]) return '';
       joint = pad.id;
       grade = r.grade;
       age = 0;
+      stays = !!o.stay;
       // The reason of a joint that needs work shows at once, also in a small window.
       setOpen(r.grade !== 'good');
       icon.innerHTML = GRADES[r.grade].icon;
       word.textContent = `${GRADES[r.grade].word}.`;
       name.textContent = jointName(pad);
-      const short = { cause: shortText(r.cause, LINE), fix: shortText(opts.freeRetry ? afterRetry(r.fix) : r.fix, LINE) };
+      const short = { cause: shortText(r.cause, LINE), fix: fixText(opts.freeRetry ? afterRetry(r.fix) : r.fix, LINE) };
       cause.textContent = units(short.cause);
       fix.textContent = units(short.fix);
       setHidden(fix, !short.fix);
@@ -137,7 +140,8 @@ export function createVerdict(root: HTMLElement, opts: VerdictActions): Verdict 
       setHidden(lead, !cuts);
       setHidden(cut, !cuts);
       setHidden(next, !o.next || grade === 'rework');
-      next.classList.toggle('main', grade === 'good');
+      next.classList.toggle('main', o.main ? o.main === 'next-joint' : grade === 'good');
+      retry.classList.toggle('main', o.main === 'retry');
       card.toggleAttribute('data-long', cuts);
     },
     hide: () => hide(),
@@ -147,7 +151,7 @@ export function createVerdict(root: HTMLElement, opts: VerdictActions): Verdict 
       return true;
     },
     tick(dt) {
-      if (!joint) return;
+      if (!joint || stays) return;
       // Reading with the pointer or the focus on the card does not run out of time.
       if ((canHover.matches && card.matches(':hover')) || card.contains(document.activeElement)) return;
       age += dt;

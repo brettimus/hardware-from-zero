@@ -67,6 +67,11 @@ body.bench-playing #bench, body.bench-playing .bench-game { height: 100%; }
 /* Places for the picked part. */
 .sba-slot { translate: -50% -50%; border: 2px dashed #ffd428; border-radius: 6px; filter: drop-shadow(0 0 1px #1a1b3a) drop-shadow(0 0 1px #1a1b3a); }
 .sba-slot-name { position: absolute; left: 50%; top: 100%; translate: -50% 4px; padding: 0.05rem 0.4rem; background: var(--paper); color: var(--ink); border-radius: 3px; font-size: 0.85rem; font-weight: 700; white-space: nowrap; }
+/* A joint that is not good, in the view of the whole board. */
+.sba-flag { translate: -50% -50%; border: 1.5px solid #fff; border-radius: 50%; outline: 1.5px solid #1a1b3a; opacity: 0.85; }
+.sba-flag[data-grade='rework'] { z-index: 1; opacity: 1; border: 3px solid #ff5a4d; outline: 1.5px solid #fff; box-shadow: 0 0 0 3px #1a1b3a; }
+/* The cross stands at the upper right, so that it does not hide the joint. */
+.sba-flag[data-grade='rework']::after { content: ''; position: absolute; right: -11px; top: -11px; width: 16px; height: 16px; border: 1.5px solid #fff; border-radius: 50%; background: linear-gradient(45deg, #0000 42%, #fff 42% 58%, #0000 58%), linear-gradient(-45deg, #0000 42%, #fff 42% 58%, #0000 58%), #c8281c; }
 .sba-slot[data-state='bad'] { border: 3px solid #ff5a4d; }
 
 /* Aim point of a finger that drags. It is larger than the ring of the tip, so that the finger does not hide it. */
@@ -102,7 +107,9 @@ body.bench-playing #bench, body.bench-playing .bench-game { height: 100%; }
 /* The prompt, and how to do it with the present input. */
 .sba-line { flex: 1; display: flex; align-items: center; gap: 0.6rem; min-width: 0; }
 .sba-line .sb-prompt { flex: 0 1 auto; }
-.sba-hint { flex: none; padding: 0.1rem 0.5rem; border: 1.5px solid currentColor; border-radius: 4px; font-size: 0.88rem; line-height: 1.35; white-space: nowrap; }
+/* Plain text, because it is not a button. */
+.sba-hint { flex: none; font-size: 0.92rem; line-height: 1.35; white-space: nowrap; }
+.sb-action:not([data-notice]) .sba-hint { color: var(--soft); }
 
 /* ---- the shop covers the bench */
 .sb-shell[data-phase='shop'] .sb-panel { grid-column: 1 / -1; width: 100%; padding: 0; border-left: 0; --market-top: 0.5rem; }
@@ -127,13 +134,14 @@ body.bench-playing #bench, body.bench-playing .bench-game { height: 100%; }
   #bench & .sba-verdict[data-grade='good'] .sba-why { display: inline-flex; align-items: center; }
   /* The room is for the lead and the next joint. */
   #bench & .sba-verdict[data-grade='good'] .sba-details, #bench & .sba-verdict[data-long] .sba-why { display: none; }
-  .sba-line { display: block; }
+  .sba-line { display: block; font-size: 0.93rem; line-height: 1.22; }
+  .sb-action[data-long] .sba-line { font-size: 0.86rem; line-height: 1.2; }
+  .sb-action[data-long='very']:not([data-iron-down]) .sba-line { font-size: 0.8rem; line-height: 1.17; }
   .sba-line .sb-prompt { display: inline; }
-  .sba-hint { display: inline-block; margin-left: 0.4rem; padding-block: 0; font-size: 0.85rem; }
+  .sba-hint { display: inline; margin-left: 0.4rem; font-size: 0.85rem; }
   .sba-hint[hidden] { display: none; }
-  /* Two lines all the time, so that the Lift button does not move when the prompt changes. */
-  &.sb-shell[data-phase='solder'] .sba-line { min-height: 2.75em; align-content: center; }
-  .sb-action:has(.sb-extra:not([hidden])) .sba-line { flex-basis: 100%; }
+  /* The same height for all prompts, so that the Lift button does not move when the prompt changes: two lines, or three small ones. */
+  &.sb-shell[data-phase='solder'] .sba-line { min-height: 3.25rem; align-content: center; }
   /* The bottom bar shows the same sentence. */
   &.sb-shell[data-phase='place'] .sbp-prompt { display: none; }
   &.sb-shell[data-phase='shop'] .sb-panel { grid-row: 2 / -1; align-self: stretch; max-height: none; height: 100%; border-radius: 0; }
@@ -144,9 +152,8 @@ body.bench-playing #bench, body.bench-playing .bench-game { height: 100%; }
   .sba-verdict[data-open] .sba-verdict-text { flex: 1 0 calc(100% - 3rem); }
 }
 :where(.sb-shell[data-tight]) .sba-verdict-icon { display: none; }
-/* Beside a button, the hint would make a third line, and the controls above the prompt would move. */
-.sb-shell[data-tight] .sb-action:not([data-iron-down]) .sba-hint { display: none; }
-.sb-shell[data-compact][data-tight][data-phase='solder'] .sba-line { min-height: 3.2em; }
+/* Beside a button, or after a long prompt, the hint would make one more line, and the controls above the prompt would move. */
+.sb-shell[data-tight] .sb-action:not([data-iron-down]) .sba-hint, .sb-shell[data-slim] .sb-action[data-long] .sba-hint { display: none; }
 :where(.sb-shell[data-slim]) {
   /* A narrow window has no room for the bars. The label beside the joint shows the temperatures. */
   &.sb-shell .sb-heat { display: none; }
@@ -160,6 +167,15 @@ body.bench-playing #bench, body.bench-playing .bench-game { height: 100%; }
 @container sb (max-width: 900px) {
   :where(.sb-shell:not([data-compact])) {
     &.sb-shell .sb-bottom { grid-column: 1 / 3; }
+  }
+}
+/* The panel takes a third of the picture. The prompt and its two buttons then also use the column of the tool tray. */
+@container sb (max-width: 1300px) {
+  :where(.sb-shell[data-panel-open]:not([data-compact])) {
+    &.sb-shell .sb-bottom { grid-column: 1 / 3; }
+    .sb-left { position: relative; }
+    .sba-view:not([hidden]) { display: flex; }
+    .sb-tray:not([hidden]) + .sba-view { position: absolute; left: calc(100% + 0.5rem); top: 0.9rem; margin: 0; width: max-content; }
   }
 }
 /* Little height, or the prompt below the left column: the view buttons stand in a row beside the tool tray. */

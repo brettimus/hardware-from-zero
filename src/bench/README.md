@@ -36,13 +36,16 @@ Some fields of `SessionView` drive the interface directly:
 
 | Field | Meaning |
 |---|---|
-| `prompt` | One line that says what the player does next. `ui/next.ts` derives the blue button from it and from the fields below |
+| `prompt` | One line that says what the player does next |
+| `mainAction` | The action that the prompt asks for, for example `wipe`, `rest`, `turn:D1` or `finish`. `ui/next.ts` makes the button of this action blue, and no other button. When the field is absent, the player must wait, and no button is blue in the solder and inspect steps |
+| `focusPart` | The part that the place step is about: the part last placed or turned, or the first part of `repair`. "Check direction" shows it |
+| `card` | The joint whose result card shows and offers "Try again" |
 | `progress` | Joints with solder, joints in total, and the next joint |
 | `seen` | Joints whose result card the player saw. The inspection does not ask about them again |
 | `untrimmed` | Joints with a long lead. A long lead does not change the grade, but it costs star 2 |
 | `plug` | The IC that can go into its socket now, or null |
-| `repair` | The parts and the text of the first symptom after a failed test. A change of the board clears it |
-| `removing` | The part that the player takes off in a project with `rules.desolderFirst`, and the joints that still hold it. The result card stays hidden for these joints |
+| `repair` | The parts or the pads (for example `J1.4`) and the text of the first symptom after a failed test. A change of the board clears it |
+| `removing` | The part that the player takes off in a project with `rules.desolderFirst`, and the joints that still hold it. When no joint holds it, the action `turn` also works in the solder step. The result card stays hidden for these joints |
 | `inputs` | Positions of the controls of the board, for example the switch S1 in project 4 |
 | `power.last` | The latest result. It stays after power-off |
 | `power.battery` | True after the action `battery` |
@@ -106,8 +109,10 @@ The bots play a project in this order, in one script:
 
 `__bench.state()` also has `progress`, `plug`, `removing`, `repair`, `untrimmed`, `seen` and `inputs` from `SessionView`.
 
-The end-to-end tests are in `e2e/`. `e2e/decisions.spec.ts` checks the decisions of the third playtest.
+The end-to-end tests are in `e2e/`. `e2e/decisions.spec.ts` checks the decisions of the third playtest, and `e2e/decisions4.spec.ts` checks those of the fourth, with the rules for the keyboard focus. A prompt change needs a new text in these tests.
 
-In the build, the CSS of the game loads before `src/styles/global.css`. In the dev server it loads after it. A game rule with the same specificity as a site rule then gives a different result. Use the root class in the selector, and run `npm run check:css` after a CSS change.
+In the build, the CSS of the game loads before `src/styles/global.css`. In the dev server it loads after it. A game rule with the same specificity as a site rule then gives a different result. Use the root class in the selector, and run `npm run check:css` after a CSS change. It compares the two servers in both themes.
+
+`scripts/postbuild.mjs` removes the harness page from `dist/`, and then each file in `dist/_astro` that no page, script or style names.
 
 `render/` has few unit tests. In `ui/`, only `next.ts` has tests. Check the rest by eye: open `/bench-harness?h=<name>`, where the name is a file in `harness/`, or save an image with `scripts/bench-shot.mjs`. The comment at the top of most harness files lists its parameters.

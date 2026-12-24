@@ -9,6 +9,7 @@ import { chromium } from '@playwright/test';
 
 const [DEV = 'http://localhost:4747', BUILD = 'http://localhost:4848'] = process.argv.slice(2);
 const SIZES = [{ width: 1280, height: 800 }, { width: 390, height: 664 }];
+const THEMES = ['light', 'dark'];
 const PROJECTS = ['practice', 'blinker', 'ring'];
 const STEPS = ['brief', 'shop', 'place', 'solder', 'inspect', 'test', 'done'];
 const PROPS = ['background-color', 'color', 'border-top-width', 'border-top-color', 'padding', 'margin', 'font-size', 'font-weight', 'line-height', 'display', 'border-radius'];
@@ -69,9 +70,9 @@ function read(props) {
   });
 }
 
-/** All states of one server and one window size: name of the state, and its elements. */
-async function collect(browser, base, viewport) {
-  const page = await browser.newPage({ viewport, reducedMotion: 'reduce', colorScheme: 'light' });
+/** All states of one server, one window size and one theme: name of the state, and its elements. */
+async function collect(browser, base, viewport, colorScheme) {
+  const page = await browser.newPage({ viewport, reducedMotion: 'reduce', colorScheme });
   await page.addInitScript(() => {
     for (const name of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) WebGL2RenderingContext.prototype[name] = () => {};
   });
@@ -95,10 +96,10 @@ const browser = await chromium.launch();
 const found = new Map();
 let compared = 0;
 try {
-  for (const size of SIZES) {
-    const [dev, build] = await Promise.all([collect(browser, DEV, size), collect(browser, BUILD, size)]);
+  for (const [size, theme] of SIZES.flatMap((s) => THEMES.map((t) => [s, t]))) {
+    const [dev, build] = await Promise.all([collect(browser, DEV, size, theme), collect(browser, BUILD, size, theme)]);
     for (const [name, a] of dev) {
-      const b = build.get(name), at = `${size.width}x${size.height}, ${name}`;
+      const b = build.get(name), at = `${size.width}x${size.height}, ${theme}, ${name}`;
       if (a.length !== b.length || a.some((x, i) => x.name !== b[i].name)) {
         const i = a.findIndex((x, k) => x.name !== b[k]?.name);
         found.set(`The elements are not the same: ${a[i]?.name} and ${b[i]?.name}. Is the build up to date?`, [at]);

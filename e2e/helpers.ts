@@ -31,6 +31,7 @@ export interface BenchState {
   tip: { setC: number; tempC: number; tinned: number; oxide: number; blob: number };
   feed: { active: boolean; melting: boolean; target: string | null };
   progress: { done: number; total: number; next: string | null } | null; plug: { ref: string; into: string } | null;
+  mainAction: string | null; focusPart: string | null;
   repair: { refs: string[]; text: string } | null; untrimmed: string[]; seen: string[]; inputs: Record<string, 0 | 1>; coach: { id: string; text: string } | null;
   joints: Record<string, JointView>; bridges: BridgeState[]; reports: JointReport[] | null;
   meter: { a: string | null; b: string | null; reading: MeterReading | null };

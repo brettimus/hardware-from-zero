@@ -1,4 +1,5 @@
 import type { Action, SessionView, ToolId } from '../contract';
+import { mainAction } from './next';
 import { el, gameButton, setAttr, setHidden, svg } from './shell';
 
 /** A tool keeps the same key in every project, also when a project does not have all the tools. */
@@ -62,7 +63,14 @@ export function createToolTray(root: HTMLElement, dispatch: (a: Action) => void)
           return b;
         }));
       }
-      for (const [t, b] of buttons) setAttr(b, 'aria-pressed', String(view.tool === t));
+      const act = mainAction(view)?.kind;
+      // The prompt can also ask for the solder wire, which brings the iron back to the hand.
+      const wire = (act === 'rest' || act === 'next-joint') && /\btake the solder wire\b/i.test(view.prompt);
+      for (const [t, b] of buttons) {
+        setAttr(b, 'aria-pressed', String(view.tool === t));
+        // The prompt asks for this tool, and the player has another one.
+        setAttr(b, 'data-next', (t === act || (wire && t === 'solder')) && view.tool !== t ? '' : null);
+      }
     },
     destroy() { card.remove(); },
   };

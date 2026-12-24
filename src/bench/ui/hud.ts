@@ -32,7 +32,7 @@ const TOUCH = [
 
 /** Shorter button texts for the compact layout. The spoken name stays the long one. */
 const SHORT: Record<string, string> = {
-  'Inspect joints': 'Inspect', 'Flip board to solder': 'Flip board', 'Cut all leads': 'Cut leads', 'Back to soldering': 'Solder', 'Test the board': 'Test',
+  'Inspect joints': 'Inspect', 'Flip board to solder': 'Flip board', 'Cut all leads': 'Cut leads', 'Back to soldering': 'Solder', 'Go to the test': 'Test',
 };
 
 export interface HudOptions {
@@ -154,6 +154,8 @@ export function createHud(
       if (!p) return;
       setText(label, p.label);
       setAttr(btn, 'aria-label', p.label);
+      // On a phone the open sheet has the other buttons. The turn of a part stands beside the text that asks for it.
+      setAttr(btn, 'data-turn', p.action.type === 'turn' ? '' : null);
       setAttr(label, 'data-short', SHORT[p.label] ?? null);
       setText(key, p.key ?? '');
       key.hidden = !p.key;
@@ -240,10 +242,12 @@ export function createHud(
       ({ main, extra } = nextStep(view));
       promptText = view.prompt;
       // On a phone a long prompt gets smaller letters, so that the bar keeps its height.
-      setAttr(action, 'data-long', (notice || promptText).length > 62 ? '' : null);
+      setAttr(action, 'data-long', (notice || promptText).length > 78 ? 'very' : (notice || promptText).length > 62 ? '' : null);
       showPrompt();
       mainUi.show(main);
       if (main) mainUi.btn.classList.toggle('main', main.ready);
+      // The panel of the inspection has the same button beside the report. One is enough.
+      setAttr(mainUi.btn, 'data-twin', view.phase === 'inspect' && main?.action.type === 'phase' && main.action.phase === 'solder' ? '' : null);
       extraUi.show(extra);
       // The compact layout hides the button of the next step while the iron is down, so that the prompt has room.
       setAttr(action, 'data-iron-down', view.phase === 'solder' && view.world?.iron.where === 'down' ? '' : null);

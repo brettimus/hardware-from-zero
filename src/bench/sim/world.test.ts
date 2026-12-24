@@ -500,7 +500,7 @@ describe('rework', () => {
     expect(w.iron.onBraid).toBe(true);
     wait(w, 0.3);
     expect(w.joints['J1.3'].solder).toBe(4);
-    wait(w, 9);
+    wait(w, 11);
     expect(w.joints['J1.3'].solder).toBeLessThan(0.2);
     expect(types(w)).toContain('wicked');
     w.ironUp();

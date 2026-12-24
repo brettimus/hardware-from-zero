@@ -48,7 +48,8 @@ export const GRADE_WORD: Record<JointReport['grade'], string> = { good: 'Good', 
  * A part of a panel that is drawn again only when its key changes.
  * Panels receive update() on every frame, so an unchanged key must do no DOM work.
  * Keyboard focus moves to the element with the same data-f value, or to the
- * element marked data-next, or to the first button, or to the section itself.
+ * element marked data-next, or to the main button, or to the section itself.
+ * It never moves to some other button: a second Enter would press that one.
  */
 export function section(el: HTMLElement): (key: string, draw: () => (Node | null)[]) => boolean {
   let last: string | null = null;
@@ -60,7 +61,7 @@ export function section(el: HTMLElement): (key: string, draw: () => (Node | null
     el.replaceChildren(...draw().filter((n): n is Node => n !== null));
     if (had) {
       const same = f ? el.querySelector<HTMLElement>(`[data-f="${CSS.escape(f)}"]:not(:disabled)`) : null;
-      const next = same ?? el.querySelector<HTMLElement>('[data-next]:not(:disabled)') ?? el.querySelector<HTMLElement>('button:not(:disabled)');
+      const next = same ?? el.querySelector<HTMLElement>('[data-next]:not(:disabled)') ?? el.querySelector<HTMLElement>('.btn.main:not(:disabled)');
       if (!next) el.tabIndex = -1;
       (next ?? el).focus({ preventScroll: true });
       if (!same) reveal(next ?? el);

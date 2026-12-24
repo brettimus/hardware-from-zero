@@ -415,7 +415,7 @@ function evaluate(ctx: CircuitCtx): TestResult {
     else if (turned) {
       symptoms.push({
         text: seen, area: 'Look at Q1.', refs: ['Q1'],
-        cause: 'Q1 is the wrong way round, so its gate is at ground. Remove it, and fit it with the metal tab at the double line on the board.',
+        cause: 'Q1 is the wrong way round, so its gate is at ground. Remove it, and fit it with its printed side toward the letters G, D and S on the board.',
       });
     } else {
       const v = volts('on');
@@ -438,7 +438,7 @@ function evaluate(ctx: CircuitCtx): TestResult {
       } else {
         symptoms.push({
           text: slow, area: 'Read the type number on Q1 and look up its gate voltage.', refs: ['Q1'],
-          cause: `Q1 is an ${ctx.part('Q1')!.type.short}. Its data sheet specifies the on-resistance at a gate voltage of ${vgsOn} V, and the gate gets only ${vText}. This small fan needs at least ${GATE_SHARE * 100}% of the specified voltage, by a simplified rule of the game. Use a logic-level MOSFET, which is specified at 5 V or less.`,
+          cause: `Q1 is an ${ctx.part('Q1')!.type.short}. Its data sheet specifies the on-resistance at a gate voltage of ${vgsOn} V, and the gate gets only ${vText}. This small fan needs at least ${GATE_SHARE * 100}% of the specified voltage, by a simplified rule of the game. Use a logic-level MOSFET, which is specified at 4.5 V or less.`,
         });
       }
     }
@@ -530,7 +530,7 @@ export const switchProject: ProjectDef = {
     { id: 'plane', when: 'plane-pad', text: 'This pad is on the ground plane. Use the chisel tip. Its flat face touches more metal than the conical tip, so it passes more heat.' },
     { id: 'dirty', when: 'tip-dirty', text: 'The tip is dark with oxide, which blocks heat. Wipe the tip, and then melt a little fresh solder on it.' },
     { id: 'bad', when: 'first-bad-joint', text: 'Read the cause on the result card. On a pad of the ground plane the cause is often too little heat, not too little solder.' },
-    { id: 'placed', when: 'placed-all', text: 'Check two directions now. The band on D1 must be at the thick line on the board. The metal tab of Q1 must be at the double line.' },
+    { id: 'placed', when: 'placed-all', text: 'Check two directions now. The band on D1 must be at the thick line on the board. The printed side of Q1 must face the letters G, D and S.' },
     { id: 'power', when: 'before-power', text: 'Measure between 5 V and ground first. The meter must not keep beeping. S1 starts at off. After power-on, slide S1 to on.' },
     { id: 'fail', when: 'power-fail', text: 'Switch the power off. Follow the signal in order: 3.3 V at J3, then S1, then R1, then the gate of Q1. Then follow the fan current from 5 V to ground.' },
     { id: 'works', when: 'power-ok', text: 'The gate takes almost no current. The 3.3 V signal only sets a voltage, and the 5 V supply gives the fan current.' },

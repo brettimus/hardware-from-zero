@@ -212,6 +212,45 @@ describe.each(PROJECTS.map((p) => [p.id, p] as const))('project %s: data', (_id,
   });
 });
 
+describe('every fault tells one story (R7)', () => {
+  const pairs = (list: string[]) => list.flatMap((a, i) => list.slice(i + 1).map((b): [string, string] => [a, b]));
+  /** The stages of projects 6 and 7, and the words that a symptom of the stage uses. */
+  const STAGES: Record<string, RegExp> = {
+    'Charge current setting': /charge|5 V is present|current limit|battery voltage/i, 'Battery voltage': /battery voltage/i, 'Battery connector': /battery connector/i,
+    '3.3 V rail': /3\.3 V rail|current limit|battery voltage/i, 'I2C address': /sensor|device|LED/, 'I2C address of the pulse sensor': /sensor|device/, radio: /radio/i,
+  };
+  it.each(PROJECTS.map((p) => [p.id, p] as const))('%s: supply values, stages and symptoms agree', (_id, p) => {
+    const slots = p.board.slots.map((s) => s.ref);
+    const cases: Change[] = [
+      ...p.board.pads.map((x) => ({ open: [x.id] })), ...slots.flatMap((ref) => [{ flip: [ref] }, { damaged: [ref] }, { parts: { [ref]: null } }]),
+      ...p.board.slots.flatMap((s) => Object.values(PARTS).filter((t) => fits(t, s)).map((t) => ({ parts: { [s.ref]: t.id } }))),
+      ...pairs(p.board.pads.map((x) => x.id)).map((b) => ({ bridges: [b] })),
+      // Two faults: a short, and one part that is turned or wrong.
+      ...pairs(p.board.pads.filter((x) => ['GND', '3V3', 'VBAT', 'VBUS', '5V'].includes(x.net)).map((x) => x.id)).flatMap((b) => slots.map((ref) => ({ bridges: [b], flip: [ref] }))),
+    ];
+    for (const c of p.inputs ? cases.flatMap((x): Change[] => [x, { ...x, s1: 0 }]) : cases) {
+      const r = run(p, c), name = `${JSON.stringify(c)} ${seen(r)} ${JSON.stringify(r.supply)}`;
+      const words = r.symptoms[0]?.text ?? '';
+      // Project 4 has a second supply of 3.3 V, and its texts name it.
+      const says = /(?<!3\.3 V )supply (goes into|is in|is at its) current limit/.test(words);
+      expect(says, name).toBe(r.supply.limited);
+      if (r.supply.limited) expect(r.supply, name).toMatchObject({ ma: p.supply.limitMa });
+      else expect(r.supply.volts, name).toBe(p.supply.volts);
+      expect(r.supply.volts < p.supply.volts, name).toBe(r.supply.limited);
+      const rail = text(r, '3.3 V rail');
+      if (/3\.3 V rail[^.]* shows 0 V/.test(words)) expect(rail?.value, name).toBe('0 V');
+      if (rail?.ok && p === ringProject) expect(text(r, 'Battery voltage')?.value, name).toMatch(/^4\.2 V/);
+      if (/shows 0 mA|board is dead/.test(words)) expect(r.supply.ma, name).toBe(0);
+      if (p === switchProject || r.works) continue;
+      const first = r.outputs.find((o) => ((o.kind === 'text' || o.kind === 'wave') && !o.ok) || (o.kind === 'radio' && !o.advertising));
+      const label = first?.kind === 'text' ? first.label : first?.kind;
+      // Only the LED of project 6 is not a stage.
+      if (!label) expect(words, name).toMatch(/LED/);
+      else if (STAGES[label]) expect(words, `${name} first failed stage: ${label}`).toMatch(STAGES[label]);
+    }
+  });
+});
+
 describe('project 4: fan switch', () => {
   const p = switchProject;
   const go = (c?: Change) => run(p, c);
@@ -506,10 +545,27 @@ describe('project 7: ring', () => {
     expect(out(r, 'wave')?.ok).toBe(false);
     expect(text(r, 'I2C address of the pulse sensor')?.ok).toBe(false);
   });
-  it('module bridge VCC to GND: current limit', () => {
+  it('module bridge VCC to GND: the charger limits the current, so the supply does not (R7)', () => {
     const r = go({ bridges: [['M1.1', 'M1.2']] });
     broken(r, /3\.3 V copper to ground/);
+    expect(r.supply).toEqual({ volts: 5, ma: 30.3, limited: false });
+    expect(r.symptoms[0].text).toBe('The battery voltage and the 3.3 V rail are both near 0 V. The charger U1 limits the current to 30 mA, so the supply does not reach its limit.');
+    expect([text(r, 'Charge current setting')?.ok, text(r, 'Battery voltage')?.ok, text(r, '3.3 V rail')?.value]).toEqual([true, false, '0 V']);
+  });
+  it('the same for the battery copper, and for a regulator that is the wrong way round', () => {
+    const bat = go({ bridges: [['C2.1', 'C2.2']] });
+    broken(bat, /battery copper to ground/);
+    expect(bat.supply).toEqual({ volts: 5, ma: 30.3, limited: false });
+    const turned = go({ flip: ['U2'] });
+    broken(turned, /U2 is the wrong way round.*did not destroy it/);
+    expect(turned.supply).toEqual({ volts: 5, ma: 30.3, limited: false });
+    expect(out(turned, 'smoke')).toBeUndefined();
+  });
+  it('a charger that is set to more than the supply gives lets the supply reach its limit', () => {
+    const r = go({ parts: { R1: 'res-2k-0805' }, bridges: [['M1.1', 'M1.2']] });
+    broken(r, /R1 is 2 kΩ/);
     expect(r.supply).toEqual({ volts: 0.5, ma: 100, limited: true });
+    expect(r.symptoms[0].text).toMatch(/The supply is in current limit\.$/);
   });
   it('module bridge GND to SDA: no sensor answer', () => broken(go({ bridges: [['M1.2', 'M1.3']] }), /SDA to ground/));
   it('a bridge between unused module pads has no effect, and the summary says so', () => {

@@ -64,7 +64,11 @@ function spans(samples: TraceSample[], test: (a: TraceSample) => boolean): [numb
 
 const sec = (v: number): string => `${v.toFixed(1)} s`;
 
-export function traceChart(all: TraceSample[], liquidusC: number): SVGSVGElement {
+/**
+ * `peak`: the highest temperatures that the report names. The record has samples only, so its peak can be a little lower.
+ * The chart then says the same number as the report.
+ */
+export function traceChart(all: TraceSample[], liquidusC: number, peak?: { padC: number; leadC: number }): SVGSVGElement {
   const id = `sbp-tc${++uid}`;
   const samples = crop(all, liquidusC);
   if (samples.length < 2) {
@@ -72,6 +76,9 @@ export function traceChart(all: TraceSample[], liquidusC: number): SVGSVGElement
       s('text', { x: 12, y: 29 }, 'No heating was recorded for this joint.')) as SVGSVGElement;
   }
   const st = traceStats(samples, liquidusC);
+  const near = (seen: number, told = 0) => (told > seen && told < seen + 5 ? told : seen);
+  st.peakPad = near(st.peakPad, peak?.padC);
+  st.peakLead = near(st.peakLead, peak?.leadC);
   const t0 = samples[0].t;
   const span = samples[samples.length - 1].t - t0 || 1;
   const yMax = Math.ceil(Math.max(400, st.peakTip, st.peakPad, st.peakLead) / 100) * 100;

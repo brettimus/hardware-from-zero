@@ -68,20 +68,20 @@ function run(ctx: CircuitCtx): TestResult {
   if (short) {
     symptoms.push({
       text: 'The supply is at its current limit, and the test lamps stay dark.', area: 'Look between J1 pad 1 (VCC) and J1 pad 2 (GND).',
-      cause: 'Solder joins VCC to GND. This is a short circuit. Go back to Inspect, press Try again on both joints, and use less solder wire.', refs: ['J1'],
+      cause: 'Solder joins VCC to GND. This is a short circuit. Try both joints again, and use less solder wire.', refs: ['J1.1', 'J1.2'],
     });
   } else if (joined.length) {
     const [a, b] = joined[0];
     symptoms.push({
       text: 'The tester finds two leads that are joined.', area: `Look between J1 pad ${a} and J1 pad ${b}.`,
-      cause: `Solder joins ${NETS[a - 1]} to ${NETS[b - 1]}. This is a bridge. Go back to Inspect, press Try again on both joints, and use less solder wire.`, refs: ['J1'],
+      cause: `Solder joins ${NETS[a - 1]} to ${NETS[b - 1]}. This is a bridge. Try both joints again, and use less solder wire.`, refs: [`J1.${a}`, `J1.${b}`],
     });
   }
   if (open.length) {
     const many = open.length > 1;
     symptoms.push({
       text: `${many ? `${open.length} test lamps stay` : 'One test lamp stays'} dark.`, area: `Measure from each lead to its test point. Look at ${open.map((k) => `J1 pad ${k}`).join(', ')}.`,
-      cause: `The solder does not bond to both the pad and the lead at ${open.map((k) => `J1 pad ${k}`).join(', ')}. Go back to Inspect, press Try again on each of these joints, heat the pad and the lead together, and then feed the solder wire.`, refs: ['J1'],
+      cause: `The solder does not bond to both the pad and the lead at ${open.map((k) => `J1 pad ${k}`).join(', ')}. Try ${many ? 'each of these joints' : 'this joint'} again: heat the pad and the lead together, and then feed the solder wire.`, refs: open.map((k) => `J1.${k}`),
     });
   }
   const powered = !open.includes(1) && !open.includes(2);

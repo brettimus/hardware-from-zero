@@ -61,22 +61,23 @@ const FREEZE = 'Keep the board still while the solder freezes.';
 const NEXT = 'Rest the iron on the next joint, or inspect your joints.';
 const FEED = 'Hold to feed solder wire into the joint.';
 const FLOW = 'Solder flows into the joint.';
+const DONE = 'The joint is done. Lift the iron.';
 
 describe('prompts of one good joint (NEW1, NEW3, PHO6, KEY2)', () => {
-  const joint = (g: Player, id: string, k: number) => g.rest(id).aim(g.s.feedPoint(id)).until(() => g.prompt === FEED, 4).feedTo(id, k).until(() => g.prompt === 'Lift the iron.', 2).do({ type: 'lift' }).wait(4);
+  const joint = (g: Player, id: string, k: number) => g.rest(id).aim(g.s.feedPoint(id)).until(() => g.prompt === FEED, 4).feedTo(id, k).until(() => g.prompt === DONE, 2).do({ type: 'lift' }).wait(4);
   it('in the project with live heat', () => {
     const g = joint(player('practice').bench(), 'J1.2', 1.15);
     expect(g.w.report('J1.2').grade).toBe('good');
     expect(g.prompts).toEqual([
       'Rest the tip on the pad and the lead of J1 pad 2.', 'Wait. The pad and the lead are still too cold.', 'Wait. The pad is still too cold.',
-      FEED, FLOW, 'Enough solder. Release.', 'Lift the iron.', FREEZE, NEXT,
+      FEED, FLOW, 'Enough solder. Release.', DONE, FREEZE, NEXT,
     ]);
   });
   it.each([['light', 'R1.1'], ['blinker', 'XU1.3'], ['sensor', 'C1.1']])('in project %s, with no live heat', (id, pad) => {
     const g = joint(player(id).bench(), pad, 1.2);
     expect(g.w.report(pad).defects.filter((d) => d !== 'untrimmed')).toEqual([]);
     expect(g.prompts.filter((p) => !p.startsWith('Wait. The solder still spreads'))).toEqual([
-      `Rest the tip on the pad and the lead of ${pad.replace('.', ' pad ')}.`, 'Wait about one second for the pad and the lead to heat.', FEED, FLOW, 'Lift the iron.', FREEZE, NEXT,
+      `Rest the tip on the pad and the lead of ${pad.replace('.', ' pad ')}.`, 'Wait about one second for the pad and the lead to heat.', FEED, FLOW, DONE, FREEZE, NEXT,
     ]);
   });
   it.each<[Spot, string, string]>([['pad', 'pad', 'lead'], ['lead', 'lead', 'pad']])('a tip on the %s only never gets the advice to feed or to go on', (spot, warm, cold) => {
@@ -91,9 +92,9 @@ describe('prompts of one good joint (NEW1, NEW3, PHO6, KEY2)', () => {
   });
   it('says that there is too much solder, only with live heat', () => {
     const g = player('practice').bench().rest('J1.2').wait(1.5).feedTo('J1.2', 2);
-    expect(g.prompts.slice(-4)).toEqual([FLOW, 'Enough solder. Release.', 'Too much solder. Release.', 'Lift the iron.']);
+    expect(g.prompts.slice(-4)).toEqual([FLOW, 'Enough solder. Release.', 'Too much solder. Release.', 'The joint has too much solder. Lift the iron.']);
     const h = player('light').bench().rest('R1.1').wait(1.5).feedTo('R1.1', 2);
-    expect(h.prompts.slice(-3)).toEqual([FEED, FLOW, 'Lift the iron.']);
+    expect(h.prompts.slice(-3)).toEqual([FEED, FLOW, 'The joint has too much solder. Lift the iron.']);
   });
   it('asks for more solder after a feed that was too short', () => {
     expect(player('light').bench().rest('R1.1').wait(1.5).feedTo('R1.1', 0.4).wait(0.3).prompt).toBe(FEED);
@@ -182,11 +183,11 @@ describe('direction of a polarized part (THR2, NEW8)', () => {
       expect(place(seed).do({ type: 'place', ref: 'R1', partId: 'res-220r-axial' }).v.placed.R1.flipped).toBe(false);
     }
   });
-  it('asks for a check until the player turns the part or goes on', () => {
+  it('asks for a check until the player goes on, also after a turn', () => {
     const g = place(1);
-    expect(g.prompt).toBe('Check the direction of D1. The flat side of the LED must be at the flat side of the white outline. Turn it if needed.');
+    expect(g.prompt).toBe('Check the direction of D1. The long lead goes to the + print. The flat side of the LED is at the other side. Turn it if needed.');
     expect(g.wait(10).prompt).toContain('Check the direction of D1');
-    expect(g.do({ type: 'turn', ref: 'D1' }).prompt).toBe('Choose a part, and then choose a place on the board.');
+    expect(g.do({ type: 'turn', ref: 'D1' }).prompt).toContain('Check the direction of D1');
   });
 });
 
@@ -264,6 +265,7 @@ describe('notices (KEY7, THR8, THR9)', () => {
     expect(g.do({ type: 'tap' }).notices.at(-1)).toBe('Nothing changed. No more joints opened.');
   });
   const centre = (id: string): Pt => { const p = kit('repair').board.pads.find((q) => q.id === id)!; return { x: p.x, z: p.z }; };
+  const SOCKET_IC = 'Take U1 out of its socket before you heat this joint.';
   const bridged = () => {
     const base = kit('repair');
     const g = new Player({ ...base, preset: { ...base.preset!, bridges: [{ a: 'XU1.2', b: 'XU1.3', solder: 0.4 }] } }).bench();
@@ -273,7 +275,7 @@ describe('notices (KEY7, THR8, THR9)', () => {
   it('a bridge that braid cleared', () => {
     const g = bridged().tool('braid').click(centre('XU1.2')).rest('XU1.2');
     g.until(() => g.w.bridges.length === 0, 8);
-    expect(g.notices).toEqual(['The bridge is gone. Lift the braid and the iron together.']);
+    expect(g.notices).toEqual([SOCKET_IC, 'The bridge is gone. Lift the braid and the iron together.']);
     expect(g.prompt).toBe('The bridge is gone. Lift the braid and the iron together.');
     expect(g.fill('XU1.2')).toBeGreaterThan(0.6);
     // Too long on the braid: the joint is nearly empty.
@@ -284,7 +286,7 @@ describe('notices (KEY7, THR8, THR9)', () => {
     const g = bridged();
     for (const id of ['XU1.2', 'XU1.3']) g.w.joints[id].solder = g.w.joints[id].target * 0.8;
     g.rest('XU1.2').until(() => g.w.bridges.length === 0, 6);
-    expect(g.notices).toEqual(['The bridge is gone. Lift the iron.']);
+    expect(g.notices).toEqual([SOCKET_IC, 'The bridge is gone. Lift the iron.']);
     expect(g.prompt).toBe('The bridge is gone. Lift the iron.');
   });
   it('a retry that removes a bridge says nothing about the iron', () => {

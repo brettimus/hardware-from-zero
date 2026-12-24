@@ -3,29 +3,29 @@ import type { Action, PartType, SessionView, SlotDef } from '../contract';
 import { fits } from '../game/market';
 import { h } from '../../widgets/lib.js';
 import { partIcon } from './partIcon';
-import { damaged, isSoldered, nextStep, remember } from './next';
+import { damaged, isSoldered, mainAction, nextStep, remember } from './next';
 import { namePanel, openSheet } from './shell';
 import { type Dispatch, type Panel, icon, liveLine, partInfo, plural, reveal, roving, section, slotOrder, steady } from './brief';
 
-/** One line that tells the player how to find the direction of a part. Only one line shows at a time, so each one explains "lead". */
+/** One line that tells the player how to find the direction of a part. It names only marks that stay visible with the part in place. Only one line shows at a time, so each one explains "lead". */
 export function directionRule(part: PartType): string {
   switch (part.kind) {
     case 'led':
       return part.package === 'led-5mm'
-        ? 'The long lead (metal leg) of an LED is the positive side. The flat edge of the body is at the negative side.'
+        ? 'The long lead (metal leg) goes to the + print. The flat side of the LED is at the other side.'
         : 'The mark on this small LED is at the negative side, called the cathode.';
-    case 'diode': return 'The stripe on a diode marks the negative side, called the cathode.';
+    case 'diode': return 'The stripe on a diode marks the negative side, called the cathode. Match it to the line on the board.';
     case 'capacitor':
       return part.polarized
-        ? 'The long lead (metal leg) is the positive side. The stripe on the can marks the negative side.'
+        ? 'The long lead (metal leg) goes to the + print. The stripe on the can is at the other side.'
         : 'This capacitor works in both directions.';
     case 'resistor': return 'A resistor works in both directions.';
     case 'ic':
       if (part.package === 'sot-23-5') return 'One side has three leads (metal legs) and the other side has two. Match this to the pads.';
       return part.package === 'dip-8'
-        ? 'The notch or dot on the chip marks pin 1. Match it to the notch drawn on the board.'
+        ? 'The notch of the chip shows its direction. Match it to the notch of the socket.'
         : 'The dot on the chip marks pin 1. Match it to the dot on the board.';
-    case 'socket': return 'The notch on the socket shows the direction of the chip. Match it to the notch drawn on the board.';
+    case 'socket': return 'The notch of the socket shows the direction of the chip. Match it to the mark for pin 1 on the board.';
     case 'mosfet':
     case 'transistor':
     case 'regulator':
@@ -33,11 +33,11 @@ export function directionRule(part: PartType): string {
       return part.props?.pinNames?.length
         ? `With the printed face toward you, the leads (metal legs) from left to right are ${part.props.pinNames.join(', ')}.`
         : 'Match the metal tab to the thick line drawn on the board.';
-    case 'holder': return 'The plus mark on the holder is the positive side.';
-    case 'wire': return 'The red wire is positive. The black wire is negative.';
+    case 'holder': return 'The plus side of the holder goes to the + print.';
+    case 'wire': return 'The red wire is positive and goes to the + print. The black wire is negative.';
     case 'module': return 'The dot on the module marks pin 1. Match it to the dot on the board.';
     case 'sensor': return 'Match the pin names on the sensor board to the names on your board.';
-    case 'connector': return 'Match the plus mark on the board to the red wire of the plug.';
+    case 'connector': return 'The plus side of the connector goes to the + print. The red wire of the plug is at that side.';
     default: return part.polarized ? 'Match pin 1 of the part to pin 1 on the board.' : 'This part works in both directions.';
   }
 }
@@ -76,13 +76,14 @@ export function createPlaceTray(root: HTMLElement, dispatch: Dispatch, onPick?: 
   /** The marked place that the panel already scrolled to. */
   let shownRef: string | null = null;
 
-  const pick = (id: string) => {
+  /** `keys`: a key pressed the part. The prompt then asks for a place, so the focus goes to the first place that fits. */
+  const pick = (id: string, keys: boolean) => {
     picked = picked === id ? null : id;
     onPick?.(picked);
     if (current) update(current);
     // On a phone the places are below the edge of the sheet. Show the first one that fits.
     const ready = slotsEl.querySelector<HTMLElement>('.sbp-ready');
-    if (picked && ready) reveal(ready);
+    if (picked && ready) { reveal(ready); if (keys) ready.focus({ preventScroll: true }); }
   };
 
   /** Empty places that need a part now. A chip goes into its socket after the soldering. */
@@ -114,6 +115,14 @@ export function createPlaceTray(root: HTMLElement, dispatch: Dispatch, onPick?: 
     return slotOrder(view).filter((x) => refs.includes(x.ref) || x.pads.some((id) => refs.includes(id))).map((x) => x.ref);
   };
 
+  /** The part that the prompt names, and what to do with it. */
+  const wanted = (view: SessionView): { ref: string; text: string } | null => {
+    const act = mainAction(view);
+    const text = act?.ref && { turn: `Turn ${act.ref} now.`, remove: `Remove ${act.ref} now.`, replace: 'Remove it and fit a new part.' }[act.kind];
+    if (text) return { ref: act!.ref!, text };
+    return view.removing && !view.removing.left.length ? { ref: view.removing.ref, text: 'It is free of solder. Turn it, or remove it.' } : null;
+  };
+
   function slotRow(view: SessionView, slot: SlotDef, check: boolean, broken: boolean): HTMLElement {
     const placed = view.placed[slot.ref];
     const part = placed ? partInfo(placed.partId) : null;
@@ -131,7 +140,8 @@ export function createPlaceTray(root: HTMLElement, dispatch: Dispatch, onPick?: 
     };
     // The panel does not say that a part is correct before a test has passed.
     const works = !!(view.power.result ?? view.power.last)?.works;
-    const say = broken ? 'Destroyed. Remove it and fit a new part.' : check ? 'Check this part.' : slot.polarized && !works ? 'Check its direction.' : '';
+    const now = wanted(view);
+    const say = broken ? 'Destroyed. Remove it and fit a new part.' : now?.ref === slot.ref ? now.text : check ? 'Check this part.' : slot.polarized && !works ? 'Check its direction.' : '';
     return h('li', { class: `sbp-slot${placed ? ' sbp-filled' : ''}${check || broken ? ' sbp-mark' : ''}`, 'data-ref': slot.ref },
       h('b', { class: 'sbp-ref' }, slot.ref),
       h('div', { class: 'sbp-slot-main' },
@@ -174,7 +184,7 @@ export function createPlaceTray(root: HTMLElement, dispatch: Dispatch, onPick?: 
             // Two parts can share a short label, for example 10 µF for 25 V and for 6.3 V.
             const twin = owned.some(([other]) => other !== id && partInfo(other)?.short === t?.short);
             return h('li', {}, h('button', {
-              type: 'button', class: 'sbp-part', 'data-f': `part:${id}`, 'data-next': i === 0, 'aria-pressed': String(id === picked), title: t?.name, onclick: () => pick(id),
+              type: 'button', class: 'sbp-part', 'data-f': `part:${id}`, 'data-next': i === 0, 'aria-pressed': String(id === picked), title: t?.name, onclick: (e: MouseEvent) => pick(id, e.detail === 0),
             },
               t ? partIcon(t, 40) : null,
               h('span', { class: 'sbp-part-name' }, (twin ? t?.name : t?.short) ?? id),
@@ -191,11 +201,21 @@ export function createPlaceTray(root: HTMLElement, dispatch: Dispatch, onPick?: 
 
     const filled = slots.filter((x) => view.placed[x.ref]).length;
     const check = toCheck(view), broken = damaged(view);
-    if (drawSlots(JSON.stringify([view.project.id, view.placed, picked, check, broken, !!(view.power.result ?? view.power.last)?.works]), () => [
+    const now = wanted(view);
+    if (now && !check.includes(now.ref)) check.push(now.ref);
+    if (drawSlots(JSON.stringify([view.project.id, view.placed, picked, check, now, broken, !!(view.power.result ?? view.power.last)?.works]), () => [
       h('h3', {}, '2. Pick a place on the board'),
       h('p', { class: 'sbp-soft' }, `${filled} of ${slots.length} filled`),
       h('ul', { class: 'sbp-slots' }, slots.map((x) => slotRow(view, x, check.includes(x.ref), broken.includes(x.ref)))),
     ])) stopSlots('.sbp-ready');
+    // The place of a part that went away gets the focus, and not a button of another part.
+    const gone = before && slots.find((x) => before![x.ref] && !view.placed[x.ref] && !broken.includes(x.ref));
+    const on = document.activeElement;
+    // The button of the removal can be gone already, and then the page itself has the focus.
+    if (gone && (!on || on === document.body || el.contains(on) || on.matches('.sb-main, .sb-extra'))) {
+      const row = slotsEl.querySelector<HTMLElement>(`[data-ref="${CSS.escape(gone.ref)}"]`);
+      if (row) { row.tabIndex = -1; row.setAttribute('aria-label', `${gone.ref} is empty.`); row.focus({ preventScroll: true }); reveal(row); }
+    }
 
     const empty = slots.filter((x) => !view.placed[x.ref] && x.mount !== 'plug').length;
     const chips = slots.filter((x) => !view.placed[x.ref] && x.mount === 'plug').map((x) => x.ref);
@@ -217,7 +237,7 @@ export function createPlaceTray(root: HTMLElement, dispatch: Dispatch, onPick?: 
     ]);
 
     // After a failed test, show the part that the symptom names. The app scrolls a new panel to its top first.
-    const target = [...broken, ...check][0] ?? null;
+    const target = now?.ref ?? [...broken, ...check][0] ?? null;
     if (target && target !== shownRef) {
       queueMicrotask(() => { const row = slotsEl.querySelector<HTMLElement>(`[data-ref="${CSS.escape(target)}"]`); if (row) { openSheet(el); reveal(row); } });
     }

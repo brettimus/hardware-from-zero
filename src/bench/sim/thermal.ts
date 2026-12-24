@@ -237,7 +237,9 @@ export const TUNE = {
   wickKeep: 0.5,
   wickHoldS: 2,
   /** A joint with no bridge and at most this fraction of the target at the start of a contact is emptied with no wait. */
-  wickEmpty: 0.85,
+  wickEmpty: 1.4,
+  /** Rate of that work with no live flux, as a part of the rate with fresh flux. */
+  wickDry: 0.3,
   /** Thin film that braid leaves, as a fraction of the target. */
   wickRest: 0.05,
 

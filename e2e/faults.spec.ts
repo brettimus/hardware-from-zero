@@ -187,7 +187,12 @@ test('project 7, braid removes a bridge between 3.3 V and ground', async ({ page
   await toTest(page);
   await dispatch(page, { type: 'probe', a: 'M1.1', b: 'M1.2' });
   expect((await state(page)).meter.reading!.beep).toBe(true);
-  expect((await powerOn(page)).supply.limited).toBe(true);
+  // R7: the charger limits the current, so the supply does not reach its limit. All values name the same fault.
+  const short = await powerOn(page);
+  expect(short).toMatchObject({ works: false, supply: { limited: false } });
+  expect(short.symptoms[0].text).toContain('The charger U1 limits the current to 30 mA');
+  expect(short.symptoms[0].cause).toContain('Solder joins the 3.3 V copper to ground.');
+  await expect(panel(page)).toContainText('Battery voltage: near 0 V');
 
   await dispatch(page, { type: 'phase', phase: 'solder' }, { type: 'select', joint: 'M1.1' });
   await step(page, 0);
@@ -205,7 +210,8 @@ test('project 7, braid removes a bridge between 3.3 V and ground', async ({ page
   await toTest(page);
   await dispatch(page, { type: 'probe', a: 'M1.1', b: 'M1.2' });
   expect((await state(page)).meter.reading!.beep).toBe(false);
-  expect((await powerOn(page)).supply.limited).toBe(false);
+  const after = await powerOn(page);
+  expect(after.outputs.find((o) => o.kind === 'text' && o.label === '3.3 V rail')).toMatchObject({ ok: true });
 });
 
 test('project 5: find the three faults and repair them', async ({ page }) => {

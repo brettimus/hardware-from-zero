@@ -220,12 +220,14 @@ describe('a pad that arrives soldered', () => {
     wait(copy, 3);
     expect(copy.joints['R2.1'].reheats).toBe(2);
   });
-  it('two braid uses of 3 s with flux take every joint below 20%', () => {
+  it.each([['with fresh flux one use', true, 1], ['with no flux two uses', false, 2]] as const)('braid for 3 s: %s takes every joint below 20%% (R2)', (_, flux, uses) => {
     for (const pad of getProject('repair')!.board.pads) {
       const w = repair();
-      for (let i = 0; i < 2; i++) {
+      if (w.bridges.some((b) => b.a === pad.id || b.b === pad.id)) continue; // The first use takes the bridge only.
+      for (let i = 0; i < uses; i++) {
         careForTip(w);
-        w.applyFlux(pad.id);
+        if (flux) w.applyFlux(pad.id);
+        else if (i > 0) expect(w.joints[pad.id].solder / w.joints[pad.id].target, pad.id).toBeGreaterThan(0.2);
         w.layBraid(pad.id);
         rest(w, pad.id);
         wait(w, 3);

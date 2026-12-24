@@ -25,8 +25,8 @@ describe('gradeJoint', () => {
     const r = grade({ wetLead: 0, peakLeadC: 160 });
     expect(r.cause).toBe('The lead reached 160 °C. This solder melts at 217 °C.');
     // Flux does not survive the freeze (review finding 12).
-    expect(r.fix).toBe('Add flux first. Then rest the tip where the pad and the lead meet, and heat both together. Add wire only if the joint needs more solder. It holds 100% of the amount that it needs.');
-    expect(grade({ wetLead: 0, peakLeadC: 160, phase: 'liquid' }).fix).toBe('Rest the tip where the pad and the lead meet.');
+    expect(r.fix).toBe('Add flux, then heat the pad and the lead together until the solder flows. Add wire only if the joint needs more solder. It holds 100% of the amount that it needs.');
+    expect(grade({ wetLead: 0, peakLeadC: 160, phase: 'liquid' }).fix).toBe('Heat the pad and the lead together until the solder flows.');
     expect(grade({ wetLead: 0, peakLeadC: 160 }, { alloy: 'sn63', tht: false }).cause).toBe('The lead reached 160 °C. This solder melts at 183 °C.');
   });
 
@@ -74,13 +74,45 @@ describe('gradeJoint', () => {
     const dark = { tipOxide: 0.9, tipTinned: 0, tipK: 0.9 };
     const none = grade({ solder: 0, contactS: 8, heatPadC: 117, ...dark }, { help: { tools: ['solder'], freeRetry: true } });
     expect(none).toMatchObject({ defect: 'no-solder', cause: 'The tip was dark with oxide, so it passed little heat. The pad reached 117 °C. This solder melts at 217 °C.' });
-    expect(none.fix).toMatch(/^Wipe the tip, and then tin it\./);
+    expect(none.fix).toBe('Wipe and tin the tip, then heat the pad and the lead together. Then feed solder into the joint.');
     const cold = { wetLead: 0, peakLeadC: 190 };
     expect(grade({ ...cold, ...dark }).cause).toMatch(/^The tip was dark with oxide.*The lead reached 190 °C/);
     expect(grade({ ...cold, ...dark, tipOxide: 0.1 }).cause).toMatch(/^The tip was dry/);
     // On the pad only, the place of the tip is the cause.
     expect(grade({ ...cold, ...dark, tipK: 0 }).cause).toBe('The lead reached 190 °C. This solder melts at 217 °C.');
     expect(grade({ ...cold, tipOxide: 0.1, tipTinned: 0.9, tipK: 0.9 }).cause).toMatch(/^The lead/);
+  });
+
+  it('blames the tip and never the flux when the tip was dark or dry (VD7)', () => {
+    for (const tip of [{ tipOxide: 0.7, tipTinned: 0.1, tipK: 0.8 }, { tipOxide: 0.1, tipTinned: 0.1, tipK: 0.8 }]) {
+      for (const j of [{ wetPad: 0.3, peakPadC: 221 }, { wetLead: 0.3, peakLeadC: 230 }, { grain: 0.8 }, { burnt: 0.7, burntS: 9, burntPadC: 300 }, { solder: 0, contactS: 6, heatPadC: 225 }]) {
+        const r = grade({ ...j, ...tip });
+        expect(r.cause).toMatch(/^The tip was (dark with oxide|dry), so/);
+        expect(r.cause.split('. ')[0]).not.toContain('flux');
+        expect(r.fix).toMatch(/^Wipe and tin the tip, /);
+      }
+    }
+    expect(grade({ wetPad: 0.3, peakPadC: 221, tipOxide: 0.7, tipK: 0.8 }).cause).toContain('reached only 221 °C');
+  });
+
+  it('gives the heat instruction in the first sentence for each cold joint, on one line of the card', () => {
+    const cold: Partial<JointRecord>[] = [{ wetPad: 0, peakPadC: 90 }, { wetPad: 0.2, peakPadC: 300 }, { wetLead: 0, peakLeadC: 90 }, { wetLead: 0.2, peakLeadC: 300, tipFed: 1.4 }, { fused: 0.2 }];
+    for (const j of cold) for (const plane of [false, true]) for (const dark of [false, true]) for (const freeRetry of [false, true]) {
+      const { fix } = grade({ ...j, ...(dark && { tipOxide: 0.8, tipK: 0.9 }) }, { plane, help: { tools: ['solder', 'flux', 'braid'], freeRetry } });
+      const first = fix.replace('Press "Try again" on this joint. Then ', '').split(/(?<=\.) /)[0];
+      expect(first).toMatch(/heat the pad and the lead together/);
+      expect(first.length).toBeLessThanOrEqual(76);
+      if (!dark && !freeRetry) expect(first).toBe('Add flux, then heat the pad and the lead together until the solder flows.');
+    }
+  });
+
+  it('does not name the chisel tip to a player who used it', () => {
+    for (const j of [{ wetPad: 0, peakPadC: 170 }, { wetPad: 0, peakPadC: 170, tipOxide: 0.8, tipK: 0.9 }, { solder: 0, heatPadC: 150, tipOxide: 0.8, tipK: 0.9 }, { solder: 4 }] as Partial<JointRecord>[]) {
+      const at = (tipKind: 'conical' | 'chisel') => grade({ ...j, tipKind }, { plane: true, help: { tools: ['solder', 'flux', 'braid'], freeRetry: false } }).fix;
+      expect(at('conical')).toContain('chisel tip');
+      expect(at('chisel')).not.toContain('chisel');
+      if (j.wetPad === 0) expect(at('chisel')).toContain('This pad joins a large copper area. Heat it for longer before you add solder.');
+    }
   });
 
   it('keeps score and grade consistent, and always names a cause below good', () => {

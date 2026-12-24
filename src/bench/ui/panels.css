@@ -70,6 +70,8 @@
 .sbp-mark :is(.sbp-want, .sbp-soft, .sbp-ico) { color: inherit; }
 .sbp-mark .sbp-small { border-color: currentColor; }
 .sbp-mark .sbp-small:hover:not(:disabled) { background: #ffffff66; }
+.sbp-slot:focus { outline: none; }
+.sbp-slot:focus-visible { outline: 3px solid var(--mat); outline-offset: 2px; }
 .sbp-ref { font-family: var(--display); }
 .sbp-slots button { scroll-margin: 5rem 0 1rem; }
 .sbp-slot-main { display: grid; gap: 0.1rem; }
@@ -175,6 +177,11 @@
 .sbp-outs { display: grid; gap: 0.4rem; }
 .sbp-outs p { display: flex; gap: 0.4rem; }
 .sbp-outs .sbp-ico { margin-top: 0.2rem; }
+/* The lamps of the continuity tester: lit or dark, with the name of the pin. */
+.sbp .sbp-lamps { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.3rem; background: var(--panel); border-radius: 6px; padding: 0.6rem 0.3rem; }
+.sbp-lamp { display: grid; justify-items: center; gap: 0.15rem; font-size: 0.88rem; line-height: 1.2; }
+.sbp-lamp i { width: 1.7rem; height: 1.7rem; margin-bottom: 0.15rem; border: 2px solid var(--ink); border-radius: 50%; background: light-dark(#5b5e6b, #14152c); }
+.sbp-lamp.sbp-on i { background: radial-gradient(#fff 12%, #ffd428 48%); box-shadow: 0 0 0 4px #ffd42855; }
 .sbp-stages { list-style: none; margin: 0; padding: 0; counter-reset: stage; }
 .sbp-stages > li { counter-increment: stage; display: grid; grid-template-columns: 1.4rem minmax(0, 1fr); }
 .sbp-stages > li::before { content: counter(stage) '.'; font-weight: 650; font-variant-numeric: tabular-nums; }

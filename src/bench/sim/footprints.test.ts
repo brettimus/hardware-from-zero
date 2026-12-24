@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BoardDef, PackageId, SilkDef } from '../contract';
-import { boardBuilder, footprint, MIN_PAD_GAP, padGap, rotate } from './footprints';
+import { PROJECTS } from '../projects/index';
+import { boardBuilder, directionMarks, footprint, MIN_PAD_GAP, padGap, partCover, rotate } from './footprints';
 import type { Rot } from './footprints';
 import { pinAtPad } from './netlist';
 
@@ -135,9 +136,9 @@ describe('silkscreen', () => {
       const b = make(smd ? 'top' : 'bottom').slot('X1', pkg, n, { ...o, x: 0, z: 0, nets: Array.from({ length: n }, (_, i) => `n${i}`) }).build();
       expect(b.silk.filter((s) => s.kind === 'text' && s.text === 'X1')).toHaveLength(1);
       expect(b.silk.some((s) => s.kind === 'line')).toBe(true);
-      // Only the plus sign of an LED or an electrolytic capacitor is on the solder side too.
+      // Only the plus sign of an LED, an electrolytic capacitor or a coin cell holder is on the solder side too.
       const below = b.silk.filter((s) => s.side === 'bottom');
-      expect(below).toHaveLength(['led-5mm', 'radial-cap'].includes(pkg) ? 2 : 0);
+      expect(below).toHaveLength(['led-5mm', 'radial-cap', 'coin-holder'].includes(pkg) ? 2 : 0);
       expect(below.every((s) => s.kind === 'line' && s.width === 0.25)).toBe(true);
       for (const p of points(b.silk)) for (const q of b.pads) {
         expect(padGap({ ...p, w: 0.1, h: 0.1, shape: 'round' }, q), `${pkg} ${JSON.stringify(p)}`).toBeGreaterThan(0);
@@ -149,8 +150,43 @@ describe('silkscreen', () => {
       const dot = one(pkg, n, {}, side).find((s) => s.kind === 'circle' && s.filled)!;
       const p1 = footprint(pkg, n).pads[0];
       expect(dot).toMatchObject({ kind: 'circle' });
-      if (dot.kind === 'circle') expect(Math.hypot(dot.x - p1.dx, dot.z - p1.dz)).toBeLessThan(2);
+      if (dot.kind === 'circle') expect(Math.hypot(dot.x - p1.dx, dot.z - p1.dz)).toBeLessThan(4);
     }
+  });
+  it('each direction mark of every project lies outside all fitted parts, on the board, and not on a pad or a text (R6)', () => {
+    let seen = 0;
+    for (const { id, board } of PROJECTS) {
+      const own = board.slots.filter((s) => s.mount === 'solder');
+      const covers = own.map((s) => {
+        const c = partCover(s.package, s.pins), a = rotate({ x: c.x0, z: c.z0 }, s.rot as Rot), b = rotate({ x: c.x1, z: c.z1 }, s.rot as Rot);
+        return { ref: s.ref, x0: s.x + Math.min(a.x, b.x), x1: s.x + Math.max(a.x, b.x), z0: s.z + Math.min(a.z, b.z), z1: s.z + Math.max(a.z, b.z) };
+      });
+      const texts = board.silk.flatMap((t) => (t.kind === 'text' ? [{ ref: `text ${t.text}`, side: t.side, x0: t.x - t.text.length * t.size * 0.35, x1: t.x + t.text.length * t.size * 0.35, z0: t.z - t.size / 2, z1: t.z + t.size / 2 }] : []));
+      for (const slot of own.filter((s) => s.polarized)) {
+        for (const m of [1, 2].flatMap((k) => directionMarks(slot.package, slot.pins, k as 1 | 2))) {
+          const p = rotate(m, slot.rot as Rot), x = slot.x + p.x, z = slot.z + p.z;
+          // Only the marks that are in the print of this board.
+          const near = (q: { x: number; z: number }) => Math.hypot(q.x - x, q.z - z) < 1.8;
+          const kind = { plus: 2, minus: 1, bar: 1, dot: 0 }[m.kind];
+          const lines = board.silk.filter((s) => s.kind === 'line' && s.side === m.side && s.pts.length === 2 && near({ x: (s.pts[0].x + s.pts[1].x) / 2, z: (s.pts[0].z + s.pts[1].z) / 2 }) && Math.hypot((s.pts[0].x + s.pts[1].x) / 2 - x, (s.pts[0].z + s.pts[1].z) / 2 - z) < 0.02);
+          const dots = board.silk.filter((s) => s.kind === 'circle' && s.filled && Math.hypot(s.x - x, s.z - z) < 0.02);
+          if (kind === 0 ? dots.length === 0 : lines.length < kind) continue;
+          seen++;
+          const name = `${id} ${slot.ref} ${m.kind} ${m.side}`;
+          expect(Math.abs(x) + m.s, name).toBeLessThan(board.w / 2);
+          expect(Math.abs(z) + m.s, name).toBeLessThan(board.h / 2);
+          const thin = m.kind === 'bar' ? 0.25 : m.s;
+          const [hx, hz] = slot.rot % 180 === 0 ? [thin, m.s] : [m.s, thin];
+          const hits = (b: { x0: number; x1: number; z0: number; z1: number }) => x + hx > b.x0 && x - hx < b.x1 && z + hz > b.z0 && z - hz < b.z1;
+          if (m.side === 'top') for (const c of covers) expect(hits(c), `${name} under ${c.ref}`).toBe(false);
+          for (const t of texts.filter((t) => t.side === m.side)) expect(hits(t), `${name} on ${t.ref}`).toBe(false);
+          for (const q of board.pads) expect(padGap({ x, z, w: 2 * hx, h: 2 * hz, shape: 'rect' }, q), `${name} on ${q.id}`).toBeGreaterThan(-0.01);
+        }
+      }
+      // Each polarized slot has a mark in its print. A TO-220 part has the letters of its pins.
+      for (const slot of own.filter((s) => s.polarized && s.package !== 'to-220')) expect(directionMarks(slot.package, slot.pins).length, `${id} ${slot.ref}`).toBeGreaterThan(0);
+    }
+    expect(seen).toBeGreaterThan(20);
   });
   it('the flat side of the LED ring is at the cathode, and `mark` moves it', () => {
     const reach = (silk: SilkDef[]) => { const x = points(silk.filter((s) => s.kind === 'line' && s.width !== PLUS)).map((p) => p.x); return [Math.min(...x), Math.max(...x)]; };

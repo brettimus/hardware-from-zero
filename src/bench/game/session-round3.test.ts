@@ -261,17 +261,15 @@ describe('remove the solder first (D14, LP3)', () => {
     expect(g.bench().prompt).toBe('Put flux on D1 pad 1, and then lay the braid on it.');
     expect(g.v.removing).toEqual({ ref: 'D1', left: ['D1.1', 'D1.2'] });
     use(g, 'D1.1');
-    expect(g.fill('D1.1')).toBeGreaterThan(0.2);
-    expect(g.prompt).toBe('Put flux on D1 pad 1, and then lay the braid on it.');
-    use(g, 'D1.1');
+    expect(g.fill('D1.1')).toBeLessThan(0.2);
+    expect(g.prompt).toBe('Put flux on D1 pad 2, and then lay the braid on it.');
     // Advice about a bad joint is wrong while the player takes the part off.
     expect(g.v.coach?.id).not.toBe('repair-bad');
     expect(g.v.removing).toEqual({ ref: 'D1', left: ['D1.2'] });
     expect(g.go('place').do({ type: 'unplace', ref: 'D1' }).refused.at(-1)).toBe('Remove the solder from D1 pad 2 first: flux, braid, iron.');
     g.bench();
     use(g, 'D1.2');
-    if (g.fill('D1.2') >= 0.2) use(g, 'D1.2');
-    expect(g.tool('solder').aim(null).prompt).toBe('D1 is free of solder. Go to the place step to turn it or take it out.');
+    expect(g.tool('solder').aim(null).prompt).toBe('D1 is free of solder. Take D1 out.');
     const n = g.refused.length;
     const { flipped } = g.v.placed.D1;
     expect(g.go('place').do({ type: 'turn', ref: 'D1' }).v.placed.D1.flipped).toBe(!flipped);

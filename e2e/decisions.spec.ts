@@ -182,7 +182,8 @@ test('D14: no result card and no blue skip button show while the player takes a 
   await step(page, 4);
   await expect(card(page)).toBeHidden();
   await expect(page.locator('.sb-shell .btn.main').filter({ visible: true })).toHaveCount(0);
-  expect(await prompt(page)).toBe('Put flux on D1 pad 1, and then lay the braid on it.');
+  // One use of the braid with fresh flux empties the joint, and the solder wire comes back to the hand.
+  expect(await state(page)).toMatchObject({ prompt: 'Put flux on D1 pad 2, and then lay the braid on it.', tool: 'solder', mainAction: 'flux' });
   await desolder(page, 'D1');
   await panel(page).getByRole('button', { name: 'Turn D1 by 180 degrees' }).click();
   expect((await state(page)).placed.D1.flipped).toBe(false);

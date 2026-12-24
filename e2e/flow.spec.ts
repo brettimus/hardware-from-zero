@@ -20,7 +20,7 @@ async function testAndFinish(page: Page, title: string): Promise<void> {
     await dispatch(page, { type: 'phase', phase: 'place' });
     await placeAll(page);
     await panel(page).getByRole('button', { name: 'Go to the test' }).click();
-  } else await button(page, 'Test the board').click();
+  } else await button(page, 'Go to the test').click();
   expect(await phase(page)).toBe('test');
   let result = await powerOn(page);
   for (const i of getProject(project)!.inputs ?? []) {
@@ -62,6 +62,8 @@ async function placeAll(page: Page): Promise<void> {
     if (!placed[x.ref].flipped) continue;
     if (def.rules?.desolderFirst) await desolder(page, x.ref);
     await panel(page).getByRole('button', { name: `Turn ${x.ref} by 180 degrees` }).click();
+    // The two buttons of the bar change their names in the next frame.
+    await step(page, 0);
   }
   expect(Object.values((await state(page)).placed).filter((p) => p.flipped)).toEqual([]);
 }

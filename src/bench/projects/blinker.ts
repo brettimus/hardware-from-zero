@@ -1,9 +1,9 @@
 /** Project 3: an NE555 timer that flashes an LED about once per second. repair.ts reuses the board and the evaluation. */
 import type { BoardDef, CircuitCtx, OutputState, PinRef, ProjectDef, Symptom, TestResult } from '../contract';
 import { formatValue } from '../data/parts';
-import { REVERSED_VOLTS, formatOhms, ledBrightness, results } from '../sim/circuit';
+import { REVERSED_VOLTS, formatOhms, results } from '../sim/circuit';
 import { boardBuilder } from '../sim/footprints';
-import { type BenchResult, type LedCheck, checkLed, colourNote, missingPart, openJoint, padName, shortCircuit, withWeak } from './light';
+import { type BenchResult, type LedCheck, checkLed, colourNote, missingPart, openJoint, padName, seenBrightness, shortCircuit, withWeak } from './light';
 import { battery, box, capacitor, dot, electrolytic, ground, label, led, resistor, schematic, wire } from './schematic';
 
 // ------------------------------------------------------------------- board
@@ -117,7 +117,7 @@ function timer(ctx: CircuitCtx): Timer {
   const isOpen = (p: PinRef) => ctx.joint(...p) === 'open';
   const bridge = (a: string, b: string, k1: number, k2: number, text: string): Symptom => ({
     text, area: `Look at the solder side of the socket, near pins ${k1} and ${k2}.`,
-    cause: `Solder joins ${a} to ${b}. Remove the bridge with flux and braid.`, refs: ['XU1'],
+    cause: `Solder joins ${a} to ${b}. Remove the bridge with flux and braid.`, refs: [`XU1.${k1}`, `XU1.${k2}`],
   });
 
   // The supply.
@@ -130,7 +130,7 @@ function timer(ctx: CircuitCtx): Timer {
   if (noChip) {
     return off({
       text: DARK, area: 'Look at the socket.',
-      cause: 'U1 is not in its socket. Switch the power off and push it in, with the notch of U1 at the notch in the print.', refs: ['U1'],
+      cause: 'U1 is not in its socket. Switch the power off and push it in, with the notch of U1 at the notch of the socket.', refs: ['U1'],
     });
   }
   if (missing.length) return off(missingPart(missing));
@@ -143,7 +143,7 @@ function timer(ctx: CircuitCtx): Timer {
 
   // The direction of the IC.
   if (U1.flipped) {
-    return hot('Look at the notch on U1. It must be at the same end as the notch in the print.',
+    return hot('Look at the notch on U1. It must be at the notch of the socket.',
       'U1 is turned by 180 degrees, so the supply reaches the wrong pins. Switch the power off, pull U1 out of the socket and turn it.', ['U1']);
   }
 
@@ -257,14 +257,14 @@ function run(ctx: CircuitCtx): TestResult {
   const on = driven && (d1.lit || d1.dim);
 
   const lamp: OutputState = {
-    kind: 'led', ref: 'D1', on, brightness: on ? ledBrightness(d1.ma) : 0,
+    kind: 'led', ref: 'D1', on, brightness: on ? seenBrightness(d1) : 0,
     ...(on && t.out === 'run' ? { blinkHz: t.hz } : {}), ...(burnt ? { burnt: true } : {}),
   };
   const outputs: OutputState[] = [lamp];
   if (t.hot) outputs.push({ kind: 'text', ref: 'U1', label: 'U1 temperature', value: 'too hot to touch', ok: false });
 
   // The timer needs current only while it has a supply. With no fault in the supply path it uses IC_MA.
-  const alive = driven || (t.fault?.refs[0] === 'XU1' && !['U1', 'BT1'].some((ref) => !ctx.part(ref)) && ctx.joint('U1', 1) !== 'open' && ctx.joint('U1', 8) !== 'open');
+  const alive = driven || (t.fault?.refs[0].startsWith('XU1') && !['U1', 'BT1'].some((ref) => !ctx.part(ref)) && ctx.joint('U1', 1) !== 'open' && ctx.joint('U1', 8) !== 'open');
   const ma = t.limited ? Infinity : (alive ? IC_MA : 0) + (driven && Number.isFinite(d1.ma) ? d1.ma * (t.duty ?? 1) : driven ? Infinity : 0);
 
   // A dark LED hides what the timer does, so its own fault comes first.
@@ -353,13 +353,13 @@ export const blinkerProject: ProjectDef = {
   tips: ['conical', 'chisel'],
   help: { heatView: 'replay', freeRetry: false },
   coach: [
-    { id: 'blinker-placed', when: 'placed-all', text: 'Check two directions now. The stripe of C1 must be away from the +. The flat side of D1 must be at the flat side of the white outline.' },
-    { id: 'blinker-start', when: 'start-solder', text: 'This board has 22 joints. Solder the socket without the IC. Start with one corner lead, and then solder the opposite corner.' },
+    { id: 'blinker-placed', when: 'placed-all', text: 'Check two directions now. The stripe of C1 must be away from the +. The long lead of D1 goes to the + print, and its flat side is at the other side.' },
+    { id: 'blinker-start', when: 'start-solder', text: 'This board has 22 joints. Solder the low parts first: the resistors. Then solder the socket without the IC, and then the tall parts. "Next joint" follows this order.' },
     { id: 'blinker-tip', when: 'fed-tip', text: 'The solder melted on the tip. Touch the wire to the pad and the lead.' },
     { id: 'blinker-dirty', when: 'tip-dirty', text: 'The tip is dark with oxide. Wipe it, and then tin it.' },
     { id: 'blinker-bad', when: 'first-bad-joint', text: 'Read the cause on the result card. For too much solder or a bridge, use flux and braid. Lift the braid and the iron together.' },
     { id: 'blinker-inspect', when: 'first-inspect', text: 'Look between the joints of the socket. Two neighbours must not share solder.' },
-    { id: 'blinker-before', when: 'before-power', text: 'Measure from VCC to GND first. The meter must not keep beeping. Check that the notch of U1 is at the notch in the print.' },
+    { id: 'blinker-before', when: 'before-power', text: 'Measure from VCC to GND first. The meter must not keep beeping. Check that the notch of U1 is at the notch of the socket.' },
     { id: 'blinker-fail', when: 'power-fail', text: 'Switch the power off. What the LED does tells you where to look first.' },
     { id: 'blinker-ok', when: 'power-ok', text: 'The blinker works. Tap the board to find joints that are weak.' },
   ],

@@ -381,6 +381,48 @@ function clip(pts: Pt[], pads: PadDef[], w: number, h: number): Pt[][] {
 }
 
 /**
+ * Seen from above, the space that a fitted part covers at rot 0, mm. Direction marks must lie outside it, or the part hides them.
+ * It is the size of the picture of the part (render/parts), which can be larger than the outline in the print.
+ */
+export function partCover(pkg: PackageId, pins: number): Box {
+  const { body } = footprint(pkg, pins);
+  const size = ({
+    'led-5mm': [6.2, 6.2], 'radial-cap': [8, 8], 'dip-8': [10.2, 10.2], 'coin-holder': [24.4, 23],
+  } as Partial<Record<PackageId, [number, number]>>)[pkg] ?? [body.w, body.h];
+  return boxOf({ x: body.dx ?? 0, z: body.dz ?? 0, w: size[0], h: size[1] });
+}
+
+/** A print that shows the direction of a part. Its place is relative to the slot centre at rot 0. */
+export interface DirectionMark { kind: 'plus' | 'minus' | 'dot' | 'bar'; x: number; z: number; /** Half size, mm. */ s: number; side: Side }
+
+/** The direction prints of a polarized slot. `mark`: see SlotOptions.mark. */
+export function directionMarks(pkg: PackageId, pins: number, mark?: 1 | 2): DirectionMark[] {
+  const { pads, body } = footprint(pkg, pins);
+  /** -1 when the marked pad is on the left, +1 when it is on the right. */
+  const toCathode = (mark ?? 2) === 1 ? -1 : 1;
+  const toPlus = (mark ?? 1) === 1 ? -1 : 1;
+  const top = (kind: DirectionMark['kind'], x: number, z: number, s = 0.6): DirectionMark => ({ kind, x, z, s, side: 'top' });
+  /** The player solders on the other side, so the plus sign is there too, next to the plus pad. */
+  const below = (dir: number): DirectionMark => ({ kind: 'plus', x: dir * (Math.abs(pads[0].dx) + pads[0].w / 2 + 1), z: 0, s: 0.6, side: 'bottom' });
+  switch (pkg) {
+    case 'axial': return [top('bar', toCathode * (body.w / 2 + 0.45), 0, 1.7)];
+    case 'led-5mm': return [top('plus', -toCathode * 4, 0), below(-toCathode)];
+    case 'radial-cap': return [top('plus', toPlus * 5, 0), below(toPlus)];
+    // Next to pin 1, at the end with the notch.
+    case 'dip-8': return [top('dot', -3.81, -7.4, 0.5)];
+    case 'coin-holder': return [top('plus', toPlus * 15.2, 0, 0.8), below(toPlus)];
+    case 'wire-pair': return [top('plus', toPlus * 2.54, -2), top('minus', -toPlus * 2.54, -2)];
+    case '0805': return [top('bar', toCathode * 2.35, 0, 1.05), top('plus', -toCathode * 2.6, 0, 0.45)];
+    case 'sot-23': case 'sot-23-5': return [top('dot', -2.1, -1.85, 0.35)];
+    // Behind the pads, where the housing does not stand.
+    case 'jst-ph-2': return [top('plus', toPlus * 1.05, 2.5), top('minus', -toPlus * 1.05, 2.5)];
+    case 'module-edge': return [top('dot', -body.w / 2 - 1.7, -((pins / 2 - 1) * 1.27) / 2 - 1.1, 0.45)];
+    case 'breakout-4': return [top('dot', -5.3, 0.4, 0.35)];
+    default: return [];
+  }
+}
+
+/**
  * Outline, polarity marks and reference text of every soldered slot. Parts sit on the top side, so the print is there too.
  * The plus sign of an LED or an electrolytic capacitor is on both sides, because the player solders on the other side.
  */
@@ -423,10 +465,10 @@ function outlines(w: number, h: number, slots: SlotDef[], pads: PadDef[], marks:
       });
       line(close ? [...pts, pts[0]] : pts);
     };
-    const dot = (x: number, z: number) => {
+    const dot = (x: number, z: number, r = 0.35) => {
       const p = at(x, z);
-      out.push({ kind: 'circle', side: 'top', ...p, r: 0.35, filled: true });
-      busy.push(boxOf({ ...p, w: 0.7, h: 0.7 }));
+      out.push({ kind: 'circle', side: 'top', ...p, r, filled: true });
+      busy.push(boxOf({ ...p, w: 2 * r, h: 2 * r }));
     };
     const sign = (char: '+' | '-', x: number, z: number, side: Side = 'top', s = 0.6) => {
       const p = at(x, z);
@@ -435,44 +477,38 @@ function outlines(w: number, h: number, slots: SlotDef[], pads: PadDef[], marks:
       if (char === '+') bar({ x: p.x, z: r3(p.z - s) }, { x: p.x, z: r3(p.z + s) });
       if (side === 'top') busy.push(boxOf({ ...p, w: 2 * s, h: 2 * s }));
     };
-    /** A plus sign on the solder side, next to the plus pad of a two-lead part. dir: -1 when that pad is on the left. */
-    const plusBelow = (dir: number) => sign('+', dir * (Math.abs(fp.pads[0].dx) + fp.pads[0].w / 2 + 1), 0, 'bottom');
-    const cathode = marks.get(slot.ref) ?? 2;
-    const plus = marks.get(slot.ref) ?? 1;
-    /** -1 when the marked pad is on the left, +1 when it is on the right. */
-    const toCathode = cathode === 1 ? -1 : 1;
-    const toPlus = plus === 1 ? -1 : 1;
+    const toCathode = marks.get(slot.ref) === 1 ? -1 : 1;
     const hw = body.w / 2;
     const hh = body.h / 2;
 
+    if (slot.polarized) {
+      for (const m of directionMarks(slot.package, slot.pins, marks.get(slot.ref))) {
+        if (m.kind === 'dot') dot(m.x, m.z, m.s);
+        else if (m.kind === 'bar') line([[m.x, m.z - m.s], [m.x, m.z + m.s]], slot.package === '0805' ? 0.3 : 0.5);
+        else sign(m.kind === 'plus' ? '+' : '-', m.x, m.z, m.side, m.s);
+      }
+    }
     switch (slot.package) {
       case 'axial':
         box(body.w, body.h);
         line([[-hw - 0.6, 0], [-hw, 0]]);
         line([[hw, 0], [hw + 0.6, 0]]);
-        if (slot.polarized) line([[toCathode * (hw - 1), -hh], [toCathode * (hw - 1), hh]], 0.5);
         break;
       case 'led-5mm': {
         // The flat side of the ring marks the cathode.
         const cut = 32;
         const mid = toCathode === 1 ? 0 : 180;
         arc(0, 0, hw, mid + cut, mid + 360 - cut, true);
-        // The plus sign is at the anode, where the long lead goes.
-        sign('+', -toCathode * (hw + 1), 0);
-        plusBelow(-toCathode);
         break;
       }
       case 'radial-cap':
         arc(0, 0, hw + 0.1, 0, 360);
-        sign('+', toPlus * (hw + 1.2), -1.4);
-        plusBelow(toPlus);
         break;
       case 'dip-8': {
         // Between the pad rows, with the notch at the pin 1 end.
         const dw = 2.6;
         line([[-0.9, -hh], [-dw, -hh], [-dw, hh], [dw, hh], [dw, -hh], [0.9, -hh]]);
         arc(0, -hh, 0.9, 180, 0);
-        dot(-3.81, -3.81 - 1.55);
         break;
       }
       case 'header':
@@ -489,11 +525,8 @@ function outlines(w: number, h: number, slots: SlotDef[], pads: PadDef[], marks:
       case 'coin-holder':
         box(body.w, body.h);
         arc(0, 0, 9, 0, 360);
-        sign('+', toPlus * 7.2, 0);
         break;
       case 'wire-pair':
-        sign('+', toPlus * 2.54, -2);
-        sign('-', -toPlus * 2.54, -2);
         line([[-hw, hh + 0.3], [hw, hh + 0.3]]);
         break;
       case 'terminal-2':
@@ -503,32 +536,13 @@ function outlines(w: number, h: number, slots: SlotDef[], pads: PadDef[], marks:
       case '0805':
         line([[-1.9, -1.05], [1.9, -1.05]]);
         line([[-1.9, 1.05], [1.9, 1.05]]);
-        // The bar beside one pad marks the cathode of a chip LED.
-        if (slot.polarized) {
-          line([[toCathode * 2.35, -1.05], [toCathode * 2.35, 1.05]], 0.3);
-          sign('+', -toCathode * 2.6, 0, 'top', 0.45);
-        }
         break;
       case 'sot-23':
       case 'sot-23-5':
         line([[-hw, -hh - 0.15], [hw, -hh - 0.15]]);
         line([[-hw, hh + 0.15], [hw, hh + 0.15]]);
-        dot(-2.1, -1.85);
         break;
-      case 'jst-ph-2':
-        box(body.w, body.h);
-        sign('+', toPlus * 2.4, 0.4);
-        sign('-', -toPlus * 2.4, 0.4);
-        break;
-      case 'module-edge':
-        box(body.w, body.h);
-        dot(-hw - 0.4, -((slot.pins / 2 - 1) * 1.27) / 2 - 1);
-        break;
-      case 'breakout-4':
-        box(body.w, body.h);
-        dot(-5.3, 0.4);
-        break;
-      default: // disc-cap, slide-switch
+      default: // disc-cap, slide-switch, jst-ph-2, module-edge, breakout-4
         box(body.w, body.h);
     }
 

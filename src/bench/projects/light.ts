@@ -55,7 +55,7 @@ export const missingPart = (refs: string[]): Symptom => ({
 
 export const openJoint = (ctx: CircuitCtx, p: PinRef, text = 'The LED stays dark.', slot = p[0]): Symptom => ({
   text, area: `Measure from each lead of ${slot} to the copper track of the same joint. No beep means that the joint is open. A beep does not prove that the joint is good, so read the resistance too.`,
-  cause: `The joint at ${padName(ctx, p, slot)} does not conduct. Heat the pad and the lead together, and then add solder.`, refs: [slot],
+  cause: `The joint at ${padName(ctx, p, slot)} does not conduct. Heat the pad and the lead together, and then add solder.`, refs: [`${slot}.${padIndex(ctx, p)}`],
 });
 
 /** An LED with a series resistor, from the net `feed` to GND. The net `mid` is between the resistor and the LED. */
@@ -105,7 +105,7 @@ export function checkLed(ctx: CircuitCtx, { feed, mid, r, d, volts, fit }: LedCi
   if (ctx.shorted(mid, 'GND')) {
     return bad(DARK, `Look between the two joints of ${d}.`,
       `Solder joins the two pads of ${d}, so the current goes past the LED. Remove the bridge with flux and braid.`,
-      [d], ohms > 0 ? (volts / ohms) * 1000 : Infinity);
+      [`${d}.1`, `${d}.2`], ohms > 0 ? (volts / ohms) * 1000 : Infinity);
   }
   const p = ([[d, 'A'], [d, 'K']] as PinRef[]).find((q) => ctx.joint(...q) === 'open');
   if (p) return none(openJoint(ctx, p));
@@ -146,6 +146,9 @@ export function checkLed(ctx: CircuitCtx, { feed, mid, r, d, volts, fit }: LedCi
   }
   return { ma, lit: true, dim: false, burnt: false, symptom: null };
 }
+
+/** Brightness for the picture and the list. An LED that is too dim to see stays below the limit for visible light in the test panel. */
+export const seenBrightness = ({ ma, dim }: Pick<LedCheck, 'ma' | 'dim'>) => (dim ? Math.min(0.04, ledBrightness(ma)) : ledBrightness(ma));
 
 /** A note when the LED works but has another colour than the order says. */
 export function colourNote(ctx: CircuitCtx, ref: string, want: string): OutputState[] {
@@ -211,7 +214,7 @@ function run(ctx: CircuitCtx): TestResult {
   }
   const d1 = checkLed(ctx, { feed: 'VCC', mid: 'LED_A', r: 'R1', d: 'D1', volts, fit: '220 Ω' });
   if (d1.symptom) {
-    return fail([d1.symptom], [{ ...dark, ...(d1.burnt ? { burnt: true } : {}), ...(d1.dim || d1.lit ? { on: true, brightness: ledBrightness(d1.ma) } : {}) }], d1.ma);
+    return fail([d1.symptom], [{ ...dark, ...(d1.burnt ? { burnt: true } : {}), ...(d1.dim || d1.lit ? { on: true, brightness: seenBrightness(d1) } : {}) }], d1.ma);
   }
   const how = d1.ma < 2 ? 'The LED gives a dim light' : 'The LED gives a steady light';
   const strong = d1.ma > 8 ? ' The order asks for about 5 mA, so the cell is empty sooner. Use 220 Ω.' : '';
@@ -273,12 +276,12 @@ export const lightProject: ProjectDef = {
   tips: ['conical', 'chisel'],
   help: { heatView: 'replay', freeRetry: false },
   coach: [
-    { id: 'light-placed', when: 'placed-all', text: 'Check D1 now. Its flat side must be at the flat side of the white outline. Its long lead (metal leg) must be at the +.' },
+    { id: 'light-placed', when: 'placed-all', text: 'Check D1 now. The long lead (metal leg) goes to the + print. The flat side of the LED is at the other side.' },
     { id: 'light-start', when: 'start-solder', text: 'Solder the leads (the metal legs of the parts) on this side. The + marks the pad for the long lead of D1.' },
     { id: 'light-dirty', when: 'tip-dirty', text: 'The tip is dark with oxide and passes little heat. Wipe it, and then tin it.' },
     { id: 'light-tip', when: 'fed-tip', text: 'The solder melted on the tip. Its flux burns off there. Touch the wire to the pad and the lead.' },
     { id: 'light-bad', when: 'first-bad-joint', text: 'This joint needs work. Read the cause on the result card before you heat it again. Press Details to see its temperatures.' },
-    { id: 'light-inspect', when: 'first-inspect', text: 'Cut all long leads before the test, because a long lead can touch another lead. On a real bench, hold the lead while you cut. The cut end can hit an eye.' },
+    { id: 'light-inspect', when: 'long-leads', text: 'Cut all long leads before the test, because a long lead can touch another lead. On a real bench, hold the lead while you cut. The cut end can hit an eye.' },
     { id: 'light-before', when: 'before-power', text: 'Measure from VCC to GND before you switch the power on. The meter must not beep.' },
     { id: 'light-fail', when: 'power-fail', text: 'Switch the power off. Check the direction of D1, then the bands of R1, then each joint.' },
     { id: 'light-ok', when: 'power-ok', text: 'The light works. Tap the board to find joints that are weak.' },

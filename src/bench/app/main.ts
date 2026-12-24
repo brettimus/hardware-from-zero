@@ -163,6 +163,9 @@ function start(): void {
     levels.update(save, getUiFlag('unlockAll'), asked);
     scrollTo(0, 0);
     if (from) document.getElementById(`sb-kit-${from}`)?.closest('.sb-kit')?.querySelector('button')?.focus({ preventScroll: false });
+    // On a phone the marked card can be far below the edge of the window. The sentence above the list then goes out of view, and the card says the same.
+    const marked = listEl.querySelector('[data-asked]');
+    if (marked && marked.getBoundingClientRect().bottom > innerHeight) marked.scrollIntoView({ block: 'center' });
     await nextFrame();
     w.__ready = true;
   }

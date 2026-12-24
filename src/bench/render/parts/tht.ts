@@ -408,15 +408,18 @@ export function slideSwitch(c: Ctx): void {
   const W = 8.6, D = 4.4, H = 3.7, y = 0.45;
   // Folded metal can over a black plastic base, with a slot for the slider.
   const s = rectShape(W, D, 0.25);
-  const slot = rectShape(5.2, 1.9, 0.15);
+  const slot = rectShape(6.4, 1.9, 0.15);
   s.holes.push(slot);
   bag.add(mats.tin, 'body', slab(s, 0.3, y + H - 0.3), box(W, H - 0.3, 0.3, 0, y + (H - 0.3) / 2, D / 2 - 0.15), box(W, H - 0.3, 0.3, 0, y + (H - 0.3) / 2, -D / 2 + 0.15),
     box(0.3, H - 0.3, D, W / 2 - 0.15, y + (H - 0.3) / 2, 0), box(0.3, H - 0.3, D, -W / 2 + 0.15, y + (H - 0.3) / 2, 0));
   const black = mats.plastic(0x18191b, 0.4);
-  bag.add(black, 'body', box(W - 0.5, 0.9, D - 0.5, 0, 0.5, 0), box(5.6, 1, 2.4, 0, y + H - 1.2, 0));
-  // Slider with grip ridges, in the middle of its travel. buildPart() moves it to one end.
-  bag.slide = Math.sign(lp[0].x) * 1.25 || -1.25;
-  bag.add(black, 'slider', rbox(2.6, 4, 1.6, 0.18, 0, y + H + 1.1, 0), ...[-0.7, 0, 0.7].map((d) => box(0.28, 0.2, 1.6, d, y + H + 3.15, 0)));
+  bag.add(black, 'body', box(W - 0.5, 0.9, D - 0.5, 0, 0.5, 0), box(6.8, 1, 2.4, 0, y + H - 1.2, 0));
+  // Slider with grip ridges, in the middle of its travel. buildPart() moves it to one end. It is light and narrow, and it moves
+  // far, so that the two positions are clearly different in the view of the whole board.
+  const cap = mats.plastic(0xf4f1e6, 0.45);
+  bag.slide = Math.sign(lp[0].x) * 2.05 || -2.05;
+  bag.add(cap, 'slider', rbox(2.1, 4, 1.7, 0.18, 0, y + H + 1.1, 0));
+  bag.add(black, 'slider', ...[-0.6, 0, 0.6].map((d) => box(0.26, 0.2, 1.7, d, y + H + 3.15, 0)));
   lp.forEach((_, i) => pinLead(c, i, y + 0.3, LEAD.slide));
 }
 

@@ -4,7 +4,7 @@ import { formatYuan } from '../data/parts';
 import { h, s } from '../../widgets/lib.js';
 import { NOT_SAVED, progressSaved } from './settings';
 import { type Dispatch, type Panel, chapterLinks, icon, padLabel, section } from './brief';
-import { faultInJoint } from './next';
+import { faultInJoint, waitingInput } from './next';
 import { namePanel } from './shell';
 
 export interface ResultOptions {
@@ -22,7 +22,6 @@ const HABITS: { key: keyof Habits; name: string; why: string }[] = [
   { key: 'solderOffFirst', name: 'Remove the solder wire first, then the iron', why: 'If the iron leaves first, the solder wire freezes into the joint.' },
   { key: 'trimmedLeads', name: 'Trim the leads', why: 'A long lead can bend and cause a short circuit.' },
   { key: 'checkedShorts', name: 'Check for shorts before power', why: 'A short circuit can destroy parts as soon as the power is on.' },
-  { key: 'ironHome', name: 'Return the iron to its stand', why: 'A hot iron on the table can burn you or start a fire.' },
 ];
 
 const GROUND = /^(gnd|vss|0v|bat-)$/i;
@@ -72,7 +71,9 @@ export function createResult(root: HTMLElement, dispatch: Dispatch, opts: Result
         const goals: { on: boolean; yes: string; no: string; fix?: HTMLElement | null }[] = [
           {
             on: score.works, yes: `The board works. ${summary}`.trim(), no: why(score.works, 'The board does not work yet.'),
-            fix: faultInJoint(view) ? back('Back to soldering', () => dispatch({ type: 'phase', phase: 'solder' }), repairFirst) : back('Change or turn a part', () => dispatch({ type: 'phase', phase: 'place' }), repairFirst),
+            // A control of the board was not moved in the test, so no part is wrong.
+            fix: waitingInput(view) ? back('Back to the test', () => dispatch({ type: 'phase', phase: 'test' }), repairFirst)
+              : faultInJoint(view) ? back('Back to soldering', () => dispatch({ type: 'phase', phase: 'solder' }), repairFirst) : back('Change or turn a part', () => dispatch({ type: 'phase', phase: 'place' }), repairFirst),
           },
           {
             on: score.allGood, yes: 'Every joint is good.', no: why(score.allGood, `Not every joint is good. The average joint score is ${Math.round(score.jointAvg)} of 100.`),

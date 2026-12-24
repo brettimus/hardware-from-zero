@@ -68,11 +68,15 @@ export interface InputHost {
   zoom(to: 'board' | 'close', at?: Pt): void;
   /** The player pressed on the board in the place phase. */
   placeAt(p: Pt): void;
+  /** The player pressed at this place of the window in the test step. Returns true when a control of the board is there and moves. */
+  pressPart(x: number, y: number): boolean;
   notify(text: string): void;
   /** Press the button of the result card. Returns false when there is none. */
   verdict(): boolean;
   /** Select the next joint that has no solder, and move the view to it. */
   next(): void;
+  /** The player saw that this joint is good, and it needs no more work. */
+  finished(joint: string): boolean;
   /** Any input: wakes the loop and unlocks the sound. */
   onInput(gesture: boolean): void;
   /** True while a window is open or the game is paused. */
@@ -155,6 +159,7 @@ export function createInput(host: InputHost): Input {
   function mousePress(): void {
     const v = view();
     if (v.phase === 'place') { if (hover) host.placeAt(hover); return; }
+    if (v.phase === 'test' && at && host.pressPart(at.x, at.y)) return;
     if (mustZoom(v)) { if (hover) host.zoom('close', hover); return; }
     dispatch({ type: 'press' });
   }
@@ -411,6 +416,12 @@ export function createInput(host: InputHost): Input {
         if (host.turning()) return;
         if (solder && v.tool === 'solder' && ironDown(v)) return host.notify('The iron is on the board. Hold F to feed solder, or press Space to lift.');
         if (!v.selection.joint && v.side === board.solderSide) selectNext(1);
+        // Heat only harms a joint that is good. Enter then goes on to the joint that the prompt asks for.
+        const id = view().selection.joint;
+        if (solder && v.tool === 'solder' && id && v.side === board.solderSide && host.finished(id)) {
+          if (v.progress?.next) return host.next();
+          return host.notify('This joint is good already.');
+        }
         dispatch({ type: 'press' });
         dispatch({ type: 'release' });
       }; break;

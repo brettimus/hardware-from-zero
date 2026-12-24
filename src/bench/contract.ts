@@ -661,6 +661,16 @@ export interface SessionView {
   seen?: string[];
   /** One short line that says what the next press does, for example 'Hold to feed solder into the joint.' */
   prompt: string;
+  /**
+   * The one action that `prompt` asks for, as a code: wipe, tin, rest, feed, lift, next-joint, retry, cut-all, flux, braid, turn:<ref>,
+   * remove:<ref>, place, plug:<ref>, flip, solder, inspect, test, measure, power-on, power-off, input:<ref>, battery, finish, shop,
+   * replace:<ref>. The interface gives the main style to the button of this action only. Absent while the player must wait.
+   */
+  mainAction?: string;
+  /** The part that the place step is about: a destroyed part, a part that the player wants to take off, the part last placed or turned, or the first part of `repair.refs`. Null when none. */
+  focusPart?: string | null;
+  /** Joint of the result card that shows now and has a "Try again" button. The app sets it, not the session. */
+  card?: string | null;
   coach: { id: string; text: string } | null;
   habits: Habits;
   /** Set in phase 'done'. */

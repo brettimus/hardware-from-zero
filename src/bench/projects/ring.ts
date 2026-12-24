@@ -180,7 +180,6 @@ function evaluate(ctx: CircuitCtx): TestResult {
     return fail([{ text: 'The board is dead. The battery voltage pad shows 0 V, although 5 V is present.', area: 'Look at the charger U1 and its joints.', ...chargerFault }],
       show({ charge: text('U1', CHARGE, '0 mA', false) }), 0);
   }
-  if (ctx.shorted('VBAT', 'GND')) return limit('the battery voltage pad', 'Solder joins the battery copper to ground. Look at C2, J1 and U1, and remove the bridge with flux and braid.', ['C2', 'J1', 'U1']);
 
   // One board can have several faults. Only the first one shows, because a later stage counts only after the stage before it is correct.
   const symptoms: Symptom[] = [];
@@ -188,6 +187,29 @@ function evaluate(ctx: CircuitCtx): TestResult {
   const charge = chargeCurrent(ctx);
   if (charge.symptom) symptoms.push(charge.symptom);
   const chargeOut = text('U1', CHARGE, charge.value, charge.ok);
+
+  // A short behind the charger. The charger gives its set current and no more, so its output voltage falls. The supply
+  // reaches its own limit only when the charger is set to more than the supply can give.
+  const rail = regulatorCheck(ctx, 'U2', 'VBAT', 4.2, 'C3', 'pads 1 and 2 of U2, the pads of C3, pads 1 and 2 of M1, and pads 1 and 2 of S1');
+  const atGround = ctx.shorted('VBAT', 'GND');
+  if (charge.runs && (atGround || rail.pulledTo !== undefined)) {
+    const setMa = Math.round(charge.ma), over = charge.ma >= ctx.supply.limitMa;
+    const why = over ? 'The supply is in current limit.' : `The charger U1 limits the current to ${setMa} mA, so the supply does not reach its limit.`;
+    const volts = atGround ? 0 : rail.pulledTo!;
+    const reversed = !atGround && volts > 0;
+    // The charge setting is the first stage, so its symptom stays first.
+    if (charge.symptom) symptoms[0] = { ...charge.symptom, text: `${charge.symptom.text}${over ? ' The supply is in current limit.' : ''}` };
+    symptoms.push(atGround ? {
+      text: `The battery voltage and the 3.3 V rail are both near 0 V. ${why}`, area: 'Switch the power off. Measure between the battery voltage pad and ground.',
+      cause: 'Solder joins the battery copper to ground. Look at C2, J1 and U1, and remove the bridge with flux and braid.', refs: ['C2', 'J1', 'U1'],
+    } : reversed ? {
+      text: `The battery voltage is only about ${volts.toFixed(1)} V, and the 3.3 V rail shows 0 V. ${why}`, area: rail.symptom!.area,
+      cause: over ? rail.symptom!.cause : 'U2 is the wrong way round. Its input is at ground and its ground lead is at the battery voltage. The small current did not destroy it. Remove it, and fit it with its dot at the dot on the board.', refs: rail.symptom!.refs,
+    } : { ...rail.symptom!, text: `The battery voltage and the 3.3 V rail are both near 0 V. ${why}` });
+    const outs = show({ charge: chargeOut, cell: text('C2', 'Battery voltage', reversed ? `about ${volts.toFixed(1)} V` : 'near 0 V', false) });
+    if (reversed && over) outs.push({ kind: 'smoke', ref: 'U2' });
+    return failed(outs, charge.ma, over, reversed ? volts : undefined);
+  }
 
   // The output voltage of the charger.
   const c2 = faultOf(ctx, 'C2', 'capacitor', [1, 2]);
@@ -209,19 +231,16 @@ function evaluate(ctx: CircuitCtx): TestResult {
   if (crossed) {
     symptoms.push({
       text: 'The battery connector has plus and minus swapped. A battery would destroy the board. Do not connect it.', area: 'Look at the direction of J1.',
-      cause: 'J1 is the wrong way round. Remove it, and match its plus lead to the plus sign on the board.', refs: ['J1'],
+      cause: 'J1 is the wrong way round. Remove it, and put its plus side at the + on the board.', refs: ['J1'],
     });
   }
   if (!charge.runs) return failed(show({ charge: chargeOut, plug }), 0);
 
   // Stage 2: the 3.3 V rail.
-  const rail = regulatorCheck(ctx, 'U2', 'VBAT', 4.2, 'C3', 'pads 1 and 2 of U2, the pads of C3, pads 1 and 2 of M1, and pads 1 and 2 of S1');
   if (rail.symptom) symptoms.push(rail.symptom);
   const railOut = text('U2', '3.3 V rail', rail.value, rail.good);
   if (!rail.good) {
-    const outs = show({ rail: railOut, charge: chargeOut, cell, plug });
-    if (rail.smoke) outs.push({ kind: 'smoke', ref: 'U2' });
-    return failed(outs, rail.volts > 0 ? 3 : 0, rail.limited, rail.limitVolts);
+    return failed(show({ rail: railOut, charge: chargeOut, cell, plug }), rail.volts > 0 ? 3 : 0);
   }
 
   // Stage 3: the radio module.
@@ -269,7 +288,7 @@ export const ringProject: ProjectDef = {
   ],
   board,
   alloy: 'sac305',
-  supply: { volts: 5, limitMa: 100, label: '5 V bench supply, limited to 100 mA. The battery is not connected.' },
+  supply: { volts: 5, limitMa: 100, label: '5 V bench supply, limited to 100 mA' },
   schematic,
   shop: {
     budgetFen: 4200,

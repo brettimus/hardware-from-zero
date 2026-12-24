@@ -26,6 +26,8 @@ export interface RailCheck {
   limited: boolean;
   /** Voltage of the supply while it is in current limit. Undefined: a direct short. */
   limitVolts?: number;
+  /** Voltage that the fault leaves at the input of the regulator when something limits the current. Undefined: the fault does not load the input. */
+  pulledTo?: number;
   smoke: boolean;
 }
 
@@ -45,7 +47,7 @@ export function regulatorCheck(ctx: CircuitCtx, ref: string, input: string, inpu
     return rail(0, '0 V', {
       text: `The supply goes into current limit, and ${ref} gets hot.`, area: `Look at the direction of ${ref}.`,
       cause: `${ref} is the wrong way round. Its input is at ground and its ground lead is at the supply. The part is destroyed. Fit a new one with its dot at the dot on the board.`, refs: [ref],
-    }, { limited: true, limitVolts: REVERSED_VOLTS, smoke: true });
+    }, { limited: true, limitVolts: REVERSED_VOLTS, pulledTo: REVERSED_VOLTS, smoke: true });
   }
   if (ctx.shorted(input, '3V3')) {
     return rail(inputVolts, `${inputVolts.toFixed(1)} V`, {
@@ -56,9 +58,9 @@ export function regulatorCheck(ctx: CircuitCtx, ref: string, input: string, inpu
   const fault = faultOf(ctx, ref, 'regulator', ['GND', 'OUT', 'IN']);
   if (ctx.shorted('3V3', 'GND')) {
     return rail(0, '0 V', {
-      text: 'The 3.3 V rail (the copper that supplies 3.3 V to the parts) shows 0 V, and the supply is in current limit.', area: 'Switch the power off. Measure between 3.3 V and ground at each part.',
+      text: `The 3.3 V rail (the copper that supplies 3.3 V to the parts) shows 0 V${fault ? '' : ', and the supply is in current limit'}.`, area: 'Switch the power off. Measure between 3.3 V and ground at each part.',
       cause: `Solder joins the 3.3 V copper to ground. These pads are close to each other: ${closePads}. Add flux, and remove the bridge with braid.`, refs: [ref],
-    }, { limited: !fault });
+    }, fault ? {} : { limited: true, pulledTo: 0 });
   }
   if (fault) {
     const noGround = part && !part.damaged && ctx.joint(ref, 'GND') === 'open' && ctx.joint(ref, 'IN') !== 'open' && ctx.joint(ref, 'OUT') !== 'open';
@@ -295,7 +297,9 @@ function evaluate(ctx: CircuitCtx): TestResult {
   if (rail.smoke) outputs.push({ kind: 'smoke', ref: 'U1' });
   if (bus?.address) outputs.push(bus.fault ? text('U2', 'Temperature', 'no reading', false) : text('U2', 'Temperature', '24.5 °C', true));
 
-  const ma = rail.volts > 0 ? 1.2 + ledMa : 0;
+  // Solder across the LED leaves only R3 between 3.3 V and ground.
+  const past = rail.volts > 0 && !r3 && ctx.shorted('LED', 'GND') ? (rail.volts / ctx.part('R3')!.type.value!) * 1000 : 0;
+  const ma = rail.volts > 0 ? 1.2 + ledMa + past : 0;
   if (symptoms.length > 0) return fail(symptoms, outputs, ma, rail.limited, rail.limitVolts);
   const asked = ledMa > LED_ORDER[1] || ledMa < LED_ORDER[0]
     ? ` R3 is ${formatOhms(ctx.part('R3')!.type.value!)}, so the LED gets ${ledMa.toFixed(ledMa < 10 ? 1 : 0)} mA. The order asks for about 4 mA. Use 330 Ω.` : '';

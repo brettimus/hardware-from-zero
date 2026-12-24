@@ -78,7 +78,7 @@ export function makeRepairProject(seed: number): ProjectDef {
       { id: 'repair-contact', when: 'old-joint-no-flux', text: 'This joint has old solder with no fresh flux. Use the flux pen on it before you heat it.' },
       { id: 'repair-dirty', when: 'tip-dirty', text: 'The tip is dark with oxide. Wipe it, and then tin it.' },
       { id: 'repair-bad', when: 'first-bad-joint', text: 'Read the cause on the result card. Let the pad cool before you heat it again, because too much heat lifts the pad from the board.' },
-      { id: 'repair-before', when: 'before-power', text: 'Check that U1 is in its socket, with its notch at the notch in the print. Then measure from VCC to GND. The meter must not keep beeping.' },
+      { id: 'repair-before', when: 'before-power', text: 'Check that U1 is in its socket, with its notch at the notch of the socket. Then measure from VCC to GND. The meter must not keep beeping.' },
       { id: 'repair-fail', when: 'power-fail', text: 'Switch the power off. Repair one fault, and then test again.' },
       { id: 'repair-ok', when: 'power-ok', text: 'The blinker works. Tap the board. A joint with too little solder can still fail.' },
     ],

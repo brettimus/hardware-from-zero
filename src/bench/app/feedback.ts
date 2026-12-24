@@ -4,7 +4,7 @@ import type { Action, GameEvent, ISession, PadDef, Phase } from '../contract';
 import type { Sfx } from '../audio/sfx';
 import { announce, el } from '../ui/shell';
 import { burning, type BenchScene } from './scene';
-import { jointName, jointStateText, SPOT_TEXT } from './words';
+import { jointName, jointStateText, SPOT_TEXT, type JointMark } from './words';
 
 export interface Feedback {
   /** True: events make no sound and no message. For the test robots. */
@@ -30,6 +30,8 @@ export interface FeedbackHost {
   heat(): boolean;
   /** A joint is solid. Returns the sentence to speak, or '' for none. */
   onFreeze(pad: PadDef): string;
+  /** The grade that the player knows from the result card of a joint that is not good. */
+  mark(joint: string): JointMark;
 }
 
 const BEEP_S = 0.7;
@@ -39,7 +41,7 @@ const REPEAT_S = 3;
 const COLD_S = 0.4;
 const STEP: Record<Phase, string> = { brief: 'Brief', shop: 'Shop', place: 'Place the parts', solder: 'Solder', inspect: 'Inspect the joints', test: 'Test the board', done: 'Project ended' };
 
-export function createFeedback({ root, session, scene, sfx, notify, heat, onFreeze }: FeedbackHost): Feedback {
+export function createFeedback({ root, session, scene, sfx, notify, heat, onFreeze, mark }: FeedbackHost): Feedback {
   // The HUD has its own live region. Joint messages have a second one, so that the coach text does not replace them.
   const live = el('div', { class: 'sb-hush', 'aria-live': 'polite' });
   root.append(live);
@@ -159,7 +161,7 @@ export function createFeedback({ root, session, scene, sfx, notify, heat, onFree
     acted(a) {
       if (quiet) return;
       const v = session.view(), id = v.selection.joint;
-      if (a.type === 'select' && id === a.joint) say(`${name(id)}, ${jointStateText(v.world?.joints[id])}.`, 'select');
+      if (a.type === 'select' && id === a.joint) say(`${name(id)}, ${jointStateText(v.world?.joints[id], mark(id))}.`, 'select');
       else if (a.type === 'spot') say(SPOT_TEXT[a.spot], 'spot');
       else if (a.type === 'press' && v.meter.a !== probed && v.meter.a && !v.meter.reading) {
         const p = v.project.board.probes.find((q) => q.id === v.meter.a);

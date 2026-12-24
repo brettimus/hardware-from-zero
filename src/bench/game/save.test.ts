@@ -38,9 +38,9 @@ describe('loadSave', () => {
 describe('saveResult', () => {
   it('stores a result that loadSave reads back', () => {
     const m = memory();
-    const data = saveResult(m, 'light', score(), { fedJoint: true, ironHome: false });
+    const data = saveResult(m, 'light', score(), { fedJoint: true, trimmedLeads: false });
     expect(data.levels.light).toEqual({ stars: 2, best: 81.5, done: true });
-    expect(data.habits).toEqual({ fedJoint: true, ironHome: false });
+    expect(data.habits).toEqual({ fedJoint: true, trimmedLeads: false });
     expect(loadSave(m)).toEqual(data);
   });
   it('never lowers stars, best or done', () => {

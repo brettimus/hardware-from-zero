@@ -1,14 +1,13 @@
 /**
  * Bench habits. The session reports what the player does, and this file decides which habits the player
- * showed (true) or broke (false). A habit that did not come up stays undefined.
+ * showed (true) or broke (false). A habit that did not come up stays undefined. The game has no control for the return
+ * of the iron to its stand, so `ironHome` never gets a value.
  */
 import type { BoardDef, Habits } from '../contract';
 import { needsTrim } from '../sim/world';
 
 /** Time that the wire can melt on the tip before the habit "feed the joint" is broken, s. */
 export const TIP_FEED_LIMIT_S = 0.3;
-/** Time that the iron can rest on the board with no feed before the habit "return the iron" is broken, s. */
-export const IRON_REST_LIMIT_S = 10;
 /** Both couplings must be above this value to count as heating the pad and the lead together. */
 const BOTH_K = 0.5;
 
@@ -33,8 +32,8 @@ export interface HabitTracker {
   /** The iron went up. fed: this contact got solder. feeding: the wire still melts or touches the joint. */
   lifted(fed: boolean, feeding: boolean): void;
   jointMelt(): void;
-  /** Time passed. tipMelt: the wire melts on the tip. idleRest: the iron rests on the board and does no work. */
-  tick(dt: number, tipMelt: boolean, idleRest: boolean): void;
+  /** Time passed. tipMelt: the wire melts on the tip. */
+  tick(dt: number, tipMelt: boolean): void;
   /** The player measured between a supply net and a ground net. */
   checkedSupply(): void;
   /** Solder or a part changed, so the player must check for shorts again. */
@@ -43,7 +42,6 @@ export interface HabitTracker {
   powered(checked: boolean): void;
   /** untrimmed: soldered joints that still have a long lead. cut: joints that the player trimmed. */
   leads(untrimmed: number, cut: number): void;
-  ironReturned(): void;
 }
 
 export function createHabits(board: BoardDef): HabitTracker {
@@ -59,7 +57,6 @@ export function createHabits(board: BoardDef): HabitTracker {
   let dirtyContact = false;
   let powered = false;
   let tipMeltS = 0;
-  let restS = 0;
 
   return {
     habits,
@@ -83,13 +80,11 @@ export function createHabits(board: BoardDef): HabitTracker {
       else if (fed) habits.solderOffFirst ??= true;
     },
     jointMelt() { habits.fedJoint ??= true; },
-    tick(dt, tipMelt, idleRest) {
+    tick(dt, tipMelt) {
       if (tipMelt) {
         tipMeltS += dt;
         if (tipMeltS > TIP_FEED_LIMIT_S) habits.fedJoint = false;
       }
-      restS = idleRest ? restS + dt : 0;
-      if (restS > IRON_REST_LIMIT_S) habits.ironHome = false;
     },
     checkedSupply() {
       // On a board that already had power, a check comes too late.
@@ -108,6 +103,5 @@ export function createHabits(board: BoardDef): HabitTracker {
       if (untrimmed > 0) habits.trimmedLeads = false;
       else if (cut > 0) habits.trimmedLeads = true;
     },
-    ironReturned() { if (touched.size > 0) habits.ironHome ??= true; },
   };
 }

@@ -111,7 +111,7 @@ export function createDebug(host: DebugHost) {
           solder: round(j.solder), target: round(j.target), phase: j.phase, wetPad: round(j.wetPad), wetLead: round(j.wetLead),
           padC: round(j.padC, 10), leadC: round(j.leadC, 10), lifted: j.lifted, trimmed: j.trimmed,
         }])) : {},
-        bridges: w?.bridges ?? [], progress: v.progress ?? null, plug: v.plug ?? null, removing: v.removing ?? null, repair: v.repair ?? null, untrimmed: v.untrimmed ?? [], seen: v.seen ?? [], inputs: v.inputs ?? {},
+        bridges: w?.bridges ?? [], progress: v.progress ?? null, plug: v.plug ?? null, removing: v.removing ?? null, focusPart: v.focusPart ?? null, mainAction: v.mainAction ?? null, repair: v.repair ?? null, untrimmed: v.untrimmed ?? [], seen: v.seen ?? [], inputs: v.inputs ?? {},
         reports: late && w ? w.reports() : null,
         meter: v.meter, power: v.power, score: v.score, habits: v.habits,
       }));

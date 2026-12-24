@@ -25,6 +25,7 @@
  *   first-freeze    a joint became solid
  *   first-bad-joint a joint became solid and has a defect (a long lead does not count)
  *   first-inspect   the inspect phase started
+ *   long-leads      the inspect phase started, and a lead is still long
  *   before-power    the test phase started
  *   power-ok        the board works with power on
  *   power-fail      the board does not work with power on
@@ -34,7 +35,7 @@ import { padGap } from '../sim/geometry';
 
 export const COACH_CONDITIONS = [
   'placed-all', 'flipped', 'start-solder', 'tip-dirty', 'first-contact', 'old-joint-no-flux', 'plane-pad', 'close-pads', 'both-hot', 'first-feed',
-  'fed-tip', 'first-lift', 'first-freeze', 'first-bad-joint', 'first-inspect', 'before-power', 'power-ok', 'power-fail',
+  'fed-tip', 'first-lift', 'first-freeze', 'first-bad-joint', 'first-inspect', 'long-leads', 'before-power', 'power-ok', 'power-fail',
 ] as const;
 export type CoachCondition = (typeof COACH_CONDITIONS)[number];
 
@@ -62,6 +63,8 @@ export function closePads(board: BoardDef): ReadonlySet<string> {
 
 export interface Coach {
   readonly current: { id: string; text: string } | null;
+  /** Condition of the present step. */
+  readonly when: CoachCondition | null;
   /** first: show this step before the steps that wait. */
   fire(when: CoachCondition, first?: boolean): void;
   /** A new moment starts, for example a player action. The next step can replace the present one immediately. */
@@ -110,6 +113,7 @@ export function createCoach(
   }
   return {
     get current() { return shown; },
+    get when() { return current && current.when as CoachCondition; },
     fire(when, first = false) {
       if (fired.has(when)) return;
       fired.add(when);

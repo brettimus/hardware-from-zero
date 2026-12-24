@@ -282,7 +282,7 @@ describe('finding 12: advice for a frozen cold joint', () => {
     const w = thtWorld();
     const r = hand(w, 'R1.1', { spot: 'pad', heat: 1.5, feed: 1, hold: 0.7 });
     expect(r.defect).toBe('cold-lead');
-    expect(r.fix).toMatch(/^Add flux first\./);
+    expect(r.fix).toMatch(/^Add flux, then heat the pad and the lead together until the solder flows\./);
     expect(r.fix).toContain('the pad and the lead');
     expect(r.fix).toContain('Add wire only');
     w.trim('R1.1');

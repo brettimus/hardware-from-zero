@@ -1,6 +1,14 @@
 /** What the tip and the wire will touch, for the marks over the board. Pure functions. */
 import type { BoardDef, IronState, Pt, SlotDef, TipKind } from '../contract';
-import { feedTargetAt } from '../sim/geometry';
+import { contactAt, feedTargetAt } from '../sim/geometry';
+
+/** The limit of the prompt ("Rest the tip on the pad and the lead"). The marks on the board use the same one, so that the two always agree. */
+const ON = 0.5;
+/** The surfaces that the tip would heat at p. */
+export function tipAt(board: BoardDef, p: Pt, tip: TipKind): { joint: string | null; pad: boolean; lead: boolean } {
+  const c = contactAt(board, p, tip);
+  return { joint: c.joint, pad: c.padK > ON, lead: c.leadK > ON };
+}
 
 /** What the wire end will touch at p. 'other': a joint that the iron does not heat. */
 export function wireAt(board: BoardDef, p: Pt, iron: IronState, tip: TipKind): 'joint' | 'tip' | 'board' | 'other' {

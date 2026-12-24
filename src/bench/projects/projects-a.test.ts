@@ -173,6 +173,23 @@ describe('boards that a careful player solders', () => {
   });
 });
 
+describe('refs name the joints when a joint is the cause (R8)', () => {
+  it('for an open joint, a bridge between two known pads, and the tester of project 1', () => {
+    expect(test(practiceProject, { open: ['J1.4'] }).symptoms[0]).toMatchObject({ refs: ['J1.4'], cause: expect.not.stringContaining('Inspect') });
+    expect(test(practiceProject, { bridges: [['J1.3', 'J1.4']] }).symptoms[0].refs).toEqual(['J1.3', 'J1.4']);
+    expect(test(lightProject, { open: ['R1.2'] }).symptoms[0].refs).toEqual(['R1.2']);
+    expect(test(blinkerProject, { open: ['XU1.6'] }).symptoms[0].refs).toEqual(['XU1.6']);
+    expect(test(lightProject, { bridges: [['D1.1', 'D1.2']] }).symptoms[0].refs).toEqual(['D1.1', 'D1.2']);
+  });
+  it('a dim LED shows its current and stays below the light that a player can see', () => {
+    const r = test(lightProject, { parts: { R1: 'res-22k-axial' } });
+    expect(r.supply.ma).toBe(0.05);
+    expect(led(r)).toMatchObject({ on: true });
+    const l = led(r);
+    expect(l.kind === 'led' && l.brightness).toBeLessThan(0.05);
+  });
+});
+
 describe('practice', () => {
   const p = practiceProject;
   it('works in both directions of the header', () => {

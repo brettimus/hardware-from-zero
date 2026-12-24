@@ -6,12 +6,12 @@ import type { ISession, PadDef, Pt, SessionView } from '../contract';
 import { LIQUIDUS } from '../contract';
 import type { Stage } from '../render/api';
 import { jointFocusPoint } from '../render/focus';
-import { contactPreview, padDistance } from '../sim/geometry';
+import { padDistance } from '../sim/geometry';
 import type { Shell } from '../ui/shell';
 import { el, setAttr, setHidden, setText } from '../ui/shell';
-import { slotBox, wireAt } from './contact';
+import { slotBox, tipAt, wireAt } from './contact';
 import type { Framing } from './framing';
-import { jointName } from './words';
+import { jointName, type JointMark } from './words';
 
 export interface MarkerInput {
   keys: boolean;
@@ -25,6 +25,8 @@ export interface MarkerInput {
   feed: boolean;
   /** Places for the picked part, and a place under the pointer where it does not fit. */
   slots: { fit: string[]; bad: string | null };
+  /** Joints that are not good. The player knows it from their result cards. */
+  marks: Map<string, JointMark>;
 }
 /** A place in canvas pixels. */
 interface Pt2 { x: number; y: number }
@@ -43,6 +45,12 @@ export function createMarkers(stage: Stage, framing: Framing, session: ISession,
   const joints = new Map(board.pads.map((p) => [p.id, jointFocusPoint(board, p.id)]));
   const rings = new Map(board.pads.map((p) => {
     const n = el('span', { class: 'sba-ring', hidden: true });
+    layer.append(n);
+    return [p.id, n] as const;
+  }));
+  // The view of the whole board shows the joints to repair. The cross makes the difference without the colour.
+  const flags = new Map(board.pads.map((p) => {
+    const n = el('span', { class: 'sba-flag', hidden: true });
     layer.append(n);
     return [p.id, n] as const;
   }));
@@ -116,7 +124,7 @@ export function createMarkers(stage: Stage, framing: Framing, session: ISession,
       at = view.aim ?? (keys && id ? session.spotPoint(id, view.selection.spot) : null);
       if (at && (Math.abs(at.x) > board.w / 2 || Math.abs(at.z) > board.h / 2)) at = null;
       if (at) {
-        const l = contactPreview(board, at, tip.kind);
+        const l = tipAt(board, at, tip.kind);
         near = board.pads.find((p) => p.id === l.joint);
         if (near && near2(at, session.spotPoint(near.id, 'both'))) snapped = near.id;
         setAttr(half.pad, 'data-on', l.pad ? '' : null);
@@ -150,7 +158,7 @@ export function createMarkers(stage: Stage, framing: Framing, session: ISession,
   }
 
   return {
-    update(view, { keys, heat, touch, slots, dragging, feed }) {
+    update(view, { keys, heat, touch, slots, dragging, feed, marks }) {
       const c = canvas.getBoundingClientRect();
       const w = view.world;
       const right = view.side === board.solderSide;
@@ -168,6 +176,15 @@ export function createMarkers(stage: Stage, framing: Framing, session: ISession,
         const extra = near ? (p.kind === 'tht' ? 0.34 : 0.14) * k : p.kind === 'tht' ? 5 : 2;
         setAttr(n, 'data-flat', p.kind === 'tht' ? null : '');
         size(n, Math.max(near ? 15 : 9, box.w + extra * 2), Math.max(near ? 13 : 8, box.h + extra * 2));
+        put(n, at.x, at.y);
+      }
+      for (const p of board.pads) {
+        const n = flags.get(p.id)!, mark = work && !near ? marks.get(p.id) ?? null : null;
+        setHidden(n, !mark);
+        if (!mark) continue;
+        const f = joints.get(p.id)!, at = jointAt(p.id), box = framing.box(f.w, f.h), d = Math.max(mark === 'rework' ? 18 : 14, box.w + 8, box.h + 8);
+        setAttr(n, 'data-grade', mark);
+        size(n, d, d);
         put(n, at.x, at.y);
       }
       const chosen = keys || view.phase === 'inspect' ? board.pads.find((p) => p.id === view.selection.joint) : undefined;

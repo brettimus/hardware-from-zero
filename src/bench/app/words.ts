@@ -11,17 +11,20 @@ export const SPOT_TEXT: Record<Spot, string> = {
   pad: 'Tip position: pad only.', both: 'Tip position: pad and lead.', lead: 'Tip position: lead only.',
 };
 
-/** State of a joint for the spoken message. It does not say the grade, because the inspection asks the player for it. */
-export function jointStateText(j: JointState | undefined): string {
+/** State of a joint for the spoken message. `mark` is a grade that the player saw before. Another grade is not said, because the inspection asks the player for it. */
+export function jointStateText(j: JointState | undefined, mark: JointMark = null): string {
   if (!j?.hasLead) return 'no part';
   if (j.lifted) return 'the pad is lifted';
+  if (j.phase === 'solid' && mark) return mark === 'rework' ? 'soldered, needs rework' : 'soldered, usable';
   return { none: 'no solder', liquid: 'the solder is liquid', solid: 'soldered' }[j.phase];
 }
+/** What the player already knows from the result card of a joint that is not good. */
+export type JointMark = 'usable' | 'rework' | null;
 
 type Act = 'select' | 'press' | 'feed' | 'release' | 'lift' | 'wipe' | 'tin' | 'flip' | 'closer';
 const HINTS: Record<InputKind, Record<Act, string>> = {
-  mouse: { select: 'click a joint', press: 'click', feed: 'hold the button', release: 'release the button', lift: 'right-click or Space', wipe: 'Wipe button', tin: 'Tin button', flip: 'Flip board button', closer: 'click a joint' },
-  touch: { select: 'tap a joint', press: 'tap the joint', feed: 'hold just below the joint', release: 'lift your finger', lift: 'Lift button', wipe: 'Wipe button', tin: 'Tin button', flip: 'Flip button', closer: 'tap a joint' },
+  mouse: { select: 'click a joint', press: 'click', feed: 'hold the button', release: 'release the button', lift: 'right-click or Space', wipe: 'press Wipe', tin: 'press Tin', flip: 'press Flip board', closer: 'click a joint' },
+  touch: { select: 'tap a joint', press: 'tap the joint', feed: 'hold just below the joint', release: 'lift your finger', lift: 'press Lift', wipe: 'press Wipe', tin: 'press Tin', flip: 'press Flip', closer: 'tap a joint' },
   keys: { select: 'arrow keys', press: 'Enter', feed: 'hold F', release: 'release F', lift: 'Space', wipe: 'W', tin: 'T', flip: 'B', closer: 'arrow keys' },
 };
 
@@ -39,9 +42,10 @@ export function promptedAct(v: SessionView, o: { far: boolean }): Act | null {
   }
   // The main button cuts all leads. Only the cutters cut with a press on a joint.
   if (/^cut the (\d+ )?long\b/i.test(text) && v.tool !== 'cutters') return null;
-  if (o.far) return 'closer';
   if (/\bwipe the tip\b/i.test(text)) return 'wipe';
   if (/\btin (the tip|it)\b/i.test(text)) return 'tin';
+  // These two work also in the view of the whole board. All other actions need a joint that is near.
+  if (o.far) return 'closer';
   if (/\b(choose|select) a\b|\bnext joint\b/i.test(text)) return 'select';
   return /^(rest|lay|put|cut|heat)\b/i.test(text) ? (v.selection.joint || v.aim ? 'press' : 'select') : null;
 }
@@ -60,6 +64,19 @@ export function shortText(text: string, max: number): string {
   let out = '';
   for (const s of text.trim().split(/(?<=[.!?])\s+(?=[A-Z])/)) {
     if (out && out.length + 1 + s.length > max) break;
+    out = out ? `${out} ${s}` : s;
+  }
+  return out;
+}
+
+/**
+ * The repair for the card: full sentences that fit in `max` characters, and at least one. A sentence that starts with
+ * "Then" finishes the instruction of the sentence before it, so it always shows.
+ */
+export function fixText(text: string, max: number): string {
+  let out = '';
+  for (const s of text.trim().split(/(?<=[.!?])\s+(?=[A-Z])/)) {
+    if (out && out.length + 1 + s.length > max && !/^Then\b/.test(s)) break;
     out = out ? `${out} ${s}` : s;
   }
   return out;

@@ -186,8 +186,11 @@ export function formatOhms(ohms: number): string {
 const isGround = (net: string) => /^(gnd|vss|0v)$/i.test(net);
 const isSupply = (net: string) => /^(vcc|vdd|vin|vbus|vbat|\d+v\d*)$/i.test(net) && !isGround(net);
 const isSupplyPair = (a: string, b: string) => (isSupply(a) && isGround(b)) || (isSupply(b) && isGround(a));
-/** Name of a net for the player: '3V3' -> '3.3 V', '5V' -> '5 V', 'VCC' -> 'VCC'. */
-const netName = (net: string) => net.replace(/^(\d+)V(\d*)$/i, (_, a: string, b: string) => `${a}${b ? `.${b}` : ''} V`);
+/**
+ * Name of a net for the player: the name of its test point, the same as on the button for the measurement ('5 V input', 'VCC').
+ * A net with no test point: '3V3' -> '3.3 V', '5V' -> '5 V'.
+ */
+const netName = (board: BoardDef, net: string) => board.probes.find((p) => p.net === net)?.label.replace(/ (test point|pad)$/i, '') ?? net.replace(/^(\d+)V(\d*)$/i, (_, a: string, b: string) => `${a}${b ? `.${b}` : ''} V`);
 
 /**
  * Continuity reading between two probe places. A pad id is the part lead at that joint, or the bare pad
@@ -260,7 +263,7 @@ export function meterRead({ board, world, placed, getPart, seed = 1, switches = 
     // An open lead says nothing about the copper, so both probes must reach their own net.
     const onNet = (p: { node: string; net: string }) => p.node === copper(p.net) || bestPath(edges, p.node, copper(p.net)) !== null;
     if (isSupplyPair(pa.net, pb.net) && onNet(pa) && onNet(pb)) {
-      return read(Infinity, `No connection between ${netName(pa.net)} and ${netName(pb.net)}. That is correct.`);
+      return read(Infinity, `No connection between ${netName(board, pa.net)} and ${netName(board, pb.net)}. That is correct.`);
     }
     const link = (kinds: string[]) => board.slots.find((s) => {
       const type = parts.has(s.ref) ? getPart(parts.get(s.ref)!.partId) : null;
@@ -409,11 +412,13 @@ export interface ResultHelpers {
 export function results(ctx: Pick<CircuitCtx, 'supply'>): ResultHelpers {
   const { volts, limitMa } = ctx.supply;
   const round = (n: number) => Math.round(n * 10) / 10;
+  /** A current below 1 mA keeps two decimals, or a dim LED would read as 0 mA. */
+  const mA = (n: number) => (n < 1 ? Math.round(n * 100) / 100 : round(n));
   return {
-    ok: (summary, outputs, ma) => ({ works: true, supply: { volts, ma: round(ma), limited: false }, outputs, symptoms: [], summary }),
+    ok: (summary, outputs, ma) => ({ works: true, supply: { volts, ma: mA(ma), limited: false }, outputs, symptoms: [], summary }),
     fail(symptoms, outputs, ma, limited = false, limitVolts) {
       if (symptoms.length === 0) throw new Error('fail() needs at least one symptom');
-      if (!limited && ma < limitMa) return { works: false, supply: { volts, ma: round(ma), limited: false }, outputs, symptoms, summary: '' };
+      if (!limited && ma < limitMa) return { works: false, supply: { volts, ma: mA(ma), limited: false }, outputs, symptoms, summary: '' };
       const low = round(Math.min(volts, limitVolts ?? (limited || !Number.isFinite(ma) ? SHORT_VOLTS : (volts * limitMa) / ma)));
       return { works: false, supply: { volts: low, ma: limitMa, limited: true }, outputs, symptoms, summary: '' };
     },

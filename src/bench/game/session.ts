@@ -17,7 +17,9 @@
  * - A part that pushes into a socket goes in after the socket is soldered. The power stays off until it is there.
  * - The result of the last test stays until the solder or a part changes, also after power-off and in the other phases.
  * - A project with controls (ProjectDef.inputs) works only after the player saw it pass with each control at position 1.
- * - With rules.desolderFirst, a soldered part turns or comes out only when each of its joints is nearly empty.
+ * - With rules.desolderFirst, a soldered part turns or comes out only when each of its joints is nearly empty. Such a part
+ *   also turns in the solder step.
+ * - After a braid job is done, the hand takes the solder wire again.
  * - A part that burns out at power-on stays damaged until the player removes it. A damaged part goes in the bin.
  */
 import {
@@ -58,10 +60,12 @@ const PROBE_REACH = 2;
 const COOL_C = 40;
 /** Longest time that the board gets to cool before a test, s. All boards need much less. */
 const COOL_MAX_S = 600;
-/** With live heat, a joint that has less than this part of its solder gets the advice to feed more. */
-const ENOUGH = 0.9;
-/** With live heat, the advice to stop the feed comes at this part of the ideal amount. */
-const STOP_AT = 1.1;
+/** With live heat, a joint that has less than this part of its solder gets the advice to feed more. A joint counts as good above GRADE.starved. */
+const ENOUGH = 0.65;
+/** With live heat, the advice to stop the feed comes at this part of the ideal amount. The player needs 0.3 s to 0.5 s to react. */
+const STOP_AT = 0.7;
+/** The notice about too much heat comes at this part of the limits that lower the grade. */
+const WARN_AT = 0.6;
 /** Pad and lead are ready for the wire at this distance above the melting point, K. */
 const READY_K = 8;
 /** Below this coupling the tip does not really touch the pad or the lead. */
@@ -70,6 +74,8 @@ const NO_TOUCH_K = 0.2;
 const HEAT_LIMIT_S = 3.5;
 /** With less flux than this, old solder does not flow again. */
 const LIVE_FLUX = TUNE.fluxMin;
+/** Solder that freezes with less flux than TUNE.grainFlux gets a rough surface. This limit gives the player 1 s to lift the iron. */
+const LOW_FLUX = TUNE.grainFlux + 0.06;
 /** A finished joint that stays hot longer than this loses its flux, s. */
 const LONG_S = 4;
 /** With rules.desolderFirst, a joint with less than this part of its target solder lets the part go. */
@@ -79,6 +85,14 @@ const REHEAT_NOTICE: readonly number[] = [3, 5];
 
 const ORDER: Phase[] = ['brief', 'shop', 'place', 'solder', 'inspect', 'test', 'done'];
 const at = (p: Phase) => ORDER.indexOf(p);
+
+/** Text of the prompt, and the code of the action that it asks for. */
+interface Say { text: string; act?: string }
+const say = (text: string, act?: string): Say => ({ text, act });
+
+/** Order of the solder work: low parts, then parts of middle height, then tall parts. A tall part keeps the board from lying flat. */
+const HEIGHT: Partial<Record<SlotDef['package'], number>> = { axial: 0, '0805': 0, 'sot-23': 0, 'sot-23-5': 0, 'dip-8': 1, 'module-edge': 1, 'breakout-4': 1 };
+const height = (slot: SlotDef) => HEIGHT[slot.package] ?? 2;
 
 type Pressing = { mode: 'aim' | 'keys' | 'stuck'; p: Pt | null };
 
@@ -94,8 +108,8 @@ export function startsFlipped(seed: number, ref: string): boolean {
 
 const padName = (pad: PadDef) => `${pad.slot} pad ${pad.index}`;
 
-/** State of one contact of the iron with a joint. */
-const freshContact = (joint: string | null) => ({ joint, s: 0, ready: false, cleared: false, padHot: false, fed: false });
+/** State of one contact of the iron with a joint. had: solder at the start, as a part of the target. burnt: burnt flux at the start. late: the joint was done, and the heat now harms it. */
+const freshContact = (joint: string | null, had = 0, burnt = 0) => ({ joint, s: 0, ready: false, cleared: false, padHot: false, fed: false, had, burnt, late: false });
 
 export function createSession(project: ProjectDef, opts: SessionOptions): ISession {
   const { board } = project;
@@ -154,9 +168,21 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
   const saidReheats = new Map<string, number>();
   /** Part that the player wants to take off. Its solder comes off first. */
   let wantOff: string | null = null;
+  /** The player wants to take that part out, not to turn it. */
+  let wantOut = false;
+  /** Part that the player put down or turned last in this step. */
+  let touched: string | null = null;
+  /** Part that lost its solder because the player changed it. It needs new joints. */
+  let resolder: string | null = null;
+  /** The player heard that the part must come out of its socket first. */
+  let saidSocket = false;
+  /** The advice about the start of the work appeared while the tip was dark. */
+  let startedDirty = false;
   const inputs: Record<string, 0 | 1> = Object.fromEntries((project.inputs ?? []).map((i) => [i.ref, 0]));
   /** The player saw the present board under power with every input at position 1. */
   let sawOn = false;
+  /** Result of the present board with every input at position 1. */
+  let onResult: TestResult | null = null;
   let battery = false;
   /** Polarized part that the player put down last. Its direction needs a check. */
   let unchecked: string | null = null;
@@ -180,6 +206,7 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
   const habits = createHabits(board);
   const coach = createCoach(project.coach, (s) => {
     if (world && project.coach.some((c) => c.id === s.id && c.when === 'old-joint-no-flux')) oldJoint = atOldJoint(world);
+    startedDirty = !!world && tipIsDirty(world.tip);
     emit({ type: 'coach', ...s });
   }, stillTrue);
 
@@ -269,6 +296,7 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
   /** The board is not the one of the last test any more. */
   function forgetTest(): void {
     lastResult = null;
+    onResult = null;
     sawOn = false;
     battery = false;
   }
@@ -345,6 +373,13 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
       next.trace = (id) => { const t = fresh(id); return t.length > 0 ? t : (records.get(id) ?? []).slice(); };
       next.resetJoint = (id) => { records.delete(id); reset(id); };
       for (const p of board.pads) if (!sameAsWorld(p.slot)) { loose.delete(p.id); wicked.delete(p.id); seen.delete(p.id); }
+      const again = board.slots.find((s) => placed[s.ref] && !sameAsWorld(s.ref) && s.pads.some((id) => old.joints[id].solder > 0));
+      if (again) {
+        resolder = again.ref;
+        [here] = again.pads;
+        selection = { ...selection, joint: here };
+        if (tool === 'braid' || tool === 'flux') tool = 'solder';
+      }
     }
     world = next;
     worldParts = { ...placed };
@@ -429,6 +464,13 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
         break;
     }
   }
+  const LATE = 'Lift the iron now. The flux burns off.';
+  /** The solder is where it must be, and the heat comes near to the limits that lower the grade. */
+  const tooLong = (j: JointRecord) => j.phase === 'liquid' && j.solder >= GRADE.noSolder * j.target
+    && ((j.burnt >= WARN_AT * GRADE.burnt && j.burnt > contact.burnt + 0.01) || (j.flux <= LOW_FLUX && (contact.fed || contact.s > HEAT_LIMIT_S) && j.solder >= GRADE.starved * j.target && Math.min(j.wetPad, j.hasLead ? j.wetLead : 1) >= GRADE.wetGood));
+  /** The IC in the socket that this joint belongs to. */
+  const icAbove = (id: string) => pluggedInto(pads.get(id)!.slot)?.ref ?? null;
+  const takeOutText = (ref: string) => `Take ${ref} out of its socket before you heat this joint.`;
   const hotText = (ref: string) => `${ref} is hot. Lift the iron and let it cool for 10 seconds.`;
   const liftText = () => (world?.iron.onBraid ? 'Lift the braid and the iron together.' : 'Lift the iron.');
   /** The player put flux on the joint of this advice, or its bridge is gone. */
@@ -457,12 +499,33 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
       case 'first-feed': return contact.fed;
       case 'first-lift': return !!w && id === null && anyLiquid(w);
       case 'first-bad-joint': return !!w && lastFrozen !== null && !takesOff(lastFrozen) && w.report(lastFrozen).defects.some((d) => d !== 'untrimmed');
-      case 'before-power': return !power.on;
+      case 'long-leads': return canCut().length > 0;
+      case 'before-power': return !power.on && supplyChecks.size === 0;
       case 'power-ok': return power.on && !!power.result?.works;
       case 'power-fail': return power.on && !!power.result && power.result.symptoms.length > 0;
       default: return true;
     }
   }
+  /** The player did what the advice says, or its reason went away. */
+  function adviceDone(when: CoachCondition | null): boolean {
+    const tip = world?.tip, clean = !!tip && !tipIsDirty(tip) && tip.tinned >= GRADE.tipDry;
+    switch (when) {
+      case 'tip-dirty': return clean;
+      case 'start-solder': return startedDirty ? clean : ironDown();
+      case 'flipped': return wrongSide();
+      case 'placed-all': return board.solderSide === 'bottom' && !wrongSide();
+      case 'fed-tip': return ironDown() && !!world?.feed.melting && world.feed.target === 'joint';
+      case 'first-bad-joint': return ironDown();
+      case 'long-leads': case 'before-power': return !stillTrue(when);
+      case 'power-ok': case 'power-fail': return !power.on;
+      default: return false;
+    }
+  }
+  function endAdvice(): void {
+    const { when } = coach;
+    if (when !== null && adviceDone(when)) coach.drop(when);
+  }
+
   const anyLiquid = (w: IWorld) => board.pads.some((p) => w.joints[p.id].phase === 'liquid');
   /** The joint with solid solder and no live flux that the iron or the braid is about to touch, or null. */
   function atOldJoint(w: IWorld): string | null {
@@ -512,7 +575,6 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
       world?.ironHome();
       pump();
       busy = null;
-      if (at(target) >= at('inspect')) habits.ironReturned();
     }
     if (phase === 'test' || phase === 'done') {
       score = null;
@@ -522,6 +584,7 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
     }
     meter = { a: null, b: null, reading: null };
     unchecked = null;
+    touched = null;
     phase = target;
     if (at(phase) >= at('solder')) {
       buildWorld();
@@ -534,10 +597,19 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
     coach.newPhase();
     emit({ type: 'phase', phase });
     if (phase === 'solder') {
+      // The failed test names a joint. The work starts there.
+      const fault = repairInfo()?.refs.find((id) => pads.has(id));
+      if (fault !== undefined) {
+        here = fault;
+        selection = { ...selection, joint: fault };
+      }
       moveIron();
       if (tipIsDirty(world!.tip)) coach.fire('tip-dirty');
       if (stillTrue('start-solder')) coach.fire('start-solder');
-    } else if (phase === 'inspect') coach.fire('first-inspect');
+    } else if (phase === 'inspect') {
+      coach.fire('first-inspect');
+      if (canCut().length > 0) coach.fire('long-leads');
+    }
     else if (phase === 'test') coach.fire('before-power');
   }
 
@@ -596,10 +668,10 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
 
   const damageText = (ref: string) => `${ref} is ${burned.has(ref) ? 'destroyed' : 'damaged'}.`;
   const damageLine = (ref: string) => (burned.has(ref) ? `The current destroyed ${ref}.` : `Too much heat damaged ${ref}.`);
-  /** Joints that hold a part on the board in a project where the solder comes off first. */
+  /** Joints that hold a part on the board in a project where the solder comes off first. A lifted pad holds nothing. */
   function heldBy(ref: string): string[] {
     if (!project.rules?.desolderFirst || !world || !sameAsWorld(ref)) return [];
-    return slots.get(ref)!.pads.filter((id) => world!.joints[id].solder >= DESOLDERED * world!.joints[id].target);
+    return slots.get(ref)!.pads.filter((id) => !world!.joints[id].lifted && world!.joints[id].solder >= DESOLDERED * world!.joints[id].target);
   }
   function solderOffText(ref: string): string {
     const ids = heldBy(ref), all = slots.get(ref)!.pads.length;
@@ -607,10 +679,11 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
     return `Remove the solder from ${where} first: flux, braid, iron.`;
   }
   /** Refuse to move a part that solder holds, and select its first joint. */
-  function held(ref: string): boolean {
+  function held(ref: string, out = false): boolean {
     const [first] = heldBy(ref);
     if (first === undefined) return false;
     wantOff = ref;
+    wantOut = out;
     here = first;
     selection = { ...selection, joint: first };
     refuse(solderOffText(ref));
@@ -635,7 +708,9 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
     addPart(partId, -1);
     forgetTest();
     placed = { ...placed, [ref]: { ref, partId, flipped: direction ?? (slot.polarized && startsFlipped(seed, ref)) } };
-    unchecked = slot.polarized ? ref : null;
+    // A part with no direction in a place that has one, for example a ceramic capacitor in the place of an LED, needs no check.
+    unchecked = slot.polarized && part.polarized ? ref : null;
+    touched = ref;
     emit({ type: 'placed', ref });
     if (emptySlots().every(plugsIn)) coach.fire('placed-all');
   }
@@ -643,16 +718,29 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
   const pluggedInto = (ref: string) => board.slots.find((s) => plugsIn(s) && s.into === ref && placed[s.ref]);
 
   function turn(ref: string): void {
-    if (phase !== 'place') return refuse('Go back to the place step to turn a part.');
+    const bench = phase === 'solder' && !!project.rules?.desolderFirst;
+    if (phase !== 'place' && !bench) return refuse('Go back to the place step to turn a part.');
+    if (bench && ironDown()) return refuse('Lift the iron before you turn a part.');
+    if (bench && busy) return refuse(busyText());
     const p = placed[ref];
     if (!p) return refuse(`${ref} has no part to turn.`);
     const above = pluggedInto(ref);
     if (above) return refuse(`${above.ref} is in this socket. Remove ${above.ref} first.`);
     if (held(ref)) return;
-    if (unchecked === ref) unchecked = null;
+    // The rule for the direction stays in view until the board flips, so that the player can compare again.
+    if (slots.get(ref)!.polarized && getPart(p.partId).polarized) unchecked = ref;
+    touched = ref;
     if (wantOff === ref) wantOff = null;
     forgetTest();
     placed = { ...placed, [ref]: { ...p, flipped: !p.flipped } };
+    if (bench) {
+      release();
+      takeBraidOff();
+      contact = freshContact(null);
+      buildWorld();
+      pump();
+      return moveIron();
+    }
     if (isDamaged(ref)) note(`${damageText(ref)} Fit a new part.`);
     else warnJoints(ref);
   }
@@ -663,13 +751,15 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
     if (!p) return refuse(`${ref} has no part to remove.`);
     const above = pluggedInto(ref);
     if (above) return refuse(`${above.ref} is in this socket. Remove ${above.ref} first.`);
-    if (held(ref)) return;
+    if (held(ref, true)) return;
     const broken = isDamaged(ref);
     if (broken) threwAway.push(damageLine(ref)); // A damaged part goes in the bin.
     const { [ref]: _gone, ...rest } = placed;
     placed = rest;
     forgetTest();
     hotParts.delete(ref);
+    if (plugsIn(slots.get(ref)!)) saidSocket = false;
+    if (touched === ref) touched = null;
     if (unchecked === ref) unchecked = null;
     if (wantOff === ref) wantOff = null;
     const cause = burned.delete(ref) ? 'The current' : 'Heat';
@@ -722,6 +812,12 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
     pump();
   }
 
+  /** The player works on this joint. It stays selected, because a finger leaves no aim point when it goes up. */
+  function workAt(id: string): void {
+    here = id;
+    if (selection.joint !== id) selection = { ...selection, joint: id };
+  }
+
   function restIron(w: IWorld): void {
     if (busy) return refuse(busyText());
     const p = restPoint();
@@ -729,8 +825,14 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
     if (Math.abs(p.x) > board.w / 2 || Math.abs(p.z) > board.h / 2) return refuse('The tip is not above the board. Choose a joint first.');
     fedContact = false;
     w.ironDown(p);
-    contact = freshContact(w.iron.joint);
-    if (contact.joint !== null) here = contact.joint;
+    const on = w.iron.joint === null ? null : w.joints[w.iron.joint];
+    contact = freshContact(w.iron.joint, on ? on.solder / on.target : 0, on?.burnt ?? 0);
+    if (contact.joint !== null) workAt(contact.joint);
+    const ic = contact.joint !== null && icAbove(contact.joint);
+    if (ic && !saidSocket) {
+      saidSocket = true;
+      tell(takeOutText(ic));
+    }
     coach.hold(true);
     // Braid spreads the heat, so a contact through braid says nothing about where the tip rests.
     if (w.iron.joint !== null && !w.iron.onBraid) habits.contact(w.iron.joint, w.iron.padK, w.iron.leadK, tipIsDirty(w.tip));
@@ -741,6 +843,7 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
     const id = toolJoint();
     if (!id) return refuse('Choose a joint first.');
     w.applyFlux(id);
+    workAt(id);
     dropOldAdvice([id]);
     emit({ type: 'flux', joint: id });
     pump();
@@ -786,6 +889,7 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
     const id = toolJoint();
     if (!id) return refuse('Choose a joint first.');
     if (w.braidOn === id) return refuse('The braid is on this joint already. Lift the iron to take it away.');
+    workAt(id);
     w.layBraid(id);
     emit({ type: 'braid', joint: id });
     pump();
@@ -810,7 +914,9 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
   function lift(leaving = false): void {
     if (!world) return;
     const braided = world.braidOn !== null;
+    let done = false;
     if (ironDown()) {
+      const wicking = world.iron.onBraid;
       // The aim can change after the last step, so move the wire first.
       pushWire();
       const { feed } = world;
@@ -825,8 +931,15 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
       for (const when of ['first-contact', 'both-hot'] as const) coach.drop(when);
       pump();
       const slot = contact.joint === null ? null : slots.get(pads.get(contact.joint)!.slot)!;
-      // A two-pin part with a direction and a joint that braid emptied: the player takes it off.
-      if (braided && slot && project.rules?.desolderFirst && slot.polarized && slot.pads.length === 2 && !heldBy(slot.ref).includes(contact.joint!)) wantOff = slot.ref;
+      if (wicking && slot) {
+        const j = world.joints[contact.joint!], fill = j.solder / j.target;
+        done = bridgesAt(world, j.id).length === 0 && (contact.cleared || fill < DESOLDERED || (contact.had > TUNE.wickExcess && fill <= TUNE.wickExcess));
+        // A two-pin part with a direction and a joint that braid emptied: the player takes it off. Braid on a joint that was empty before says nothing.
+        if (project.rules?.desolderFirst && slot.polarized && slot.pads.length === 2 && fill < DESOLDERED && contact.had >= DESOLDERED && wantOff !== slot.ref) {
+          wantOff = slot.ref;
+          wantOut = false;
+        }
+      }
       if (!leaving) {
         if (stillTrue('first-lift')) coach.fire('first-lift', true);
         coach.hold(false);
@@ -834,6 +947,10 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
     }
     if (braided && !world.braidOn) emit({ type: 'braid', joint: null });
     takeBraidOff();
+    if (done && tool === 'braid') {
+      tool = 'solder';
+      moveIron();
+    }
   }
 
   const busyText = () => (busy?.kind === 'tin' ? 'The tip takes fresh solder now. Wait a moment.' : 'The tip is in the brass wool now. Wait a moment.');
@@ -944,8 +1061,9 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
     if (!result || result.works || !passes(result)) return null;
     const i = project.inputs?.find((x) => inputs[x.ref] === 0);
     if (!i) return null;
-    return `${i.ref} is ${i.states[0].toLowerCase()}. Slide ${i.ref} to ${i.states[1].toLowerCase()} to test the ${result.outputs.some((o) => o.kind === 'motor') ? 'fan' : 'board'}.`;
+    return `${i.ref} is ${i.states[0].toLowerCase()}. Slide ${i.ref} to ${i.states[1].toLowerCase()} to test the ${loadName(result)}.`;
   }
+  const loadName = (result: TestResult | null) => (result?.outputs.some((o) => o.kind === 'motor') ? 'fan' : 'board');
 
   function evaluate(): void {
     const result = testBoard();
@@ -959,6 +1077,9 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
         heat.damaged = true;
       }
     }
+    const list = project.inputs ?? [];
+    if (list.length > 0 && list.every((i) => inputs[i.ref] === 1)) onResult = result;
+    else if (!result.works) onResult = null;
     lastResult = result;
     power = { on: true, result, hintLevel: hintMemory.level };
     emit({ type: 'power', on: true, result });
@@ -1035,13 +1156,17 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
     if (!lastResult) return refuse('Switch the power on once before you finish.');
     // The power-on let the board cool. If it became hot after that, the old result is out of date.
     if (settle(world)) evaluate();
+    // A board that passed with its control at position 1 passes, wherever the control is now.
+    if (onResult && passes(onResult)) lastResult = onResult;
+    const idle = waitsFor(lastResult) === null ? null : project.inputs!.find((i) => inputs[i.ref] === 0)!;
+    if (idle) return refuse(`Slide ${idle.ref} to ${idle.states[1].toLowerCase()} and test the ${loadName(lastResult)} first.`);
     habits.leads(leadsLeft(), cuts);
     score = computeScore({
-      works: lastResult.works, symptom: lastResult.symptoms[0]?.text ?? waitsFor(lastResult) ?? undefined,
+      works: lastResult.works, symptom: lastResult.symptoms[0]?.text,
       reports: world.reports(), untrimmed: untrimmed(), nameOf, spentFen: spent(), budgetFen: project.shop?.budgetFen ?? null,
       emergency, damaged: [...new Set([...threwAway, ...board.slots.filter((x) => placed[x.ref] && isDamaged(x.ref)).map((x) => damageLine(x.ref))])],
     });
-    if (!power.on) power = { ...power, result: lastResult };
+    power = { ...power, result: lastResult };
     phase = 'done';
     coach.newPhase();
     emit({ type: 'phase', phase });
@@ -1054,20 +1179,24 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
 
   // ----------------------------------------------------------------- prompt
 
-  function prompt(): string {
-    if (notice) return notice.text;
+  function prompt(): Say {
     switch (phase) {
-      case 'brief': return project.shop ? 'Read the order. Then go to the shop.' : 'Read the order. Then go to the board.';
+      case 'brief': return project.shop ? say('Read the order. Then go to the shop.', 'shop') : say('Read the order. Then go to the board.', 'place');
       case 'shop': {
         const missing = needList(project).some((s) => !placed[s.ref] && !Object.keys(inventory).some((id) => fits(getPart(id), s)));
-        return missing ? 'Buy a part for each line of the list. Then go to the board.' : 'You have a part for each line. Check the values, and then go to the board.';
+        return missing ? say('Buy a part for each line of the list. Then go to the board.') : say('You have a part for each line. Check the values, and then go to the board.', 'place');
       }
       case 'place': return placePrompt();
       case 'solder': return solderPrompt(world!);
       case 'inspect': return inspectPrompt(world!);
       case 'test': return testPrompt();
-      case 'done': return score?.works ? 'The project is complete.' : 'The project ended. The board does not work yet.';
+      case 'done': return say(score?.works ? 'The project is complete.' : 'The project ended. The board does not work yet.');
     }
+  }
+
+  function focusPart(): string | null {
+    const first = repairInfo()?.refs[0];
+    return brokenPart() ?? (wantOff && placed[wantOff] ? wantOff : null) ?? touched ?? (first === undefined ? null : pads.get(first)?.slot ?? (slots.has(first) ? first : null));
   }
 
   /** Parts and pads of the first symptom of a failed test. Null when the board changed since. */
@@ -1075,9 +1204,30 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
     const first = lastResult?.symptoms[0];
     return first ? { refs: first.refs, text: first.text } : null;
   }
-  function repairText({ refs, text }: { refs: string[]; text: string }): string {
-    return refs.length > 0 ? `${text} Check ${nameList(refs.map(nameOf), 'more', 3)} here.` : text;
+  /** The symptom, and the place to look at. The word "here" is for a part: the player compares it with the board. */
+  function repairSay({ refs, text }: { refs: string[]; text: string }): Say {
+    const w = world!;
+    const ids = refs.filter((id) => pads.has(id));
+    const where = refs.length === 0 ? text : `${text} Check ${nameList(refs.map(nameOf), 'more', 3)}${ids.length > 0 ? '' : ' here'}.`;
+    const ic = phase === 'place' && ids.length > 0 ? icAbove(ids[0]) : null;
+    if (ic) return say(`${where} Take ${ic} out of its socket first.`, `remove:${ic}`);
+    if (phase !== 'solder' && phase !== 'inspect') return say(where, inJoint(refs) ? 'solder' : phase === 'place' ? undefined : 'place'); // In the place step the player finds the fault.
+    if (ids.length > 0) {
+      const used = ids.filter((id) => w.joints[id].solder > 0);
+      if (used.length === 0) return say(where, phase === 'solder' ? 'next-joint' : 'solder');
+      if (!project.help.freeRetry) return say(where, phase === 'solder' ? 'flux' : 'solder');
+      return say(`${where} Try ${used.length === 1 ? 'this joint' : 'these joints'} again.`, retryAct(used));
+    }
+    return say(where, phase === 'solder' ? undefined : inJoint(refs) ? 'solder' : 'place');
   }
+  /** The cause of the failed test is a joint: the test names it, or a joint of a named part is open or has a bridge. */
+  const inJoint = (refs: string[]) => refs.some((id) => pads.has(id)) || (!!world && board.pads.some((p) => refs.includes(p.slot) && world!.joints[p.id].hasLead
+    && (testWorld(world!).electrical(p.id) === 'open' || bridgesAt(world!, p.id).length > 0)));
+  /** The button "Try again" acts on the selected joint first. It must not reset a joint that the prompt does not name. */
+  const retryAct = (ids: string[]) => {
+    const { joint } = selection;
+    return joint === null || ids.includes(joint) || !(world!.joints[joint]?.solder > 0) ? 'retry' : 'next-joint';
+  };
 
   /** The part that goes into a socket, when the soldering is complete. */
   function plug(): NonNullable<SessionView['plug']> | null {
@@ -1091,7 +1241,7 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
     const w = world!;
     return slots.get(ref)!.pads.find((id) => bridgesAt(w, id).length > 0 || (!project.preset && !w.joints[id].lifted && w.report(id).grade === 'rework')) ?? null;
   }
-  const plugText = (ref: string) => `Push ${ref} into its socket.`;
+  const plugSay = (ref: string) => say(`Push ${ref} into its socket.`, `plug:${ref}`);
   /** The soldering is complete, but the socket needs a repair before its part goes in. */
   function socketText(): string | null {
     const slot = board.slots.find((x) => plugsIn(x) && !placed[x.ref]);
@@ -1102,7 +1252,7 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
   const cutText = (ids: string[]) => (ids.length === 1 ? `Cut the long lead of ${nameOf(ids[0])}.` : `Cut the ${ids.length} long leads.`);
   const canCut = () => (project.tools.includes('cutters') ? untrimmed() : []);
 
-  /** Joints with solid solder, joints in total, and the next joint: first the same part, then the nearest. */
+  /** Joints with solid solder, joints in total, and the next joint: first the same part, then the low parts, and then the nearest. */
   function progress(): SessionView['progress'] {
     if (!world) return undefined;
     const { joints } = world;
@@ -1113,93 +1263,133 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
     let best = Infinity;
     for (const p of openJoints(world)) {
       if (joints[p.id].phase === 'liquid') continue;
-      const d = from ? Math.hypot(p.x - from.x, p.z - from.z) + (p.slot === from.slot ? 0 : 1e4) : 0;
+      const d = (p.slot === from?.slot ? 0 : 1e4 * (1 + height(slots.get(p.slot)!))) + (from ? Math.hypot(p.x - from.x, p.z - from.z) : 0);
       if (d < best - 1e-6) { best = d; next = p.id; }
     }
     return { done, total: all.length, next };
   }
 
   /** What a destroyed part needs. */
-  const brokenText = (ref: string) => `${damageText(ref)} ${heldBy(ref).length > 0 ? solderOffText(ref) : 'Fit a new part.'}`;
+  function brokenSay(ref: string): Say {
+    if (heldBy(ref).length > 0) return say(`${damageText(ref)} ${solderOffText(ref)}`, phase === 'solder' ? 'flux' : 'solder');
+    return say(`${damageText(ref)} Fit a new part.`, `replace:${ref}`);
+  }
   const brokenPart = () => board.slots.find((x) => placed[x.ref] && isDamaged(x.ref))?.ref ?? null;
+  /** The solder of this part is off. */
+  const freeSay = (ref: string) => (wantOut ? say(`${ref} is free of solder. Take ${ref} out.`, `remove:${ref}`) : say(`${ref} is free of solder. Turn ${ref}.`, `turn:${ref}`));
 
-  function placePrompt(): string {
+  function placePrompt(): Say {
     const broken = brokenPart();
-    if (broken) return brokenText(broken);
-    if (wantOff && placed[wantOff]) return heldBy(wantOff).length > 0 ? solderOffText(wantOff) : `${wantOff} is free of solder. Turn it, or take it out.`;
+    if (broken) return brokenSay(broken);
+    if (wantOff && placed[wantOff]) return heldBy(wantOff).length > 0 ? say(solderOffText(wantOff), 'solder') : freeSay(wantOff);
     const repair = repairInfo();
-    if (repair) return repairText(repair);
+    if (repair) return repairSay(repair);
     const next = placeNext();
     if (unchecked === null) return next;
     const check = `Check the direction of ${unchecked}. ${directionCheck(unchecked, getPart(placed[unchecked].partId))} Turn it if needed.`;
-    return emptySlots().some((s) => !plugsIn(s)) ? check : `${check} ${next.replace('All parts are in place. ', '')}`;
+    return emptySlots().some((s) => !plugsIn(s)) ? say(check, next.act) : say(`${check} ${next.text.replace('All parts are in place. ', '')}`, next.act);
   }
 
-  function placeNext(): string {
+  function placeNext(): Say {
     const empty = emptySlots();
     const fitting = (s: SlotDef) => Object.keys(inventory).some((id) => fits(getPart(id), s));
     const lost = empty.find((s) => !fitting(s));
     if (lost && project.shop) {
-      return needList(project).every((s) => !placed[s.ref] && !fitting(s)) ? 'You have no parts yet. Go to the shop.' : `You have no part that fits at ${lost.ref}. Go back to the shop.`;
+      return say(needList(project).every((s) => !placed[s.ref] && !fitting(s)) ? 'You have no parts yet. Go to the shop.' : `You have no part that fits at ${lost.ref}. Go back to the shop.`, 'shop');
     }
-    if (empty.some((s) => !plugsIn(s))) return 'Choose a part, and then choose a place on the board.';
+    if (empty.some((s) => !plugsIn(s))) return say('Choose a part, and then choose a place on the board.', 'place');
     const [out] = empty;
     const ready = plug();
-    if (ready) return plugText(ready.ref);
+    if (ready) return plugSay(ready.ref);
     const changed = !world || board.slots.some((s) => !plugsIn(s) && !sameAsWorld(s.ref));
     const open = !world || changed ? [] : openJoints(world);
-    if (!changed && open.length === 0) return (out && socketText()) || 'All parts are in place. Go to the test.';
+    if (!changed && open.length === 0) {
+      const socket = out && socketText();
+      return socket ? say(socket, 'solder') : say('All parts are in place. Go to the test.', 'test');
+    }
+    const act = wrongSide() ? 'flip' : 'solder';
     const flipText = wrongSide() ? 'Flip the board to its solder side.' : 'Start to solder.';
-    if (!world || !out) return `All parts are in place. ${flipText}${out ? ` Leave ${out.ref} out until its socket is soldered.` : ''}`;
+    if (!world || !out) return say(`All parts are in place. ${flipText}${out ? ` Leave ${out.ref} out until its socket is soldered.` : ''}`, act);
     // Some joints exist. Name the parts that still need solder.
     const refs = board.slots.filter((s) => !plugsIn(s) && (!sameAsWorld(s.ref) || open.some((p) => p.slot === s.ref))).map((s) => s.ref);
-    return `${wrongSide() ? 'Flip the board, and solder' : 'Solder'} ${nameList(refs)}. Leave ${out.ref} out for now.`;
+    return say(`${wrongSide() ? 'Flip the board, and solder' : 'Solder'} ${nameList(refs)}. Leave ${out.ref} out for now.`, act);
   }
 
-  function inspectPrompt(w: IWorld): string {
+  function inspectPrompt(w: IWorld): Say {
+    const broken = brokenPart();
+    if (broken) return brokenSay(broken);
     const open = openJoints(w);
-    if (open.length > 0) return `${open.length === 1 ? `${padName(open[0])} has` : `${open.length} joints have`} no solder. Go back to the solder step.`;
+    if (open.length > 0) return say(`${open.length === 1 ? `${padName(open[0])} has` : `${open.length} joints have`} no solder. Go back to the solder step.`, 'solder');
+    const repair = repairInfo();
+    if (repair) return repairSay(repair);
     const long = canCut();
-    if (long.length > 0) return cutText(long);
+    if (long.length > 0) return say(cutText(long), 'cut-all');
+    const read = 'Choose a joint to read its report.';
     const ready = plug();
-    const last = ready ? `Then push ${ready.ref} into its socket.` : emptySlots().length > 0 ? socketText() : 'Then go to the test.';
-    return `Choose a joint to read its report. ${last ?? ''}`.trim();
+    if (ready) return say(`${read} Then push ${ready.ref} into its socket.`, `plug:${ready.ref}`);
+    // The part can go in when the solder is solid.
+    if (emptySlots().length > 0 && anyLiquid(w)) return say(read);
+    if (emptySlots().length > 0) return say(`${read} ${socketText() ?? ''}`.trim(), 'solder');
+    return say(`${read} Then go to the test.`, 'test');
   }
 
-  function solderPrompt(w: IWorld): string {
+  function solderPrompt(w: IWorld): Say {
     if (tool === 'meter') return meterPrompt();
-    if (wrongSide()) return 'Flip the board to its solder side.';
+    if (wrongSide()) return say('Flip the board to its solder side.', 'flip');
     if (pressing) return feedingPrompt(w);
-    if (tool === 'flux') {
-      const id = toolJoint();
-      if (!id) return 'Choose a joint to put flux on.';
-      if (w.joints[id].flux > 0.9) return `${nameOf(id)} has fresh flux. ${takesOff(id) ? 'Lay the braid on it next.' : 'Heat it next, or put flux on another joint.'}`;
-      return `Put flux on ${nameOf(id)}.`;
-    }
+    if (tool === 'flux') return fluxPrompt(w);
     if (tool === 'cutters') {
       const id = toolJoint();
-      if (id) return cutProblem(w, id) ?? `Cut the lead of ${nameOf(id)}.`;
       const long = untrimmed();
-      return long.length > 0 && openJoints(w).length === 0 ? cutText(long) : 'Choose a joint to cut its lead.';
+      const act = long.length > 0 && openJoints(w).length === 0 ? 'cut-all' : undefined;
+      if (id) return say(cutProblem(w, id) ?? `Cut the lead of ${nameOf(id)}.`, act);
+      return say(act ? cutText(long) : 'Choose a joint to cut its lead.', act);
     }
     if (ironDown()) return w.iron.onBraid ? wickPrompt(w) : wirePrompt(w);
-    if (busy) return busyText();
-    if (anyLiquid(w)) return 'Keep the board still while the solder freezes.';
+    if (busy) return say(busyText());
+    if (anyLiquid(w)) return say('Keep the board still while the solder freezes.');
     return tool === 'braid' ? braidPrompt(w) : ironPrompt(w);
   }
 
   /** The player removes the solder of this joint to take its part off. */
   const takesOff = (id: string) => wantOff !== null && pads.get(id)?.slot === wantOff;
   /** The next action to take the part off that solder holds. */
-  function takeOffText(ref: string): string {
+  function takeOffSay(ref: string): Say {
     const [id] = heldBy(ref);
-    return id === undefined ? `${ref} is free of solder. Go to the place step to turn it or take it out.` : `Put flux on ${nameOf(id)}, and then lay the braid on it.`;
+    if (id === undefined) return freeSay(ref);
+    // The flux can be there already, for example after a tap, which leaves no joint selected.
+    if (world!.joints[id].flux > 0.9) return say(`${nameOf(id)} has fresh flux. Lay the braid on it next.`, 'braid');
+    return say(`Put flux on ${nameOf(id)}, and then lay the braid on it.`, 'flux');
   }
-  const refillText = (id: string) => `${nameOf(id)} needs more solder now. Add flux, and then heat the joint and feed solder wire.`;
+  const refillSay = (id: string) => say(`${nameOf(id)} needs more solder now. Add flux, and then heat the joint and feed solder wire.`, 'flux');
+  /** An IC in its socket: heat on the joints of the socket goes into the IC. */
+  const outSay = (id: string) => say(takeOutText(icAbove(id)!), `remove:${icAbove(id)}`);
+  /** This joint has a bridge, and the player has braid for it. */
+  const bridgeWork = (w: IWorld, id: string) => project.tools.includes('braid') && !w.joints[id].lifted && bridgesAt(w, id).length > 0;
+  const bridgeSay = (w: IWorld, id: string) => (w.joints[id].flux > LIVE_FLUX ? say(`${bridgeText(bridgesAt(w, id)[0])} Lay the braid on ${nameOf(id)}.`, 'braid')
+    : say(`${bridgeText(bridgesAt(w, id)[0])} Put flux on ${nameOf(id)}, and then lay the braid on it.`, 'flux'));
   const needsRefill = (w: IWorld, id: string) => wicked.has(id) && !takesOff(id) && w.report(id).defects.some((d) => d === 'starved' || d === 'no-solder');
+  /** This joint has nothing for the flux or the braid to do. */
+  const isGood = (w: IWorld, id: string) => !takesOff(id) && w.joints[id].phase === 'solid' && bridgesAt(w, id).length === 0 && !w.report(id).defects.some((d) => d !== 'untrimmed');
+  /** The hand holds flux or braid, and the joint does not need it. */
+  function wireSay(w: IWorld, id: string): Say {
+    const rest = openJoints(w).length > 0;
+    return say(`${nameOf(id)} is good. Take the solder wire${rest ? ' for the next joint' : ', or inspect your joints'}.`, rest ? 'next-joint' : 'inspect');
+  }
+
+  function fluxPrompt(w: IWorld): Say {
+    const id = toolJoint();
+    if (wantOff && placed[wantOff] && (id === null || (takesOff(id) && !heldBy(wantOff).includes(id)))) return takeOffSay(wantOff);
+    if (!id) return say('Choose a joint to put flux on.', 'flux');
+    if (isGood(w, id)) return wireSay(w, id);
+    if (w.joints[id].flux > 0.9) {
+      return takesOff(id) || bridgeWork(w, id) ? say(`${nameOf(id)} has fresh flux. Lay the braid on it next.`, 'braid') : say(`${nameOf(id)} has fresh flux. Take the solder wire to heat it, or put flux on another joint.`, 'rest');
+    }
+    return say(`Put flux on ${nameOf(id)}.`, 'flux');
+  }
 
   /** The iron is up and no solder is liquid. */
-  function ironPrompt(w: IWorld): string {
+  function ironPrompt(w: IWorld): Say {
     const open = openJoints(w);
     const p = restPoint();
     const c = p && contactAt(board, p, w.tip.kind);
@@ -1208,39 +1398,43 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
     const near = id ?? contact.joint;
     const slot = near && pads.get(near)!.slot;
     const broken = brokenPart();
-    if (broken) return brokenText(broken);
-    if (wantOff && placed[wantOff] && (id === null || takesOff(id))) return takeOffText(wantOff);
-    if (id !== null && needsRefill(w, id) && w.joints[id].flux <= LIVE_FLUX) return refillText(id);
+    if (broken) return brokenSay(broken);
+    if (wantOff && placed[wantOff] && (id === null || takesOff(id))) return takeOffSay(wantOff);
+    if (id !== null && w.joints[id].solder > 0 && icAbove(id) && !needsRefill(w, id) && w.report(id).grade !== 'good') return outSay(id);
+    if (id !== null && bridgeWork(w, id)) return bridgeSay(w, id);
+    if (id !== null && needsRefill(w, id) && w.joints[id].flux <= LIVE_FLUX) return refillSay(id);
     if (near !== null && w.joints[near].lifted) {
-      return project.help.freeRetry ? 'This pad is lost. Try this joint again to get a new pad.' : 'This pad is lost. Continue with another joint.';
+      return project.help.freeRetry ? say('This pad is lost. Try this joint again to get a new pad.', retryAct([near])) : say('This pad is lost. Continue with another joint.', open.length > 0 ? 'next-joint' : 'inspect');
     }
-    if (slot && hotParts.has(slot)) return `${slot} is hot. Let it cool for 10 seconds.`;
+    if (slot && hotParts.has(slot)) return say(`${slot} is hot. Let it cool for 10 seconds.`);
+    const again = resolder !== null && open.some((q) => q.slot === resolder) && (id === null || slot === resolder) ? `Solder ${resolder} again.` : null;
     const fluxed = id !== null && w.joints[id].flux > LIVE_FLUX;
     const repair = repairInfo();
     if (fluxed || (open.length > 0 && !(repair && id === null))) {
-      if (tipIsDirty(w.tip)) return 'The tip is dark with oxide. Wipe the tip, and then tin it.';
-      if (w.tip.tinned < GRADE.tipDry) return 'The tip is dry. Tin the tip.';
+      if (tipIsDirty(w.tip)) return say(again ? `${again} Wipe the tip first, and then tin it.` : 'The tip is dark with oxide. Wipe the tip, and then tin it.', 'wipe');
+      if (w.tip.tinned < GRADE.tipDry) return say(again ? `${again} Tin the tip first.` : 'The tip is dry. Tin the tip.', 'tin');
     }
-    if (c && id !== null && (fluxed || open.some((q) => q.id === id))) return restText(c);
-    if (repair && (id === null || !repair.refs.some((x) => x === id || x === slot))) return repairText(repair);
+    if (again) return say(again, 'rest');
+    if (c && id !== null && (fluxed || open.some((q) => q.id === id))) return say(restText(c), 'rest');
+    if (repair && (id === null || !repair.refs.some((x) => x === id || x === slot))) return repairSay(repair);
     // Heat on a joint that has solder and no live flux only does harm.
     if (open.length === 0) {
       const old = id !== null && project.preset ? `${nameOf(id)} has solder. Add flux before you heat it again` : null;
-      if (repair) return `${old ?? repairText(repair)}${old ? '.' : ''}`;
+      if (repair) return old ? say(`${old}.`, 'flux') : repairSay(repair);
       const long = canCut();
-      if (long.length > 0) return cutText(long);
+      if (long.length > 0) return say(cutText(long), 'cut-all');
       const ready = plug();
-      if (ready) return plugText(ready.ref);
+      if (ready) return plugSay(ready.ref);
       const socket = emptySlots().length > 0 ? socketText() : null;
-      if (socket) return old ? `${old}.` : `${socket} Inspect your joints.`;
-      if (!project.preset) return 'All joints have solder. Inspect your joints.';
-      return old ? `${old}, or inspect your joints.` : 'Choose a joint to repair, or inspect your joints.';
+      if (socket) return old ? say(`${old}.`, 'flux') : say(`${socket} Inspect your joints.`, 'inspect');
+      if (!project.preset) return say('All joints have solder. Inspect your joints.', 'inspect');
+      return say(old ? `${old}, or inspect your joints.` : 'Choose a joint to repair, or inspect your joints.', 'inspect');
     }
     if (lastFrozen !== null && (id === null || id === lastFrozen) && w.joints[lastFrozen].phase === 'solid' && w.report(lastFrozen).grade !== 'good') {
-      return `${project.help.freeRetry ? 'Try this joint again' : 'Repair this joint'}, or go to the next joint.`;
+      return project.help.freeRetry ? say('Try this joint again, or go to the next joint.', retryAct([lastFrozen])) : say('Repair this joint, or go to the next joint.', 'next-joint');
     }
-    if (board.pads.some((q) => w.joints[q.id].solder > 0)) return 'Rest the iron on the next joint, or inspect your joints.';
-    return p ? 'There is only bare board here. Choose a joint.' : 'Choose a joint. Rest the tip on the pad and the lead (the metal leg of a part).';
+    if (board.pads.some((q) => w.joints[q.id].solder > 0)) return say('Rest the iron on the next joint, or inspect your joints.', 'next-joint');
+    return say(p ? 'There is only bare board here. Choose a joint.' : 'Choose a joint. Rest the tip on the pad and the lead (the metal leg of a part).', 'next-joint');
   }
 
   function restText({ joint, padK, leadK }: { joint: string | null; padK: number; leadK: number }): string {
@@ -1270,36 +1464,45 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
   }
 
   /** The iron is down on a joint, and the wire is not pushed in. */
-  function wirePrompt(w: IWorld): string {
+  function wirePrompt(w: IWorld): Say {
     const id = w.iron.joint;
-    if (id === null) return 'The tip is on bare board. Lift the iron, and rest it on a joint.';
+    if (tool === 'braid' && w.braidOn && id !== w.braidOn) return say(`The iron is not on the braid. Lift the iron, and rest it on ${nameOf(w.braidOn)}.`, 'lift');
+    if (id === null) return say('The tip is on bare board. Lift the iron, and rest it on a joint.', 'lift');
     const j = w.joints[id];
-    if (j.lifted) return 'The pad of this joint lifted from the board. Lift the iron.';
+    if (j.lifted) return say('The pad of this joint lifted from the board. Lift the iron.', 'lift');
     const { slot } = pads.get(id)!;
-    if (isDamaged(slot) && !burned.has(slot)) return `${slot} is damaged. Lift the iron.`;
-    if (contact.cleared) return 'The bridge is gone. Lift the iron.';
-    if (hotParts.has(slot)) return hotText(slot);
-    if (contact.padHot) return 'This pad is too hot. Lift the iron.';
-    if (!contact.ready) return heatPrompt(w, j);
+    if (isDamaged(slot) && !burned.has(slot)) return say(`${slot} is damaged. Lift the iron.`, 'lift');
+    if (contact.cleared) return say('The bridge is gone. Lift the iron.', 'lift');
+    if (hotParts.has(slot)) return say(hotText(slot), 'lift');
+    if (contact.padHot) return say('This pad is too hot. Lift the iron.', 'lift');
+    if (!contact.ready) { const text = heatPrompt(w, j); return say(text, /Lift the iron/.test(text) ? 'lift' : undefined); }
     const [bridge] = bridgesAt(w, id);
     if (bridge) {
-      if (j.flux >= TUNE.unbridgeFlux && contact.s < HEAT_LIMIT_S) return `${bridgeText(bridge)} Wait while the flux and the hot tip draw it back.`;
-      return `${bridgeText(bridge)} Lift the iron${project.tools.includes('braid') ? ', and then use flux and braid' : ''}.`;
+      if (j.flux >= TUNE.unbridgeFlux && contact.s < HEAT_LIMIT_S) return say(`${bridgeText(bridge)} Wait while the flux and the hot tip draw it back.`);
+      return say(`${bridgeText(bridge)} Lift the iron${project.tools.includes('braid') ? ', and then use flux and braid' : ''}.`, 'lift');
     }
     const { defects } = w.report(id);
     const has = (...list: Defect[]) => list.some((d) => defects.includes(d));
     if (has('no-solder', 'starved') || (project.help.heatView === 'live' && j.solder < ENOUGH * j.target)) {
       const p = aim ?? keyFeedPoint();
       const f = p ? feedTargetAt(board, p, w.iron, w.tip.kind) : null;
-      if (f?.target === 'joint' && f.jointId === id) return 'Hold to feed solder wire into the joint.';
-      if (f?.target === 'tip') return 'The solder wire points at the tip. Move the wire to the joint.';
-      return 'Move the solder wire to the joint. Then hold to feed it.';
+      if (f?.target === 'joint' && f.jointId === id) return say('Hold to feed solder wire into the joint.', 'feed');
+      if (f?.target === 'tip') return say('The solder wire points at the tip. Move the wire to the joint.', 'feed');
+      return say('Move the solder wire to the joint. Then hold to feed it.', 'feed');
     }
-    if (has('cold-pad', 'cold-lead', 'disturbed') && j.flux > LIVE_FLUX) return 'Wait. The solder still spreads on the pad and the lead.';
-    return contact.s > LONG_S && j.flux <= LIVE_FLUX ? 'Lift the iron now. The flux is used up, and more heat only damages the joint.' : 'Lift the iron.';
+    if (has('cold-pad', 'cold-lead', 'disturbed') && j.flux > LIVE_FLUX) return say('Wait. The solder still spreads on the pad and the lead.');
+    if (contact.s > LONG_S && j.flux <= LIVE_FLUX) return say('Lift the iron now. The flux is used up, and more heat only damages the joint.', 'lift');
+    if (contact.late) return say(LATE, 'lift');
+    if (has('excess')) return say('The joint has too much solder. Lift the iron.', 'lift');
+    return say(defects.some((d) => d !== 'untrimmed') ? 'Lift the iron.' : 'The joint is done. Lift the iron.', 'lift');
   }
 
-  function feedingPrompt(w: IWorld): string {
+  /** The wire is pushed in. The code is for the action that follows: more wire, or the lift. */
+  function feedingPrompt(w: IWorld): Say {
+    const text = feedingText(w);
+    return say(text, pressing!.mode === 'stuck' ? undefined : /^(Enough|Too much|The pad of this joint lifted)|lift the iron/.test(text) ? 'lift' : 'feed');
+  }
+  function feedingText(w: IWorld): string {
     const { feed, iron } = w;
     if (pressing!.mode === 'stuck') return `The iron is up, but the wire ${feed.target === 'tip' ? 'still touches the tip' : 'is still in the joint'}. Release the wire.`;
     if (!feed.active || feed.target === 'board') return 'The wire touches bare board. Move it to the joint.';
@@ -1324,7 +1527,11 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
   }
 
   /** The iron rests on the braid. */
-  function wickPrompt(w: IWorld): string {
+  function wickPrompt(w: IWorld): Say {
+    const text = wickText(w);
+    return say(text, / Lift the (iron|braid and the iron together)\.$/.test(text) ? 'lift' : undefined);
+  }
+  function wickText(w: IWorld): string {
     const j = w.joints[w.iron.joint!];
     if (j.lifted) return 'The pad of this joint lifted from the board. Lift the iron.';
     if (contact.cleared) return `The bridge is gone. ${liftText()}`;
@@ -1338,54 +1545,70 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
   }
 
   /** The braid is in the hand or on a joint, and the iron is up. */
-  function braidPrompt(w: IWorld): string {
+  function braidPrompt(w: IWorld): Say {
     const on = w.braidOn;
     if (on) {
       const p = restPoint();
       const joint = p && contactAt(board, p, w.tip.kind).joint;
-      if (joint === on) return `Rest the iron on the braid at ${nameOf(on)}.`;
-      return joint ? `The braid is on ${nameOf(on)}, and the iron is above ${nameOf(joint)}. Move the iron to the braid.` : `Rest the iron on the braid at ${nameOf(on)}.`;
+      return say(joint && joint !== on ? `The braid is on ${nameOf(on)}, and the iron is above ${nameOf(joint)}. Move the iron to the braid.` : `Rest the iron on the braid at ${nameOf(on)}.`, 'rest');
     }
     const id = toolJoint();
-    if (id && needsRefill(w, id)) return refillText(id);
-    if (wantOff && placed[wantOff] && (id === null || (takesOff(id) && !heldBy(wantOff).includes(id)))) return takeOffText(wantOff);
+    if (id && needsRefill(w, id)) return refillSay(id);
+    if (wantOff && placed[wantOff] && (id === null || (takesOff(id) && !heldBy(wantOff).includes(id)))) return takeOffSay(wantOff);
     // The flux of the first pass burned off, and braid takes little solder without it.
-    if (id && takesOff(id) && atOldJoint(w) === id) return `Put flux on ${nameOf(id)}, and then lay the braid on it.`;
-    return id ? `Lay the braid on ${nameOf(id)}.` : 'Choose a joint to lay the braid on.';
+    if (id && bridgeWork(w, id) && atOldJoint(w) === id) return bridgeSay(w, id);
+    if (id && takesOff(id) && atOldJoint(w) === id) return say(`Put flux on ${nameOf(id)}, and then lay the braid on it.`, 'flux');
+    if (id && bridgesAt(w, id).length === 0 && w.joints[id].solder < DESOLDERED * w.joints[id].target) return say(`${nameOf(id)} has no solder to remove. Take the solder wire.`, 'rest');
+    if (id && isGood(w, id)) return wireSay(w, id);
+    return say(id ? `Lay the braid on ${nameOf(id)}.` : 'Choose a joint to lay the braid on.', 'braid');
   }
 
-  function meterPrompt(): string {
+  function meterPrompt(): Say {
     const id = probePlace();
-    if (meter.reading) return /That is correct\./.test(meter.reading.note) ? meter.reading.note : `${meter.reading.note} Tap a place to start a new reading.`;
+    if (meter.reading) return say(/That is correct\./.test(meter.reading.note) ? meter.reading.note : `${meter.reading.note} Tap a place to start a new reading.`);
     const which = meter.a === null ? 'first' : 'second';
-    return id ? `Put the ${which} probe on ${placeName(id)}.` : `Choose a pad or a test point for the ${which} probe.`;
+    return say(id ? `Put the ${which} probe on ${placeName(id)}.` : `Choose a pad or a test point for the ${which} probe.`, phase === 'test' ? 'measure' : undefined);
   }
 
-  function testPrompt(): string {
-    if (battery) return `${project.battery!.text} Finish the project.`;
+  function testPrompt(): Say {
+    if (battery) return say(`${project.battery!.text} Finish the project.`, 'finish');
     const waits = waitsFor(lastResult);
     if (power.on) {
       const { works } = power.result!;
-      if (waits) return waits;
-      if (!works) return 'The board does not work yet. Read the symptom, and then switch the power off.';
+      if (waits) return say(waits, `input:${project.inputs!.find((i) => inputs[i.ref] === 0)!.ref}`);
+      if (!works) return say('The board does not work yet. Read the symptom, and then switch the power off.', 'power-off');
       const last = project.battery ? 'Then switch the power off, and plug in the battery.' : null;
-      if (tapOpened === null) return last ? `The board works. Do the tap test to find weak joints. ${last}` : 'The board works. Do the tap test to find weak joints, or finish the project.';
-      if (tapOpened > 0) return 'The board still works, but weak joints opened. Switch the power off, and solder them again.';
-      return `The board still works after the tap test. ${last ? 'Switch the power off, and plug in the battery.' : 'Finish the project.'}`;
+      if (tapOpened === null) return last ? say(`The board works. Do the tap test to find weak joints. ${last}`, 'power-off') : say('The board works. Do the tap test to find weak joints, or finish the project.', 'finish');
+      if (tapOpened > 0) return say('The board still works, but weak joints opened. Switch the power off, and solder them again.', 'power-off');
+      return last ? say('The board still works after the tap test. Switch the power off, and plug in the battery.', 'power-off') : say('The board still works after the tap test. Finish the project.', 'finish');
     }
     if (tool === 'meter' && meter.a !== null && !meter.reading) return meterPrompt();
-    if ([...supplyChecks.values()].includes(true)) return 'The meter found a short between supply and ground. Find it and remove it before you switch the power on.';
+    if ([...supplyChecks.values()].includes(true)) return say('The meter found a short between supply and ground. Find it and remove it before you switch the power on.', 'solder');
     const [out] = emptySlots();
     if (out) {
-      const text = plug() ? plugText(out.ref) : `${socketText() ?? 'Some joints need solder.'} Go back to the solder step.`;
-      return tool === 'meter' && meter.reading ? `${meter.reading.note} ${text}` : text;
+      const next = plug() ? plugSay(out.ref) : say(`${socketText() ?? 'Some joints need solder.'} Go back to the solder step.`, 'solder');
+      return tool === 'meter' && meter.reading ? say(`${meter.reading.note} ${next.text}`, next.act) : next;
     }
-    if (tool === 'meter' && (meter.a !== null || aim)) return meterPrompt();
-    if (waits) return `Switch the power on. ${waits}`;
-    if (lastResult?.works) return project.battery ? 'The board works. Plug in the battery.' : 'The board works. Finish the project.';
-    if (lastResult && passes(lastResult)) return 'Switch the power on to test the board again.';
-    if (lastResult) return 'The board does not work yet. Go back and repair it, or measure to find the fault.';
-    return supplyChecks.size > 0 ? 'Switch the power on when you are ready.' : 'Measure between supply and ground first. Then switch the power on.';
+    const next = testNext(waits);
+    if (tool !== 'meter' || (meter.a === null && !aim)) return next;
+    const probes = meterPrompt();
+    return say(probes.text, probes.act ?? next.act);
+  }
+
+  /** The power is off, and no measurement is in progress. */
+  function testNext(waits: string | null): Say {
+    if (waits) return say(`Switch the power on. ${waits}`, 'power-on');
+    if (lastResult?.works) return project.battery ? say('The board works. Plug in the battery.', 'battery') : say('The board works. Finish the project.', 'finish');
+    if (lastResult && passes(lastResult)) return say('Switch the power on to test the board again.', 'power-on');
+    if (lastResult) {
+      const broken = brokenPart();
+      if (broken) {
+        const { text, act } = brokenSay(broken);
+        return say(`The board does not work yet. ${text}`, act);
+      }
+      return say('The board does not work yet. Go back and repair it, or measure to find the fault.', repairSay(repairInfo()!).act);
+    }
+    return supplyChecks.size > 0 ? say('Switch the power on when you are ready.', 'power-on') : say('Measure between supply and ground first. Then switch the power on.', project.tools.includes('meter') ? 'measure' : 'power-on');
   }
 
   // ------------------------------------------------------------------- step
@@ -1405,12 +1628,16 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
     world.step(dt);
     pump();
     const { iron, feed, tip } = world;
-    habits.tick(dt, feed.active && feed.melting && feed.target === 'tip', iron.where === 'down' && !iron.onBraid && !feed.active);
+    habits.tick(dt, feed.active && feed.melting && feed.target === 'tip');
     const j = iron.where === 'down' && iron.joint !== null ? world.joints[iron.joint] : null;
     if (j) {
       const low = Math.min(j.padC, j.hasLead ? j.leadC : j.padC);
       contact.s += dt;
       contact.ready = low > melt + READY_K || (contact.ready && low > melt - TUNE.undercool);
+      if (!contact.late && !iron.onBraid && !feed.active && tooLong(j)) {
+        contact.late = true;
+        tell(LATE);
+      }
       const n = j.reheats ?? 0;
       if (n > (saidReheats.get(j.id) ?? 0)) {
         saidReheats.set(j.id, n);
@@ -1420,7 +1647,7 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
     if (stillTrue('both-hot')) coach.fire('both-hot');
     if (stillTrue('old-joint-no-flux')) coach.fire('old-joint-no-flux');
     for (const ref of hotParts) if ((world.partHeat[ref]?.frac ?? 0) < TUNE.partCool) hotParts.delete(ref);
-    if (!j && !tipIsDirty(tip)) coach.fire('start-solder');
+    if (!j && !tipIsDirty(tip) && world.time > 0) coach.fire('start-solder');
     if (j?.phase === 'liquid') {
       seen.delete(j.id);
       // Heat alone also changes a joint that has solder.
@@ -1453,6 +1680,9 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
         if (!pads.has(a.joint)) return refuse('There is no such joint on this board.');
         selection = { ...selection, joint: a.joint };
         here = a.joint;
+        // "Next joint" goes to a joint with no solder. Braid has no work there.
+        if (tool === 'braid' && phase === 'solder' && world && !world.braidOn && !ironDown() && openJoints(world).some((p) => p.id === a.joint)
+          && bridgesAt(world, a.joint).length === 0 && project.tools.includes('solder')) tool = 'solder';
         return moveIron();
       case 'spot': selection = { ...selection, spot: a.spot }; return moveIron();
       case 'feed-target': selection = { ...selection, feedTarget: a.target }; return;
@@ -1479,19 +1709,20 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
   }
 
   return {
-    view: () => ({
+    view: (): SessionView => { const now = prompt(); return ({
       project, phase, world, side, tool, hand: hand(), aim, selection, walletFen, spentFen: spent(), inventory, placed, meter,
       power: { ...power, last: lastResult, hintLevel: power.on ? power.hintLevel : lastResult && !passes(lastResult) ? hintMemory.level : 0, ...(project.battery && { battery }) },
       inputs: { ...inputs }, repair: repairInfo(), progress: progress(), plug: plug(), untrimmed: untrimmed(),
       removing: wantOff && placed[wantOff] ? { ref: wantOff, left: heldBy(wantOff) } : null, seen: [...seen],
-      prompt: prompt(), coach: coach.current, habits: { ...habits.habits }, score, canReopen: canReopen(),
-    }),
+      prompt: notice?.text ?? now.text, mainAction: now.act, focusPart: focusPart(), coach: coach.current, habits: { ...habits.habits }, score, canReopen: canReopen(),
+    }); },
     dispatch(action) {
       const before = notice;
       coach.moment();
       handle(action);
       // The pointer moves all the time, and a release follows each press. They do not remove a notice.
       if (notice === before && action.type !== 'aim' && action.type !== 'release') notice = null;
+      endAdvice();
     },
     step(dt) {
       for (let left = dt; left > 1e-9; left -= CHUNK) {
@@ -1499,6 +1730,7 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
         coach.tick(h);
         if (notice && (notice.left -= h) <= 0) notice = null;
         stepBench(opts.slow ? h / 2 : h);
+        endAdvice();
       }
     },
     on(listener) {

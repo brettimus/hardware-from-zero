@@ -57,8 +57,11 @@ interface Inner {
   /** The largest heatBurn of one heating so far. */
   worstBurn: number;
   samples: TraceSample[];
+  /** Highest pad and lead temperature since the latest sample, so that the graph shows the same peak as the report. */
+  topPadC: number;
+  topLeadC: number;
   /** Condition of the tip, and its weaker coupling to pad and lead, at the start of the latest contact. */
-  tipAt: { tipOxide: number; tipTinned: number; tipK: number };
+  tipAt: { tipOxide: number; tipTinned: number; tipK: number; tipKind: TipKind };
   /** The joint is above the liquidus, or did not cool much since. */
   hot: boolean;
   padHotSaid: boolean;
@@ -140,7 +143,7 @@ class World implements IWorld {
         padLoss: T.padLoss * (small ? T.smdLoss : 1),
         leadLoss: T.leadLoss * Math.sqrt(mass) * (small ? T.smdLoss : 1),
         padLead: T.padLead * (small ? T.smdLoss : 1),
-        newHeat: true, flowed: false, charred: false, settle: 0, cooling: false, ...NO_HEAT, worstBurn: 0, samples: [],
+        newHeat: true, flowed: false, charred: false, settle: 0, cooling: false, ...NO_HEAT, worstBurn: 0, samples: [], topPadC: 0, topLeadC: 0,
         tipAt: { ...CLEAN_CONTACT }, hot: false, padHotSaid: false, dose: 0,
         s: freshJoint(pad, part !== null, solderTarget(pad, init.board.thickness), !trim && pad.kind === 'tht'),
       };
@@ -225,7 +228,7 @@ class World implements IWorld {
       this.startWick();
       const j = c.joint === null ? undefined : this.inner.get(c.joint);
       if (j) {
-        j.tipAt = { tipOxide: this.tip.oxide, tipTinned: this.tip.tinned, tipK: Math.min(c.padK, j.s.hasLead ? c.leadK : 1) };
+        j.tipAt = { tipOxide: this.tip.oxide, tipTinned: this.tip.tinned, tipK: Math.min(c.padK, j.s.hasLead ? c.leadK : 1), tipKind: this.tip.kind };
         // With no solder there is no flow, so the report describes the latest contact.
         if (j.s.solder < GRADE.noSolder * j.s.target) Object.assign(j.s, j.tipAt, { heatPadC: 0 });
       }
@@ -384,7 +387,7 @@ class World implements IWorld {
     if (i.onBraid) i.padK = i.leadK = Math.max(i.padK, i.leadK) * T.braidContact;
   }
 
-  /** A new contact through braid. A joint that is already low is emptied at once: the player wants the solder off. */
+  /** A new contact through braid. A joint with no extra solder is emptied at once: the player wants the solder off. */
   private startWick(): void {
     this.wicking = false;
     const { joint, onBraid } = this.iron;
@@ -755,7 +758,9 @@ class World implements IWorld {
     const drain = this.wickRestS >= T.wickHoldS;
     if (idle && !drain) return;
     // Near the target the braid draws slowly, so that the player has time to lift it.
-    let v = full * (linked || drain ? 1 : slow);
+    // Dry solder flows badly into the braid.
+    const wet = T.wickDry + (1 - T.wickDry) * clamp01((s.flux - T.fluxMin) / (T.fluxFull - T.fluxMin));
+    let v = full * (linked ? 1 : drain ? wet : slow);
     const first = clamp(s.solder - T.wickExcess * s.target, 0, v);
     s.solder -= first;
     v -= first;
@@ -929,22 +934,28 @@ class World implements IWorld {
   }
 
   private record(): void {
+    for (const j of this.list) {
+      j.topPadC = Math.max(j.topPadC, j.s.padC);
+      j.topLeadC = Math.max(j.topLeadC, j.s.leadC);
+    }
     if (this.ticks % Math.round(1 / (T.step * T.traceHz)) !== 0) return;
     const max = T.traceHz * T.traceS;
     const { feed, iron, tip } = this;
     for (const j of this.list) {
       const s = j.s;
+      const { topPadC, topLeadC } = j;
+      j.topPadC = j.topLeadC = 0;
       const contact = iron.where === 'down' && iron.joint === s.id;
       if (!contact && s.padC <= T.hotC && s.leadC <= T.hotC) continue;
       const fed = !feed.melting ? 0 : feed.target === 'tip' ? (contact ? 2 : 0) : feed.jointId === s.id ? 1 : 0;
-      j.samples.push({ t: this.time, padC: s.padC, leadC: s.leadC, tipC: tip.tempC, contact, feed: fed, solder: s.solder });
+      j.samples.push({ t: this.time, padC: topPadC, leadC: topLeadC, tipC: tip.tempC, contact, feed: fed, solder: s.solder });
       if (j.samples.length > max) j.samples.splice(0, j.samples.length - max);
     }
   }
 }
 
 const NO_HEAT = { heatS: 0, heatC: 0, heatBurn: 0 };
-const CLEAN_CONTACT = { tipOxide: 0, tipTinned: 1, tipK: 0 };
+const CLEAN_CONTACT = { tipOxide: 0, tipTinned: 1, tipK: 0, tipKind: 'conical' as TipKind };
 
 function freshJoint(pad: PadDef, hasLead: boolean, target: number, trimmed: boolean): State {
   return {

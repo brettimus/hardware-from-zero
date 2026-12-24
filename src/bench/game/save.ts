@@ -8,8 +8,9 @@ import { SAVE_KEY, type Habits, type SaveData, type Score } from '../contract';
 
 export type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;
 
+/** The game does not check `ironHome` any more. An old save can still have it, and it does not count. */
 const HABIT_KEYS: (keyof Habits)[] = [
-  'wipedTip', 'tinnedTip', 'heatedBoth', 'fedJoint', 'solderOffFirst', 'checkedShorts', 'trimmedLeads', 'ironHome',
+  'wipedTip', 'tinnedTip', 'heatedBoth', 'fedJoint', 'solderOffFirst', 'checkedShorts', 'trimmedLeads',
 ];
 
 export function defaultSave(): SaveData {
