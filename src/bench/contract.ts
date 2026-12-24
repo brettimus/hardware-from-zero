@@ -339,6 +339,8 @@ export interface WorldInit {
   /** Starting joint and bridge states, for a board that arrives already soldered. */
   preset?: { joints?: Record<string, Partial<JointState>>; bridges?: BridgeState[] };
   seed: number;
+  /** What the player has in this project, so that report sentences only suggest repairs that are possible. */
+  help?: { tools: ToolId[]; freeRetry: boolean };
 }
 
 /** The physical state of one board on the bench while the player solders it. Implemented in sim/world.ts. */
@@ -558,6 +560,8 @@ export type GameEvent =
   | { type: 'probe'; reading: MeterReading }
   | { type: 'power'; on: boolean; result: TestResult | null }
   | { type: 'coach'; id: string; text: string }
+  /** Something happened that the player should know, for example 'The bridge is gone.' Shown for a few seconds and announced. */
+  | { type: 'notice'; text: string }
   | { type: 'refused'; reason: string };
 
 export interface Habits {

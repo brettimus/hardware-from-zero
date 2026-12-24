@@ -12,7 +12,9 @@
     "check": "node scripts/validate.mjs",
     "check:links": "node scripts/check-links.mjs",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "tsc --noEmit -p .",
+    "e2e": "playwright test",
+    "e2e:dev": "E2E_BASE_URL=http://localhost:4747 playwright test"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.3.1",

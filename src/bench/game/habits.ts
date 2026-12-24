@@ -23,15 +23,23 @@ export interface HabitTracker {
   readonly habits: Habits;
   wiped(): void;
   tinned(): void;
-  /** The tip came down on a joint. padK and leadK are the couplings of that contact. */
-  contact(joint: string, padK: number, leadK: number): void;
-  /** The iron went up. fed: this contact got solder. feeding: the player still pushes the wire. */
+  /** The tip has much oxide now. */
+  tipDirty(): void;
+  /** The tip came down on a joint. padK and leadK are the couplings of that contact. dirty: the tip has much oxide. */
+  contact(joint: string, padK: number, leadK: number, dirty: boolean): void;
+  /** The solder of the joint under the tip is liquid, so this contact makes or changes a joint. */
+  jointMade(): void;
+  /** The iron went up. fed: this contact got solder. feeding: the wire still melts or touches the joint. */
   lifted(fed: boolean, feeding: boolean): void;
   jointMelt(): void;
   /** Time passed. tipMelt: the wire melts on the tip. idleRest: the iron rests on the board and does no work. */
   tick(dt: number, tipMelt: boolean, idleRest: boolean): void;
-  probed(netA: string | null, netB: string | null): void;
-  powered(): void;
+  /** The player measured between a supply net and a ground net. */
+  checkedSupply(): void;
+  /** Solder or a part changed, so the player must check for shorts again. */
+  boardChanged(): void;
+  /** checked: the player checked the board in its present state. */
+  powered(checked: boolean): void;
   /** untrimmed: soldered joints that still have a long lead. cut: joints that the player trimmed. */
   leads(untrimmed: number, cut: number): void;
   ironReturned(): void;
@@ -43,26 +51,29 @@ export function createHabits(board: BoardDef): HabitTracker {
   const hasPair = nets.some((a) => nets.some((b) => isSupplyPair(a, b)));
   const touched = new Set<string>();
   let touchedBoth = 0;
-  let wiped = false;
-  let tinned = false;
+  /** No joint yet, or the tip became dirty after the last joint. Care of the tip counts then. */
+  let careCounts = true;
+  let dirtyContact = false;
   let powered = false;
   let tipMeltS = 0;
   let restS = 0;
 
   return {
     habits,
-    wiped() { wiped = true; if (touched.size === 0) habits.wipedTip = true; },
-    tinned() { tinned = true; if (touched.size === 0) habits.tinnedTip = true; },
-    contact(joint, padK, leadK) {
-      if (touched.size === 0) {
-        habits.wipedTip = wiped;
-        habits.tinnedTip = tinned;
-      }
+    wiped() { if (careCounts) habits.wipedTip ??= true; },
+    tinned() { if (careCounts) habits.tinnedTip ??= true; },
+    tipDirty() { careCounts = true; },
+    contact(joint, padK, leadK, dirty) {
+      dirtyContact = dirty;
       if (touched.has(joint)) return;
       touched.add(joint);
       if (padK > BOTH_K && leadK > BOTH_K) touchedBoth++;
       // One slip of the hand does not break the habit: most first contacts must be good.
       habits.heatedBoth = touchedBoth * 2 > touched.size;
+    },
+    jointMade() {
+      careCounts = false;
+      if (dirtyContact) habits.wipedTip = habits.tinnedTip = false;
     },
     lifted(fed, feeding) {
       if (feeding) habits.solderOffFirst = false;
@@ -77,12 +88,17 @@ export function createHabits(board: BoardDef): HabitTracker {
       restS = idleRest ? restS + dt : 0;
       if (restS > IRON_REST_LIMIT_S) habits.ironHome = false;
     },
-    probed(a, b) {
-      if (!powered && a !== null && b !== null && isSupplyPair(a, b)) habits.checkedShorts = true;
+    checkedSupply() {
+      // On a board that already had power, a check comes too late.
+      if (!powered) habits.checkedShorts ??= true;
     },
-    powered() {
+    boardChanged() {
+      powered = false;
+      if (habits.checkedShorts) delete habits.checkedShorts;
+    },
+    powered(checked) {
       powered = true;
-      if (hasPair) habits.checkedShorts ??= false;
+      if (hasPair && !checked) habits.checkedShorts = false;
     },
     leads(untrimmed, cut) {
       if (untrimmed > 0) habits.trimmedLeads = false;

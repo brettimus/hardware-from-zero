@@ -582,11 +582,13 @@ describe('power', () => {
 describe('habits', () => {
   const both = (id: string) => geometrySpot(board, id, 'both', 'conical');
   it('are empty at the start', () => expect(new Player().bench().v.habits).toEqual({}));
-  it('wipedTip and tinnedTip are false when the first joint comes first', () => {
-    const g = new Player().bench().click(both('J1.1')).do({ type: 'lift' }).care();
-    expect(g.v.habits).toMatchObject({ wipedTip: false, tinnedTip: false });
-    const h = new Player().bench().do({ type: 'tin' }).wait(0.7).click(both('J1.1'));
-    expect(h.v.habits).toMatchObject({ wipedTip: false, tinnedTip: true });
+  it('wipedTip and tinnedTip count each before the first joint, and a contact without a joint breaks nothing', () => {
+    const g = new Player().bench().click(both('J1.1')).do({ type: 'lift' });
+    expect([g.v.habits.wipedTip, g.v.habits.tinnedTip]).toEqual([undefined, undefined]);
+    expect(g.care().v.habits).toMatchObject({ wipedTip: true, tinnedTip: true });
+    const h = new Player().bench().do({ type: 'tin' }).wait(0.7).pointerJoint('J1.1').care();
+    expect(h.v.habits.tinnedTip).toBe(true);
+    expect(h.v.habits.wipedTip).toBeUndefined();
   });
   it('heatedBoth looks at the first contact with each joint', () => {
     const g = new Player().bench().click(geometrySpot(board, 'J1.1', 'pad', 'conical')).do({ type: 'lift' });

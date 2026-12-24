@@ -9,19 +9,23 @@
  * - The world runs in the solder phase. In the other phases it runs only until the board is cool, so the tip
  *   does not age while the player reads.
  * - In the solder phase with the wrong side up, a press flips the board.
- * - Lifting the iron while the wire is pushed in leaves the wire at that place until release.
+ * - Lifting the iron while the wire touches the joint or melts leaves the wire at that place until release.
+ *   A wire that touches nothing hot at that moment is taken away.
+ * - Power-on and finish first let the board cool, so the test and the score come from the same final state.
+ * - A meter reading between supply and ground counts until the solder or a part changes.
  */
 import {
   LIQUIDUS,
   type Action, type GameEvent, type ISession, type IWorld, type JointState, type PadDef, type PartType, type Phase, type PlacedPart,
   type ProjectDef, type Pt, type Score, type SessionView, type Side, type SimEvent, type SlotDef, type TestResult, type ToolId,
-  type TraceSample, type WorldInit,
+  type TipKind, type TipState, type TraceSample, type WorldInit,
 } from '../contract';
 import { createCircuit, meterRead, type CircuitWorld } from '../sim/circuit';
 import { contactAt, feedPoint, feedTargetAt, nearestJoint, padDistance, spotPoint } from '../sim/geometry';
+import type { JointRecord } from '../sim/grade';
 import { createWorld } from '../sim/world';
 import { closePads, createCoach, tipIsDirty } from './coach';
-import { createHabits } from './habits';
+import { createHabits, isSupplyPair } from './habits';
 import { fits, needList } from './market';
 import { computeScore } from './score';
 
@@ -44,6 +48,8 @@ const TOOL_REACH = 1.5;
 const PROBE_REACH = 2;
 /** A board is cool below this temperature, °C. */
 const COOL_C = 40;
+/** Longest time that the board gets to cool before a test, s. All boards need much less. */
+const COOL_MAX_S = 600;
 /** From this fill on the prompt says that the joint has enough solder. */
 const ENOUGH = 0.9;
 
@@ -98,6 +104,10 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
   const removed = new Set<string>();
   /** Weak joints that opened in the tap test. They stay open until the solder flows again. */
   const loose = new Set<string>();
+  /** Condition of each tip when it last left the iron. The world remembers only a part of it, and only for its own life. */
+  const tips: Partial<Record<TipKind, Pick<TipState, 'oxide' | 'tinned' | 'blob' | 'blobFlux'>>> = {};
+  /** Latest reading of each supply and ground pair on the board as it is now: true for a short. */
+  const supplyChecks = new Map<string, boolean>();
 
   const habits = createHabits(board);
   const coach = createCoach(project.coach, (s) => emit({ type: 'coach', ...s }));
@@ -178,6 +188,12 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
     joints: w.joints, bridges: w.bridges, partHeat: w.partHeat, electrical: (id) => (loose.has(id) ? 'open' : w.electrical(id)),
   });
 
+  /** The solder or a part changed, so an earlier check for shorts says nothing about the board now. */
+  function boardChanged(): void {
+    supplyChecks.clear();
+    habits.boardChanged();
+  }
+
   // ------------------------------------------------------------------ world
 
   const sameAsWorld = (ref: string): boolean => {
@@ -194,9 +210,10 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
     if (old) {
       const joints: Record<string, Partial<JointState>> = {};
       for (const p of board.pads) {
-        const s = old.joints[p.id];
-        // Heat damage belongs to the board, so it stays when a new part comes in.
-        joints[p.id] = sameAsWorld(p.slot) ? { ...s } : { damage: s.damage, lifted: s.lifted };
+        const s: JointRecord = old.joints[p.id];
+        // Heat damage belongs to the board, so it stays with its history when a new part comes in.
+        const damage: Partial<JointRecord> = { damage: s.damage, lifted: s.lifted, maxPadC: s.maxPadC, contactS: s.contactS };
+        joints[p.id] = sameAsWorld(p.slot) ? { ...s } : damage;
       }
       const kept = (id: string) => sameAsWorld(pads.get(id)!.slot);
       preset = { joints, bridges: old.bridges.filter((b) => kept(b.a) && kept(b.b)) };
@@ -205,7 +222,16 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
       board, alloy: project.alloy, seed, preset,
       parts: board.slots.flatMap((s) => (placed[s.ref] ? [{ placed: { ...placed[s.ref] }, type: getPart(placed[s.ref].partId) }] : [])),
     });
+    const setTip = next.setTip.bind(next);
+    next.setTip = (kind) => {
+      const { kind: was, oxide, tinned, blob, blobFlux } = next.tip;
+      if (kind === was) return;
+      tips[was] = { oxide, tinned, blob, blobFlux };
+      setTip(kind);
+      Object.assign(next.tip, tips[kind]);
+    };
     if (old) {
+      boardChanged();
       Object.assign(next.tip, old.tip);
       next.feed.usedMm = old.feed.usedMm;
       // A turned part keeps its heat damage. Only a new part starts fresh.
@@ -243,9 +269,13 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
       case 'melt-start':
         if (e.target === 'joint') {
           fedContact = true;
+          boardChanged();
           habits.jointMelt();
           coach.fire('first-feed');
         } else coach.fire('fed-tip');
+        break;
+      case 'flow': case 'wicked': case 'bridge': case 'bridge-cleared': case 'pad-lifted':
+        boardChanged();
         break;
       case 'freeze':
         loose.delete(e.joint);
@@ -460,7 +490,7 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
     w.ironDown(p);
     fedContact = false;
     // Braid spreads the heat, so a contact through braid says nothing about where the tip rests.
-    if (w.iron.joint !== null && !w.iron.onBraid) habits.contact(w.iron.joint, w.iron.padK, w.iron.leadK);
+    if (w.iron.joint !== null && !w.iron.onBraid) habits.contact(w.iron.joint, w.iron.padK, w.iron.leadK, tipIsDirty(w.tip));
     pump();
   }
 
@@ -534,10 +564,13 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
     if (!world) return;
     const braided = world.braidOn !== null;
     if (ironDown()) {
-      const feeding = pressing !== null;
+      // The aim can change after the last step, so move the wire first.
+      pushWire();
+      const { feed } = world;
       const joint = world.iron.joint;
-      // The other hand still holds the wire in the solder. It stays there until release.
-      if (pressing) pressing.mode = 'stuck';
+      const feeding = feed.active && (feed.melting || (feed.target === 'joint' && feed.jointId === joint));
+      if (feeding && pressing) pressing.mode = 'stuck'; // The other hand holds the wire there until release.
+      else release();
       world.ironUp();
       habits.lifted(fedContact, feeding);
       fedContact = false;
@@ -563,6 +596,7 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
     const w = freeIron(kind === 'wipe' ? 'wipe the tip' : 'tin the tip');
     if (!w) return;
     const melt = LIQUIDUS[project.alloy];
+    if (tipIsDirty(w.tip)) habits.tipDirty();
     if (kind === 'tin' && w.tip.tempC < melt) return refuse(`The tip is at ${Math.round(w.tip.tempC)} °C. This solder melts at ${melt} °C.`);
     if (kind === 'wipe') { w.wipe(); habits.wiped(); } else { w.tin(); habits.tinned(); }
     busy = { kind, left: TIP_CARE_S };
@@ -588,6 +622,7 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
     release();
     world.resetJoint(id);
     loose.delete(id);
+    boardChanged();
     lastResult = null;
     selection = { ...selection, joint: id };
     pump();
@@ -610,8 +645,22 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
     if (power.on) return refuse('Switch the power off before you use the meter.');
     const reading = meterRead({ board, world: testWorld(world), placed, getPart, seed }, a, b);
     meter = { a, b, reading };
-    habits.probed(netOf(a), netOf(b));
+    const nets = [netOf(a), netOf(b)];
+    if (nets[0] !== null && nets[1] !== null && isSupplyPair(nets[0], nets[1])) {
+      supplyChecks.set(nets.sort().join(' '), reading.beep);
+      habits.checkedSupply();
+    }
     emit({ type: 'probe', reading });
+  }
+
+  const isWarm = (w: IWorld) => board.pads.some((p) => { const j = w.joints[p.id]; return j.phase === 'liquid' || j.padC > COOL_C || j.leadC > COOL_C; });
+
+  /** Let a hot board cool, so that solder and parts are in their final state. Returns true when it was hot. */
+  function settle(w: IWorld): boolean {
+    if (!isWarm(w)) return false;
+    for (let t = 0; t < COOL_MAX_S && isWarm(w); t += CHUNK) w.step(CHUNK);
+    pump();
+    return true;
   }
 
   function evaluate(): void {
@@ -636,7 +685,8 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
     if (!on) return powerOff();
     if (phase !== 'test' || !world) return refuse('You can switch the power on in the test step.');
     if (power.on) return;
-    habits.powered();
+    settle(world);
+    habits.powered(supplyChecks.size > 0);
     meter = { a: null, b: null, reading: null };
     evaluate();
   }
@@ -657,6 +707,8 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
   function finish(): void {
     if (phase !== 'test' || !world) return refuse('Test the board before you finish.');
     if (!lastResult) return refuse('Switch the power on once before you finish.');
+    // The power-on let the board cool. If it became hot after that, the old result is out of date.
+    if (settle(world)) evaluate();
     habits.leads(untrimmed(), cuts);
     score = computeScore({
       works: lastResult.works, reports: world.reports(), spentFen: spent(), budgetFen: project.shop?.budgetFen ?? null,
@@ -744,6 +796,7 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
   }
 
   function feedingPrompt(w: IWorld): string {
+    if (pressing!.mode === 'stuck' && w.feed.target === 'tip') return 'The iron is up, but the wire still touches the tip. Release the wire.';
     if (pressing!.mode === 'stuck') return 'The iron is up, but the wire is still in the joint. Release the wire.';
     if (!w.feed.active || w.feed.target === 'board') return 'The wire touches bare board. Move it to the joint.';
     if (!w.feed.melting) return 'The wire does not melt yet. Release, and let the joint get hotter.';
@@ -772,8 +825,10 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
 
   function testPrompt(): string {
     if (power.on) return power.result?.works ? 'The board works. Tap it to check for weak joints, or finish.' : 'The board does not work yet. Read the symptom, and then switch the power off.';
+    if (tool === 'meter' && meter.a !== null && !meter.reading) return meterPrompt();
+    if ([...supplyChecks.values()].includes(true)) return 'The meter found a short between supply and ground. Find it and remove it before you switch the power on.';
     if (tool === 'meter' && (meter.a !== null || aim)) return meterPrompt();
-    return habits.habits.checkedShorts ? 'Switch the power on when you are ready.' : 'Measure between supply and ground first. Then switch the power on.';
+    return supplyChecks.size > 0 ? 'Switch the power on when you are ready.' : 'Measure between supply and ground first. Then switch the power on.';
   }
 
   // ------------------------------------------------------------------- step
@@ -781,8 +836,7 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
   function stepBench(dt: number): void {
     if (!world) return;
     if (phase !== 'solder') {
-      const warm = board.pads.some((p) => { const j = world!.joints[p.id]; return j.phase === 'liquid' || j.padC > COOL_C || j.leadC > COOL_C; });
-      if (!warm) return;
+      if (!isWarm(world)) return;
       world.step(dt);
       return pump();
     }
@@ -798,7 +852,15 @@ export function createSession(project: ProjectDef, opts: SessionOptions): ISessi
     const j = iron.where === 'down' && iron.joint !== null ? world.joints[iron.joint] : null;
     const melt = LIQUIDUS[project.alloy];
     if (j && j.hasLead && j.padC > melt && j.leadC > melt) coach.fire('both-hot');
-    if (tipIsDirty(tip)) coach.fire('tip-dirty');
+    if (j?.phase === 'liquid') {
+      // Heat alone also changes a joint that has solder.
+      boardChanged();
+      if (!iron.onBraid) habits.jointMade();
+    }
+    if (tipIsDirty(tip)) {
+      habits.tipDirty();
+      coach.fire('tip-dirty');
+    }
   }
 
   // --------------------------------------------------------------- dispatch
