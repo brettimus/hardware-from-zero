@@ -1,0 +1,144 @@
+/**
+ * Brief panel: what the player builds and why, the schematic, and the parts list.
+ * The small DOM helpers at the top are shared by the other phase panels.
+ */
+import './panels.css';
+import type { Action, JointReport, PadDef, PartType, SessionView, SlotDef } from '../contract';
+import { LIQUIDUS } from '../contract';
+import { formatYuan, getPart } from '../data/parts';
+import { h, s } from '../../widgets/lib.js';
+
+export type Dispatch = (a: Action) => void;
+export interface Panel { update(view: SessionView): void; destroy(): void }
+
+// ------------------------------------------------------------ shared helpers
+
+export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
+/** Catalogue entry, or null when the id is unknown. */
+export function partInfo(id: string | undefined): PartType | null {
+  if (!id) return null;
+  try { return getPart(id) ?? null; } catch { return null; }
+}
+
+export const slotOrder = (view: SessionView): SlotDef[] => view.project.board.slots;
+export const padLabel = (pad: PadDef): string => `${pad.slot} pad ${pad.index}`;
+
+type IconName = 'good' | 'usable' | 'rework' | 'look' | 'none' | 'flag' | 'radio';
+const ICONS: Record<IconName, string[]> = {
+  good: ['M3 8.5 6.5 12 13 4.5'],
+  usable: ['M8 2.5 14 13.5H2Z', 'M8 6.5v3.4', 'M8 11.6v.2'],
+  rework: ['M4 4l8 8', 'M12 4l-8 8'],
+  look: ['M1.5 8C4.5 3.2 11.5 3.2 14.5 8 11.5 12.8 4.5 12.8 1.5 8Z', 'M8 6.4a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 1 0 0-3.2'],
+  none: ['M4 8h8'],
+  flag: ['M8 2.2a5.8 5.8 0 1 0 0 11.6 5.8 5.8 0 1 0 0-11.6', 'M8 5v3.6', 'M8 10.8v.2'],
+  radio: ['M8 13V8', 'M5.2 10.2a4 4 0 1 1 5.6 0', 'M3 12a7 7 0 1 1 10 0'],
+};
+/** A decorative 16 px icon. The meaning is always in the text beside it. */
+export function icon(name: IconName): SVGSVGElement {
+  return s('svg', { viewBox: '0 0 16 16', class: `sbp-ico sbp-ico-${name}`, 'aria-hidden': 'true' },
+    ICONS[name].map((d) => s('path', { d }))) as SVGSVGElement;
+}
+
+export const GRADE_WORD: Record<JointReport['grade'], string> = { good: 'Good', usable: 'Usable', rework: 'Rework' };
+
+/**
+ * A part of a panel that is drawn again only when its key changes.
+ * Panels receive update() on every frame, so an unchanged key must do no DOM work.
+ * Keyboard focus moves to the element with the same data-f value, or to the
+ * element marked data-next, or to the section itself.
+ */
+export function section(el: HTMLElement): (key: string, draw: () => (Node | null)[]) => boolean {
+  let last: string | null = null;
+  return (key, draw) => {
+    if (key === last) return false;
+    last = key;
+    const had = el.contains(document.activeElement) && document.activeElement !== el;
+    const f = had ? (document.activeElement as HTMLElement).dataset.f : undefined;
+    el.replaceChildren(...draw().filter((n): n is Node => n !== null));
+    if (had) {
+      const same = f ? el.querySelector<HTMLElement>(`[data-f="${CSS.escape(f)}"]:not(:disabled)`) : null;
+      const next = same ?? el.querySelector<HTMLElement>('[data-next]:not(:disabled)');
+      if (!next) el.tabIndex = -1;
+      (next ?? el).focus({ preventScroll: true });
+    }
+    return true;
+  };
+}
+
+/** A line that a screen reader announces when its text changes. */
+export function liveLine(cls: string): { node: HTMLElement; set(text: string): void } {
+  const node: HTMLElement = h('p', { class: cls, 'aria-live': 'polite' });
+  return {
+    node,
+    set(text) {
+      if (node.textContent !== text) node.textContent = text;
+      node.classList.toggle('sbp-empty', text === '');
+    },
+  };
+}
+
+export function chapterLinks(chapters: { slug: string; label: string }[]): HTMLElement | null {
+  if (!chapters.length) return null;
+  return h('ul', { class: 'sbp-links' }, chapters.map((c) => h('li', {},
+    h('a', { href: `/learn/${c.slug}`, target: '_blank', rel: 'noopener' }, c.label,
+      h('span', { class: 'sbp-sr' }, ' (opens in a new tab)')))));
+}
+
+// --------------------------------------------------------------------- brief
+
+export function createBrief(root: HTMLElement, dispatch: Dispatch): Panel {
+  const el: HTMLElement = h('div', { class: 'sbp' });
+  root.append(el);
+  const draw = section(el);
+
+  return {
+    update(view) {
+      const p = view.project;
+      draw(p.id, () => {
+        const onBoard = new Set((p.preset?.placed ?? []).map((x) => x.ref));
+        const schematic: HTMLElement = h('div', { class: 'sbp-schematic' });
+        schematic.innerHTML = p.schematic; // Markup from our own project files.
+        const svg = schematic.querySelector('svg');
+        if (svg) {
+          if (!svg.querySelector('title')) svg.setAttribute('aria-label', `Schematic of ${p.title}`);
+          svg.setAttribute('role', 'img');
+        }
+        const status = (slot: SlotDef) => (onBoard.has(slot.ref) ? 'On the board'
+          : slot.given || !p.shop ? 'Supplied' : 'To buy');
+        const toBuy = p.board.slots.filter((x) => status(x) === 'To buy').length;
+        const fact = (k: string, v: string) => h('div', {}, h('dt', {}, k), h('dd', {}, v));
+
+        return [
+          h('p', { class: 'sbp-kicker' }, `Project ${p.n}`),
+          h('h2', { class: 'sbp-title' }, p.title),
+          h('p', { class: 'sbp-tagline' }, p.tagline),
+          h('p', { class: 'sbp-story' }, p.story),
+          h('div', { class: 'sbp-lessons' },
+            h('h3', {}, 'What you learn'),
+            h('ul', {}, p.lessons.map((t) => h('li', {}, t)))),
+          h('figure', { class: 'sbp-figure' }, schematic,
+            h('figcaption', {}, 'The schematic: a drawing of the electrical connections. Each part has a reference, such as ',
+              h('b', {}, p.board.slots[0]?.ref ?? 'R1'), '.')),
+          h('h3', {}, 'Parts'),
+          h('table', { class: 'sbp-table' },
+            h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Ref'), h('th', { scope: 'col' }, 'What the board needs'), h('th', { scope: 'col' }, 'Source'))),
+            h('tbody', {}, p.board.slots.map((slot) => h('tr', {},
+              h('th', { scope: 'row' }, slot.ref),
+              h('td', {}, slot.want),
+              h('td', { class: status(slot) === 'To buy' ? 'sbp-tobuy' : 'sbp-soft' }, status(slot)))))),
+          h('dl', { class: 'sbp-facts' },
+            fact('Supply', p.supply.label),
+            fact('Solder', `${p.alloy === 'sac305' ? 'Lead-free' : 'Tin and lead'}, melts at ${LIQUIDUS[p.alloy]} °C`),
+            p.shop ? fact('Budget', formatYuan(p.shop.budgetFen)) : null),
+          p.chapters.length ? h('h3', {}, 'Related chapters') : null,
+          chapterLinks(p.chapters),
+          h('div', { class: 'sbp-foot' },
+            h('button', { type: 'button', class: 'btn main', onclick: () => dispatch({ type: 'phase', phase: p.shop ? 'shop' : 'place' }) },
+              p.shop ? `Go to the shop (${plural(toBuy, 'part')} to buy)` : onBoard.size ? 'Start the repair' : 'Place the parts')),
+        ];
+      });
+    },
+    destroy() { el.remove(); },
+  };
+}

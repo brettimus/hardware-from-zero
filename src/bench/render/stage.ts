@@ -1,0 +1,262 @@
+/** The 3D stage: renderer, light, camera, bench, board holder, picking. Implements Stage from api.ts. */
+import {
+  ACESFilmicToneMapping, Color, DirectionalLight, Group, HemisphereLight, PCFShadowMap, PMREMGenerator, Plane, Raycaster, Scene, SpotLight,
+  SRGBColorSpace, Vector2, Vector3, WebGLRenderer,
+} from 'three';
+import type { WebGLRenderTarget } from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import type { Pt, Side } from '../contract';
+import type { Stage, StageOpts, ViewId } from './api';
+import { BOARD_CLEARANCE, createProps } from './benchProps';
+import { CameraRig, framePose } from './camera';
+import { createMats } from './materials';
+
+const FLIP_S = 0.5;
+/** Distance from the shadow centre to the key light. It stays below the lamp head, so the lamp does not shade the board. */
+const KEY_DIST = 225;
+const PICK_MARGIN = 15;
+
+export async function createStage(opts: StageOpts): Promise<Stage> {
+  const { canvas } = opts;
+  const test = !!opts.test;
+  const still = test || !!opts.reducedMotion;
+  const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: test });
+  renderer.outputColorSpace = SRGBColorSpace;
+  renderer.toneMapping = ACESFilmicToneMapping;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = PCFShadowMap;
+
+  const scene = new Scene();
+  const mats = createMats();
+  const boardRoot = new Group(), toolRoot = new Group();
+  boardRoot.name = 'board';
+  toolRoot.name = 'tools';
+  const props = createProps(mats);
+  scene.add(props.root, toolRoot);
+  props.holder.flipper.add(boardRoot);
+
+  // ------------------------------------------------------------------- light
+  let envTarget: WebGLRenderTarget | null = null;
+  const bakeEnvironment = () => {
+    envTarget?.dispose();
+    const pmrem = new PMREMGenerator(renderer), room = new RoomEnvironment();
+    envTarget = pmrem.fromScene(room, 0.03);
+    scene.environment = envTarget.texture;
+    room.dispose();
+    pmrem.dispose();
+  };
+  bakeEnvironment();
+  const key = new DirectionalLight(0xffffff, 1);
+  key.castShadow = true;
+  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.camera.near = 1;
+  key.shadow.camera.far = 520;
+  const fill = new HemisphereLight(0xffffff, 0xffffff, 1);
+  // The pool of light from the desk lamp. No shadow map: the key light gives the shadows.
+  const pool = new SpotLight(0xffd6a4, 0, 0, 0.8, 1, 0);
+  pool.position.copy(props.lamp);
+  scene.add(key, key.target, fill, pool, pool.target);
+  const keyDir = new Vector3();
+  const setTheme = (dark: boolean) => {
+    props.setTheme(dark);
+    // Seen only below the front edge of the desk: the floor in shadow.
+    scene.background = new Color(dark ? 0x0b0d15 : 0x8f8c88);
+    if (dark) keyDir.copy(props.lamp).normalize(); else keyDir.set(-0.52, 0.8, -0.2).normalize();
+    key.color.set(dark ? 0xffe0bd : 0xfff4e6);
+    key.intensity = dark ? 2.5 : 2.7;
+    fill.color.set(dark ? 0x8fa6e0 : 0xeaf2ff);
+    fill.groundColor.set(dark ? 0x2b2233 : 0xb9a890);
+    fill.intensity = dark ? 0.3 : 0.4;
+    pool.intensity = dark ? 1.3 : 0;
+    scene.environmentIntensity = dark ? 0.27 : 0.42;
+    invalidate();
+  };
+  const aimShadow = () => {
+    const { target, shadow } = rig.pose, c = key.shadow.camera;
+    key.target.position.copy(target);
+    key.position.copy(target).addScaledVector(keyDir, KEY_DIST);
+    c.left = c.bottom = -shadow;
+    c.right = c.top = shadow;
+    c.updateProjectionMatrix();
+    const texel = (2 * shadow) / 2048;
+    key.shadow.normalBias = texel * 1.6;
+    key.shadow.bias = -0.00012;
+    // Penumbra of about 1 mm on the bench, limited so that the filter does not break up.
+    key.shadow.radius = Math.min(6, Math.max(1.6, 0.35 / texel));
+  };
+
+  // ------------------------------------------------------------ board, camera
+  const rig = new CameraRig();
+  const camera = rig.camera;
+  let bw = 60, bh = 40, bt = 1.6;
+  let side: Side = 'top';
+  let view: ViewId = 'bench';
+  let focus: Pt = { x: 0, z: 0 };
+  /** Flip progress: 0 shows the top, 1 shows the bottom. */
+  let turn = 0;
+  let width = 0, height = 0;
+
+  const along = () => bw >= bh;
+  const surfaceY = () => BOARD_CLEARANCE + bt;
+  const toWorld = (p: Pt, lift = 0): Vector3 => {
+    const m = side === 'top' ? 1 : -1;
+    return along() ? new Vector3(p.x, surfaceY() + lift, p.z * m) : new Vector3(p.x * m, surfaceY() + lift, p.z);
+  };
+  const toBoard = (v: Vector3): Pt => {
+    const m = side === 'top' ? 1 : -1;
+    return along() ? { x: v.x, z: v.z * m } : { x: v.x * m, z: v.z };
+  };
+  const reframe = (immediate: boolean) => {
+    if (!width) return;
+    rig.goTo(framePose(view, width / height, { w: bw, h: bh, y: surfaceY(), focus: toWorld(focus) }), immediate || still);
+    aimShadow();
+    invalidate();
+  };
+  const poseBoard = () => {
+    const k = turn * turn * (3 - 2 * turn);
+    props.holder.flipper.rotation.x = Math.PI * k;
+    // A wide board rises while it turns, so that its edge and its tall parts clear the bench.
+    const need = Math.max(10, Math.min(bw, bh) / 2 + 8 - BOARD_CLEARANCE);
+    props.holder.carriage.position.y = BOARD_CLEARANCE + bt / 2 + need * Math.sin(Math.PI * k);
+    props.root.updateMatrixWorld(true);
+  };
+
+  // -------------------------------------------------------------------- loop
+  const listeners = new Set<(dt: number) => void>();
+  let raf = 0, last = 0, continuous = false, lost = false, dead = false;
+  function invalidate(): void {
+    if (!raf && !lost && !dead) raf = requestAnimationFrame(tick);
+  }
+  function frame(dt: number): boolean {
+    for (const cb of [...listeners]) cb(dt);
+    let moving = false;
+    const goal = side === 'top' ? 0 : 1;
+    if (turn !== goal) {
+      turn = goal > turn ? Math.min(goal, turn + dt / FLIP_S) : Math.max(goal, turn - dt / FLIP_S);
+      poseBoard();
+      moving = turn !== goal;
+    }
+    if (rig.step(dt)) moving = true;
+    aimShadow();
+    if (!lost && width) renderer.render(scene, camera);
+    return moving;
+  }
+  function tick(now: number): void {
+    raf = 0;
+    // After a pause, `last` is 0 and the first frame counts as one normal frame.
+    const dt = last ? Math.min(0.1, Math.max(0, (now - last) / 1000)) : 1 / 60;
+    const again = frame(dt) || continuous;
+    last = again ? now : 0;
+    if (again) invalidate();
+    // A listener asked for one more frame: keep the clock running.
+    else if (raf) last = now;
+  }
+
+  // ------------------------------------------------------------------ resize
+  const resize = () => {
+    const w = canvas.clientWidth, h = canvas.clientHeight, ratio = test ? 1 : Math.min(2, window.devicePixelRatio || 1);
+    if (!w || !h || (w === width && h === height && ratio === renderer.getPixelRatio())) return;
+    width = w; height = h;
+    renderer.setPixelRatio(ratio);
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    reframe(true);
+    // Setting the size clears the canvas. Draw at once to avoid an empty frame.
+    if (!lost) renderer.render(scene, camera);
+  };
+  const observer = new ResizeObserver(resize);
+  observer.observe(canvas);
+
+  const onLost = (e: Event) => {
+    e.preventDefault();
+    lost = true;
+    cancelAnimationFrame(raf);
+    raf = 0; last = 0;
+  };
+  const onRestored = () => {
+    lost = false;
+    // Three.js uploads geometry and textures again by itself. The environment was drawn on the GPU, so draw it again.
+    bakeEnvironment();
+    invalidate();
+  };
+  // Added after the listeners of the renderer, so the renderer is ready when onRestored runs.
+  canvas.addEventListener('webglcontextlost', onLost);
+  canvas.addEventListener('webglcontextrestored', onRestored);
+
+  // ----------------------------------------------------------------- picking
+  const ray = new Raycaster(), ndc = new Vector2(), plane = new Plane(new Vector3(0, 1, 0), 0), hit = new Vector3();
+
+  const stage: Stage = {
+    scene, camera, renderer, mats, boardRoot, toolRoot,
+    anchors: props.anchors,
+    get side() { return side; },
+    setBoardSize(w, h, thickness) {
+      bw = w; bh = h; bt = thickness;
+      const yaw = along() ? 0 : Math.PI / 2;
+      props.holder.setSize(Math.max(w, h), Math.min(w, h), thickness);
+      props.holder.group.rotation.y = yaw;
+      boardRoot.rotation.y = -yaw;
+      boardRoot.position.y = thickness / 2;
+      poseBoard();
+      reframe(false);
+      invalidate();
+    },
+    setView(next, at, immediate = false) {
+      view = next;
+      if (at !== undefined) focus = at ? { x: at.x, z: at.z } : { x: 0, z: 0 };
+      reframe(immediate);
+    },
+    setSide(next, immediate = false) {
+      if (next === side && !immediate) return;
+      side = next;
+      if (immediate || still) { turn = side === 'top' ? 0 : 1; poseBoard(); }
+      reframe(immediate);
+      invalidate();
+    },
+    pick(clientX, clientY) {
+      const r = canvas.getBoundingClientRect();
+      if (!r.width || !r.height) return null;
+      ndc.set(((clientX - r.left) / r.width) * 2 - 1, 1 - ((clientY - r.top) / r.height) * 2);
+      ray.setFromCamera(ndc, camera);
+      plane.constant = -surfaceY();
+      if (!ray.ray.intersectPlane(plane, hit)) return null;
+      if (Math.abs(hit.x) > bw / 2 + PICK_MARGIN || Math.abs(hit.z) > bh / 2 + PICK_MARGIN) return null;
+      return toBoard(hit);
+    },
+    toWorld,
+    project(p, lift = 0) {
+      const r = canvas.getBoundingClientRect(), v = toWorld(p, lift).project(camera);
+      return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+    },
+    invalidate,
+    setContinuous(on) { continuous = on; if (on) invalidate(); },
+    onFrame(cb) { listeners.add(cb); return () => { listeners.delete(cb); }; },
+    setTheme,
+    resize,
+    renderNow() { frame(0); },
+    dispose() {
+      if (dead) return;
+      dead = true;
+      cancelAnimationFrame(raf);
+      observer.disconnect();
+      canvas.removeEventListener('webglcontextlost', onLost);
+      canvas.removeEventListener('webglcontextrestored', onRestored);
+      listeners.clear();
+      props.dispose();
+      mats.dispose();
+      key.dispose();
+      pool.dispose();
+      fill.dispose();
+      envTarget?.dispose();
+      scene.clear();
+      renderer.dispose();
+    },
+  };
+
+  stage.setBoardSize(bw, bh, bt);
+  setTheme(false);
+  resize();
+  await renderer.compileAsync(scene, camera);
+  invalidate();
+  return stage;
+}

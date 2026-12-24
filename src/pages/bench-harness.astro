@@ -1,0 +1,37 @@
+---
+// Development harness for Solder Bench modules. Open /bench-harness?h=<name>.
+// Each file src/bench/harness/<name>.ts exports: mount(root: HTMLElement, params: URLSearchParams): void | Promise<void>
+import '@fontsource-variable/archivo/wdth.css';
+import '@fontsource-variable/atkinson-hyperlegible-next';
+import '../styles/global.css';
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Bench harness</title>
+    <script is:inline>
+      try { const q = new URLSearchParams(location.search).get('theme'); if (q) document.documentElement.dataset.theme = q; } catch {}
+    </script>
+    <style>html,body{margin:0;height:100%}#h{position:fixed;inset:0;overflow:auto}</style>
+  </head>
+  <body>
+    <div id="h"></div>
+    <script>
+      const mods = import.meta.glob('../bench/harness/*.ts');
+      const params = new URLSearchParams(location.search);
+      const name = params.get('h') ?? '';
+      const root = document.getElementById('h')!;
+      const load = mods[`../bench/harness/${name}.ts`];
+      const w = window as any;
+      if (!load) {
+        root.textContent = 'Harnesses: ' + Object.keys(mods).map((k) => k.split('/').pop()!.replace('.ts', '')).join(', ');
+        w.__ready = true;
+      } else {
+        load().then((m: any) => m.mount(root, params)).then(() => { w.__ready = true; }, (e: unknown) => { console.error(e); root.textContent = 'Harness error: ' + e; w.__ready = 'error'; });
+      }
+    </script>
+  </body>
+</html>

@@ -1,0 +1,469 @@
+import { existsSync } from 'node:fs';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { BridgeState, IWorld, OutputState, PartType, PlacedPart, ProjectDef, TestResult } from '../contract';
+import { PARTS, getPart } from '../data/parts';
+import { fits, needList, priceFen } from '../game/market';
+import { solderAll } from '../sim/bots';
+import { createCircuit } from '../sim/circuit';
+import { createWorld } from '../sim/world';
+import { ringProject } from './ring';
+import { sensorProject } from './sensor';
+import { switchProject } from './switch';
+
+const PROJECTS = [switchProject, sensorProject, ringProject];
+
+interface Change {
+  /** Slot to part id. Null leaves the slot empty. */
+  parts?: Record<string, string | null>;
+  flip?: string[];
+  /** Pads that get no solder. */
+  open?: string[];
+  weak?: string[];
+  bridges?: [string, string][];
+  damaged?: string[];
+  seed?: number;
+}
+
+const EXTRA: Record<string, PartType> = {
+  // Not sold in the game. The rule for a slow charge needs it.
+  'res-100k-0805': { ...getPart('res-47k-0805'), id: 'res-100k-0805', value: 100e3, short: '100 kΩ' },
+};
+const part = (id: string) => EXTRA[id] ?? getPart(id);
+
+function build(p: ProjectDef, c: Change = {}): { world: IWorld; placed: PlacedPart[] } {
+  const placed = p.board.slots
+    .map((s): PlacedPart => ({ ref: s.ref, partId: c.parts?.[s.ref] ?? s.answer, flipped: c.flip?.includes(s.ref) ?? false }))
+    .filter((q) => c.parts?.[q.ref] !== null);
+  const world = createWorld({ board: p.board, alloy: p.alloy, seed: 5, parts: placed.map((q) => ({ placed: q, type: part(q.partId) })) });
+  return { world, placed };
+}
+
+const done = new Map<string, IWorld>();
+/** The board with the answer parts, soldered by the bot. */
+function soldered(p: ProjectDef): IWorld {
+  let w = done.get(p.id);
+  if (!w) {
+    w = build(p).world;
+    solderAll(w);
+    done.set(p.id, w);
+  }
+  return w;
+}
+
+/** Test the board. The joints come from the soldered board, and `c` changes single facts. */
+function run(p: ProjectDef, c: Change = {}): TestResult {
+  const good = soldered(p);
+  const { placed } = build(p, c);
+  const slotOf = (pad: string) => pad.split('.')[0];
+  const ids = new Set(p.board.pads.map((x) => x.id));
+  for (const id of [...(c.open ?? []), ...(c.weak ?? []), ...(c.bridges ?? []).flat()]) if (!ids.has(id)) throw new Error(`No pad ${id}`);
+  return p.evaluate(createCircuit({
+    board: p.board, placed, getPart: part, supply: p.supply, seed: c.seed ?? 1,
+    world: {
+      joints: good.joints,
+      bridges: (c.bridges ?? []).map(([a, b]): BridgeState => ({ a, b, solder: 0.3 })),
+      partHeat: Object.fromEntries((c.damaged ?? []).map((r) => [r, { dose: 9, damaged: true }])),
+      electrical: (id) => (!placed.some((q) => q.ref === slotOf(id)) || c.open?.includes(id) ? 'open' : c.weak?.includes(id) ? 'weak' : good.electrical(id)),
+    },
+  }));
+}
+
+const out = <K extends OutputState['kind']>(r: TestResult, kind: K) => r.outputs.find((o) => o.kind === kind) as Extract<OutputState, { kind: K }> | undefined;
+const text = (r: TestResult, label: string) => r.outputs.find((o) => o.kind === 'text' && o.label === label) as Extract<OutputState, { kind: 'text' }> | undefined;
+const causes = (r: TestResult) => r.symptoms.map((s) => s.cause).join(' | ');
+const seen = (r: TestResult) => r.symptoms.map((s) => s.text).join(' | ');
+const broken = (r: TestResult, cause: RegExp) => {
+  expect(r.works).toBe(false);
+  expect(r.summary).toBe('');
+  expect(causes(r)).toMatch(cause);
+};
+
+describe.each(PROJECTS.map((p) => [p.id, p] as const))('project %s: data', (_id, p) => {
+  const slot = (ref: string) => p.board.slots.find((s) => s.ref === ref)!;
+
+  it('has the fixed fields and links to chapters that exist', () => {
+    expect([p.id, p.n]).toEqual({ 4: ['switch', 4], 6: ['sensor', 6], 7: ['ring', 7] }[p.n]);
+    expect(p.lessons.length).toBeGreaterThanOrEqual(2);
+    expect(p.lessons.length).toBeLessThanOrEqual(4);
+    expect(p.chapters.length).toBeGreaterThan(0);
+    for (const c of p.chapters) expect(existsSync(new URL(`../../content/chapters/${c.slug}.md`, import.meta.url)), c.slug).toBe(true);
+    expect(p.help).toEqual({ heatView: 'replay', freeRetry: false });
+  });
+  it('every answer is in the catalogue, fits its slot and has a matching direction rule', () => {
+    for (const s of p.board.slots) {
+      expect(PARTS[s.answer], s.answer).toBeDefined();
+      expect(fits(PARTS[s.answer], s), s.ref).toBe(true);
+      expect(!!PARTS[s.answer].polarized, s.ref).toBe(s.polarized);
+    }
+  });
+  it('the stalls sell every answer, every item is in the catalogue, and wrong parts are on offer', () => {
+    const items = p.shop!.stalls.flatMap((s) => s.items);
+    for (const i of items) expect(PARTS[i.partId], i.partId).toBeDefined();
+    const sold = new Set(items.map((i) => i.partId));
+    expect(sold.size).toBe(items.length);
+    const answers = new Set(needList(p).map((s) => s.answer));
+    for (const a of answers) expect(sold.has(a), a).toBe(true);
+    const wrongThatFit = [...sold].filter((id) => !answers.has(id) && p.board.slots.some((s) => fits(getPart(id), s)));
+    expect(wrongThatFit.length).toBeGreaterThanOrEqual(3);
+    expect([...sold].some((id) => !p.board.slots.some((s) => fits(getPart(id), s)))).toBe(true);
+  });
+  it('the budget covers the answers at the minimum quantities, with money for spares', () => {
+    const need = new Map<string, number>();
+    for (const s of needList(p)) need.set(s.answer, (need.get(s.answer) ?? 0) + 1);
+    let sum = 0;
+    for (const [id, n] of need) sum += priceFen(id, Math.max(n, getPart(id).minQty));
+    expect(sum).toBeLessThanOrEqual(p.shop!.budgetFen * 0.8);
+  });
+  it('the copper joins all pads and test points of each net', () => {
+    const { pads, traces, probes, solderSide } = p.board;
+    const near = (q: { x: number; z: number }, t: (typeof traces)[number], reach: number) => t.pts.some((b, i) => {
+      if (i === 0) return false;
+      const a = t.pts[i - 1];
+      const len2 = (b.x - a.x) ** 2 + (b.z - a.z) ** 2;
+      const k = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((q.x - a.x) * (b.x - a.x) + (q.z - a.z) * (b.z - a.z)) / len2));
+      return Math.hypot(q.x - a.x - k * (b.x - a.x), q.z - a.z - k * (b.z - a.z)) <= reach;
+    });
+    for (const net of new Set(pads.map((x) => x.net))) {
+      const plane = pads.some((x) => x.net === net && x.plane);
+      const mine = traces.filter((t) => t.net === net);
+      const nodes = [...pads.filter((x) => x.net === net), ...probes.filter((x) => x.net === net)];
+      // Pour copper joins every place of its net on the solder side.
+      if (plane) { expect(nodes.every((n) => n.side === solderSide)).toBe(true); continue; }
+      const parent = [...nodes, ...mine].map((_, i) => i);
+      const find = (i: number): number => (parent[i] === i ? i : find(parent[i]));
+      mine.forEach((t, i) => {
+        nodes.forEach((n, j) => { if (near(n, t, 'w' in n ? Math.min(n.w, n.h) / 2 + t.width / 2 : t.width / 2)) parent[find(j)] = find(nodes.length + i); });
+        mine.forEach((u, j) => { if (t.side === u.side && (t.pts.some((q) => near(q, u, (t.width + u.width) / 2)) || u.pts.some((q) => near(q, t, (t.width + u.width) / 2)))) parent[find(nodes.length + j)] = find(nodes.length + i); });
+      });
+      expect(new Set(nodes.map((_, i) => find(i))).size, `${p.id} ${net}`).toBe(1);
+    }
+  });
+  it('tracks of different nets do not touch each other or the pads of another net', () => {
+    const { pads, traces } = p.board;
+    const walk = (t: (typeof traces)[number]) => t.pts.slice(1).flatMap((b, i) => {
+      const a = t.pts[i];
+      const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.2));
+      return Array.from({ length: n + 1 }, (_, k) => ({ x: a.x + ((b.x - a.x) * k) / n, z: a.z + ((b.z - a.z) * k) / n }));
+    });
+    const points = traces.map(walk);
+    traces.forEach((t, i) => {
+      for (const pad of pads) {
+        if (pad.net === t.net || (pad.kind !== 'tht' && pad.side !== t.side)) continue;
+        const gap = Math.min(...points[i].map((q) => (pad.shape === 'round' ? Math.hypot(q.x - pad.x, q.z - pad.z) - pad.w / 2
+          : Math.hypot(Math.max(0, Math.abs(q.x - pad.x) - pad.w / 2), Math.max(0, Math.abs(q.z - pad.z) - pad.h / 2))))) - t.width / 2;
+        expect(gap, `${t.net} to ${pad.id}`).toBeGreaterThan(0.1);
+      }
+      traces.forEach((u, j) => {
+        if (j <= i || u.net === t.net || u.side !== t.side) return;
+        const gap = Math.min(...points[i].map((q) => Math.min(...points[j].map((r) => Math.hypot(q.x - r.x, q.z - r.z))))) - (t.width + u.width) / 2;
+        expect(gap, `${t.net} to ${u.net}`).toBeGreaterThan(0.1);
+      });
+    });
+  });
+  it('has test points for supply and ground, and a schematic that names every part', () => {
+    expect(p.board.probes.some((x) => x.net === 'GND')).toBe(true);
+    expect(p.board.probes.some((x) => ['5V', 'VBUS'].includes(x.net))).toBe(true);
+    expect(p.schematic).toMatch(/^<svg viewBox="0 0 \d+ \d+"[^>]*currentColor/);
+    expect(p.schematic).not.toMatch(/NaN|undefined/);
+    for (const s of p.board.slots) expect(p.schematic, s.ref).toMatch(new RegExp(`>${s.ref}[ <]`));
+    expect(p.schematic).toContain('>?<');
+  });
+  it('uses only known coach conditions, each once', () => {
+    const known = ['start-solder', 'tip-dirty', 'first-contact', 'both-hot', 'first-feed', 'fed-tip', 'first-lift', 'first-freeze', 'first-bad-joint',
+      'placed-all', 'flipped', 'first-inspect', 'before-power', 'power-fail', 'power-ok', 'plane-pad', 'close-pads'];
+    for (const c of p.coach) expect(known).toContain(c.when);
+    expect(new Set(p.coach.map((c) => c.when)).size).toBe(p.coach.length);
+    expect(new Set(p.coach.map((c) => c.id)).size).toBe(p.coach.length);
+  });
+  it.each([1, 2, 3])('the bot makes every joint good (seed %i)', (seed) => {
+    const parts = p.board.slots.map((s) => ({ placed: { ref: s.ref, partId: s.answer, flipped: false }, type: getPart(s.answer) }));
+    const w = createWorld({ board: p.board, alloy: p.alloy, seed, parts });
+    const bad = solderAll(w).filter((r) => r.grade !== 'good').map((r) => `${r.id} ${r.score} ${r.cause}`);
+    expect(bad).toEqual([]);
+    expect(w.bridges).toEqual([]);
+    expect(Object.keys(w.partHeat).filter((r) => w.partHeat[r].damaged)).toEqual([]);
+  });
+  it('an empty board fails with a symptom and does not throw', () => {
+    const r = run(p, { parts: Object.fromEntries(p.board.slots.map((s) => [s.ref, null])) });
+    expect(r.works).toBe(false);
+    expect(r.symptoms.length).toBeGreaterThan(0);
+  });
+  it('no single fault throws, and each result agrees with itself', () => {
+    const cases: Change[] = [
+      ...p.board.pads.map((x) => ({ open: [x.id] })),
+      ...p.board.slots.flatMap((s): Change[] => [{ parts: { [s.ref]: null } }, { flip: [s.ref] }, { damaged: [s.ref] },
+        ...Object.values(PARTS).filter((t) => fits(t, s)).map((t) => ({ parts: { [s.ref]: t.id } }))]),
+      ...p.board.pads.flatMap((a, i) => p.board.pads.slice(i + 1).map((b) => ({ bridges: [[a.id, b.id]] as [string, string][] }))),
+    ];
+    for (const c of cases) {
+      const r = run(p, c);
+      const name = JSON.stringify(c);
+      expect(r.works, name).toBe(r.symptoms.length === 0);
+      expect(r.summary !== '', name).toBe(r.works);
+      expect(r.supply.ma, name).toBeLessThanOrEqual(p.supply.limitMa);
+      for (const s of r.symptoms) {
+        expect(`${s.text} ${s.area} ${s.cause}`, name).not.toMatch(/undefined|NaN|null|Infinity|!/);
+        for (const ref of s.refs) expect(!!slot(ref) || p.board.pads.some((x) => x.id === ref), `${name} ${ref}`).toBe(true);
+      }
+      if (r.works) expect(r.outputs.every((o) => (o.kind === 'text' || o.kind === 'wave' ? o.ok : true)), name).toBe(true);
+    }
+  });
+});
+
+describe('project 4: fan switch', () => {
+  const p = switchProject;
+  const go = (c?: Change) => run(p, c);
+  it('works: the fan follows S1', () => {
+    const r = go();
+    expect(r).toMatchObject({ works: true, supply: { volts: 5, ma: 150, limited: false } });
+    expect(out(r, 'motor')).toMatchObject({ on: true, ref: 'J2' });
+    expect([text(r, 'S1 at ON')?.value, text(r, 'S1 at OFF')?.value, text(r, 'S1 between its positions')?.value]).toEqual(['the fan turns', 'the fan stops', 'the fan stops']);
+  });
+  it('the source, the pull-down and both supply grounds are on the plane', () => {
+    expect(p.board.pads.filter((x) => x.plane).map((x) => x.id).sort()).toEqual(['J1.2', 'J3.2', 'Q1.3', 'R2.2']);
+    expect(p.board.solderSide).toBe('bottom');
+  });
+  it('a MOSFET that is not logic level only just moves the fan', () => {
+    const r = go({ parts: { Q1: 'mos-irf540n-to220' } });
+    broken(r, /IRF540N.*10 V.*3\.3 V/);
+    expect(out(r, 'motor')?.on === true && r.supply.ma >= 150).toBe(false);
+    expect(seen(r)).toMatch(/only just moves/);
+  });
+  it('a reversed diode puts the supply in current limit', () => {
+    const r = go({ flip: ['D1'] });
+    broken(r, /D1 is the wrong way round/);
+    expect(r.supply).toEqual({ volts: 5, ma: 500, limited: true });
+    expect(out(r, 'motor')?.on).toBe(false);
+    expect(text(r, 'D1')?.value).toBe('gets hot');
+    expect(out(r, 'smoke')).toBeUndefined();
+  });
+  it('a reversed small diode smokes', () => {
+    expect(out(go({ flip: ['D1'], parts: { D1: 'dio-1n4148-axial' } }), 'smoke')?.ref).toBe('D1');
+  });
+  it('a missing diode gives a voltage peak', () => broken(go({ parts: { D1: null } }), /D1 is missing/));
+  it('the small diode works with a note', () => {
+    const r = go({ parts: { D1: 'dio-1n4148-axial' } });
+    expect(r.works).toBe(true);
+    expect(r.summary).toMatch(/only 200 mA/);
+  });
+  it('an open pull-down joint makes the fan random between the switch positions', () => {
+    const states = Array.from({ length: 12 }, (_, seed) => {
+      const r = go({ open: ['R2.2'], seed });
+      broken(r, /R2 pad 2 does not conduct/);
+      expect(text(r, 'S1 at ON')?.ok).toBe(true);
+      expect(text(r, 'S1 at OFF')?.ok).toBe(true);
+      return text(r, 'S1 between its positions')!.value;
+    });
+    expect(new Set(states).size).toBe(2);
+    expect(go({ open: ['R2.2'], seed: 3 })).toEqual(go({ open: ['R2.2'], seed: 3 }));
+  });
+  it.each(['Q1.3', 'J1.2'])('a cold ground joint at %s leaves the fan off', (pad) => {
+    const r = go({ open: [pad] });
+    broken(r, new RegExp(`${pad.replace('.', ' pad ')} does not conduct`));
+    expect(out(r, 'motor')?.on).toBe(false);
+  });
+  it('the 3.3 V supply needs its ground joint too', () => {
+    const r = go({ open: ['J3.2'] });
+    broken(r, /J3 pad 2/);
+    expect(out(r, 'motor')?.on).toBe(false);
+  });
+  it('a MOSFET that is turned round leaves the fan off', () => broken(go({ flip: ['Q1'] }), /Q1 is the wrong way round/));
+  it('swapped R1 and R2 give too little gate voltage', () => broken(go({ parts: { R1: 'res-10k-axial', R2: 'res-100r-axial' } }), /gate gets only 0\.0 V/));
+  it('two equal resistors give half of the signal', () => broken(go({ parts: { R1: 'res-10k-axial' } }), /gate gets only 1\.6|gate gets only 1\.7/));
+  it('drain to source bridge: the fan never stops', () => {
+    const r = go({ bridges: [['Q1.2', 'Q1.3']] });
+    broken(r, /drain of Q1 to ground/);
+    expect(text(r, 'S1 at OFF')?.ok).toBe(false);
+  });
+  it('bridges at S1 load the 3.3 V supply', () => {
+    const high = go({ bridges: [['S1.1', 'S1.2']] });
+    broken(high, /middle pin of S1/);
+    expect([text(high, 'S1 at OFF')?.ok, text(high, 'S1 between its positions')?.ok]).toEqual([true, false]);
+    broken(go({ bridges: [['S1.2', 'S1.3']] }), /signal to ground/);
+  });
+  it('gate to drain bridge: the fan turns slowly all the time', () => broken(go({ bridges: [['Q1.1', 'Q1.2']] }), /gate and the drain/));
+  it('an open joint that this test does not need is named in the summary', () => {
+    const r = go({ open: ['S1.3'] });
+    expect(r.works).toBe(true);
+    expect(r.summary).toMatch(/does not conduct.*S1 pad 3/);
+  });
+  it('a supply bridge gives current limit', () => {
+    const r = go({ bridges: [['J1.1', 'J1.2']] });
+    broken(r, /5 V to ground/);
+    expect(r.supply.limited).toBe(true);
+  });
+  it('resistors, terminals and the switch work either way round', () => expect(go({ flip: ['R1', 'R2', 'S1', 'J1', 'J2', 'J3'] }).works).toBe(true));
+  it('a weak joint works at first and the summary names it', () => {
+    const r = go({ weak: ['Q1.3'] });
+    expect(r.works).toBe(true);
+    expect(r.summary).toMatch(/weak.*Q1 pad 3/);
+  });
+});
+
+describe('project 6: temperature sensor', () => {
+  const p = sensorProject;
+  const go = (c?: Change) => run(p, c);
+  it('works: rail, LED and address', () => {
+    const r = go();
+    expect(r.works).toBe(true);
+    expect(text(r, '3.3 V rail')).toMatchObject({ value: '3.3 V', ok: true });
+    expect(text(r, 'I2C address')).toMatchObject({ value: '0x48 found', ok: true });
+    expect(out(r, 'led')).toMatchObject({ on: true });
+    expect(r.supply.ma).toBeCloseTo(4.8, 1);
+  });
+  it('the 1.8 V regulator gives a 1.8 V rail and no sensor answer', () => {
+    const r = go({ parts: { U1: 'reg-1v8-sot23' } });
+    broken(r, /A18/);
+    expect(text(r, '3.3 V rail')).toMatchObject({ value: '1.8 V', ok: false });
+    expect(text(r, 'I2C address')?.ok).toBe(false);
+    expect(out(r, 'led')?.on).toBe(false);
+  });
+  it.each([['R1', 'SDA'], ['R2', 'SCL']])('a missing pull-up %s gives no answer', (ref, net) => {
+    const r = go({ parts: { [ref]: null } });
+    broken(r, new RegExp(`Nothing pulls ${net}`));
+    expect(text(r, 'I2C address')?.value).toBe('none found');
+    expect(out(r, 'led')?.on).toBe(true);
+  });
+  it('a pull-up that is too weak or too strong gives no answer', () => {
+    broken(go({ parts: { R1: 'res-47k-0805' } }), /too weak/);
+    broken(go({ parts: { R2: 'res-330r-0805' } }), /too strong/);
+    expect(go({ parts: { R1: 'res-10k-0805' } }).works).toBe(true);
+  });
+  it('a bridge between regulator pins 1 and 2 shorts the rail', () => {
+    const r = go({ bridges: [['U1.1', 'U1.2']] });
+    broken(r, /3\.3 V copper to ground/);
+    expect(r.supply).toEqual({ volts: 5, ma: 100, limited: true });
+    expect(text(r, '3.3 V rail')?.value).toBe('0 V');
+  });
+  it('a bridge from input to output puts 5 V on the rail', () => {
+    const r = go({ bridges: [['U1.2', 'U1.3']] });
+    broken(r, /input and the output of U1/);
+    expect(text(r, '3.3 V rail')?.value).toBe('5.0 V');
+  });
+  it('a reversed LED stays dark while the sensor answers', () => {
+    const r = go({ flip: ['D1'] });
+    broken(r, /D1 is the wrong way round/);
+    expect(out(r, 'led')?.on).toBe(false);
+    expect(text(r, 'I2C address')?.ok).toBe(true);
+  });
+  it('LED current follows R3', () => {
+    expect(out(go({ parts: { R3: 'res-1k-0805' } }), 'led')!.brightness).toBeLessThan(out(go(), 'led')!.brightness);
+    broken(go({ parts: { R3: 'res-4k7-0805' } }), /0\.26 mA/);
+  });
+  it('a 100 nF output capacitor leaves the rail unsteady', () => broken(go({ parts: { C2: 'cap-100n-0805' } }), /C2 is 100 nF/));
+  it('a turned regulator is destroyed', () => {
+    const r = go({ flip: ['U1'] });
+    broken(r, /U1 is the wrong way round/);
+    expect(out(r, 'smoke')?.ref).toBe('U1');
+    expect(r.supply.limited).toBe(true);
+  });
+  it('a bridge from SDA to SCL and an open sensor joint give no answer', () => {
+    broken(go({ bridges: [['U2.3', 'U2.4']] }), /two signal wires/);
+    broken(go({ open: ['U2.2'] }), /U2 pad 2 does not conduct/);
+    broken(go({ flip: ['U2'] }), /U2 is the wrong way round/);
+  });
+  it('two separate faults give two symptoms', () => expect(go({ flip: ['D1'], parts: { R1: null } }).symptoms).toHaveLength(2));
+});
+
+describe('project 7: ring', () => {
+  const p = ringProject;
+  const go = (c?: Change) => run(p, c);
+  it('works: rail, charge current, address, radio and pulse', () => {
+    const r = go();
+    expect(r.works).toBe(true);
+    expect(text(r, '3.3 V rail')?.value).toBe('3.3 V');
+    expect(text(r, 'Charge current')).toMatchObject({ value: '30 mA', ok: true });
+    expect(text(r, 'I2C address of the pulse sensor')?.value).toBe('0x57 found');
+    expect(out(r, 'radio')).toMatchObject({ advertising: true, name: 'ring-dev' });
+    const wave = out(r, 'wave')!;
+    expect(wave.ok).toBe(true);
+    expect(wave.bpm).toBeGreaterThanOrEqual(60);
+    expect(wave.bpm).toBeLessThanOrEqual(80);
+    expect(r.summary).toMatch(/plugs into J1 last/);
+    expect(r.summary).toMatch(/Never solder a battery/);
+  });
+  it('the board and the story say that a real ring is smaller', () => {
+    const silk = p.board.silk.map((s) => (s.kind === 'text' ? s.text : '')).join(' ');
+    expect(silk).toMatch(/DEVELOPMENT VERSION.*SEVERAL TIMES RING SIZE/);
+    expect(p.story).toMatch(/smaller.*flexible board.*machine/);
+    expect([p.board.w, p.board.h, p.board.solderSide]).toEqual([46, 30, 'top']);
+  });
+  it('the 2 kΩ resistor sets 500 mA, which is unsafe', () => {
+    const r = go({ parts: { R1: 'res-2k-0805' } });
+    broken(r, /asks for 500 mA/);
+    expect(seen(r)).toMatch(/more than ten times its limit of 40 mA\. Do not connect the battery/);
+    expect(text(r, 'Charge current')).toMatchObject({ value: '500 mA', ok: false });
+    expect(out(r, 'radio')?.advertising).toBe(true);
+  });
+  it.each([['res-27k-0805', '37 mA'], ['res-33k-0805', '30 mA'], ['res-47k-0805', '21 mA']])('%s is a safe value: %s', (id, value) => {
+    const r = go({ parts: { R1: id } });
+    expect(r.works).toBe(true);
+    expect(text(r, 'Charge current')?.value).toBe(value);
+  });
+  it('10 kΩ is still too much current', () => {
+    const r = go({ parts: { R1: 'res-10k-0805' } });
+    broken(r, /asks for 100 mA/);
+    expect(seen(r)).toMatch(/about 3 times/);
+  });
+  it('100 kΩ works but charges slowly', () => {
+    const r = go({ parts: { R1: 'res-100k-0805' } });
+    expect(r.works).toBe(true);
+    expect(text(r, 'Charge current')?.value).toBe('10 mA');
+    expect(r.summary).toMatch(/slow.*more than 4 hours/);
+  });
+  it('an open PROG resistor switches the charger off, and the board is dead', () => {
+    const r = go({ open: ['R1.2'] });
+    broken(r, /R1 pad 2 does not conduct/);
+    expect(out(r, 'radio')?.advertising).toBe(false);
+  });
+  it('a short across R1 removes the current limit of the charger', () => broken(go({ bridges: [['R1.1', 'R1.2']] }), /PROG pin to ground/));
+  it('a bridge from PROG to STAT also removes the limit', () => broken(go({ bridges: [['U1.1', 'U1.5']] }), /pads 1 and 5 of U1/));
+  it('a missing input capacitor is a note, and a small charger capacitor is a fault', () => {
+    expect(go({ parts: { C1: null } }).summary).toMatch(/no working capacitor.*C1 is missing/);
+    broken(go({ parts: { C2: 'cap-100n-0805' } }), /C2 is 100 nF/);
+  });
+  it('module bridge SDA to SCL: no sensor answer, but the radio works', () => {
+    const r = go({ bridges: [['M1.3', 'M1.4']] });
+    broken(r, /two signal wires/);
+    expect(out(r, 'radio')?.advertising).toBe(true);
+    expect(out(r, 'wave')?.ok).toBe(false);
+    expect(text(r, 'I2C address of the pulse sensor')?.ok).toBe(false);
+  });
+  it('module bridge VCC to GND: current limit', () => {
+    const r = go({ bridges: [['M1.1', 'M1.2']] });
+    broken(r, /3\.3 V copper to ground/);
+    expect(r.supply).toEqual({ volts: 5, ma: 100, limited: true });
+  });
+  it('module bridge GND to SDA: no sensor answer', () => broken(go({ bridges: [['M1.2', 'M1.3']] }), /SDA to ground/));
+  it('a bridge between unused module pads has no effect, and the summary says so', () => {
+    const r = go({ bridges: [['M1.11', 'M1.12']] });
+    expect(r.works).toBe(true);
+    expect(r.summary).toMatch(/Solder joins two pads/);
+  });
+  it('one ground pad of the module is enough, and with none the radio is silent', () => {
+    expect(go({ open: ['M1.16'] }).works).toBe(true);
+    broken(go({ open: ['M1.2', 'M1.16'] }), /Neither of the two ground pads/);
+  });
+  it('a swapped battery connector is found before a battery is connected', () => {
+    const r = go({ flip: ['J1'] });
+    broken(r, /J1 is the wrong way round/);
+    expect(seen(r)).toMatch(/Do not connect it/);
+  });
+  it('a bridge across the charger puts 5 V on the battery net', () => {
+    const r = go({ bridges: [['U1.3', 'U1.4']] });
+    broken(r, /input and the output of the charger/);
+    expect(seen(r)).toMatch(/Do not connect the battery/);
+  });
+  it('a turned charger or module fails', () => {
+    expect(out(go({ flip: ['U1'] }), 'smoke')?.ref).toBe('U1');
+    broken(go({ flip: ['M1'] }), /M1 is the wrong way round/);
+  });
+  it('the 1.8 V regulator stops the radio and the sensor', () => {
+    const r = go({ parts: { U2: 'reg-1v8-sot23' } });
+    broken(r, /1\.8 V regulator/);
+    expect(out(r, 'radio')?.advertising).toBe(false);
+  });
+  it('a missing pull-up gives no pulse', () => broken(go({ parts: { R3: null } }), /Nothing pulls SCL/));
+});
+
+beforeAll(() => PROJECTS.forEach(soldered));

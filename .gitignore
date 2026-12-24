@@ -3,3 +3,8 @@ dist
 .astro
 .DS_Store
 .claude
+
+.wrangler
+test-results
+playwright-report
+.envrc

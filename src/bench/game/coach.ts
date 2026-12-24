@@ -1,0 +1,103 @@
+/**
+ * Coach steps: short advice at the first moment that it applies.
+ *
+ * A project lists steps with a condition name in `when`. The session calls fire(name) when the
+ * condition is true. Each step shows once, in order of occurrence.
+ *
+ *   placed-all      every slot has a part
+ *   flipped         the solder side came to face the player
+ *   start-solder    the solder phase started
+ *   tip-dirty       the tip is dark with oxide
+ *   first-contact   the tip rests on a joint
+ *   plane-pad       the tip rests on a pad that joins a large copper area
+ *   close-pads      the tip rests on a pad with another pad 1 mm away or less
+ *   both-hot        pad and lead are both above the melting point
+ *   first-feed      the wire melts on a joint
+ *   fed-tip         the wire melts on the tip
+ *   first-lift      the iron went up from a joint
+ *   first-freeze    a joint became solid
+ *   first-bad-joint a joint became solid and has a defect (a long lead does not count)
+ *   first-inspect   the inspect phase started
+ *   before-power    the test phase started
+ *   power-ok        the board works with power on
+ *   power-fail      the board does not work with power on
+ */
+import type { BoardDef, CoachStep, TipState } from '../contract';
+import { padGap } from '../sim/geometry';
+
+export const COACH_CONDITIONS = [
+  'placed-all', 'flipped', 'start-solder', 'tip-dirty', 'first-contact', 'plane-pad', 'close-pads', 'both-hot', 'first-feed',
+  'fed-tip', 'first-lift', 'first-freeze', 'first-bad-joint', 'first-inspect', 'before-power', 'power-ok', 'power-fail',
+] as const;
+export type CoachCondition = (typeof COACH_CONDITIONS)[number];
+
+/** A step leaves the screen after this time, s. */
+export const COACH_SHOW_S = 8;
+/** When several conditions become true in the same moment, each step stays at least this long, s. */
+export const COACH_MIN_S = 2;
+/** Largest free distance between two pads that counts as close, mm. */
+const CLOSE_GAP = 1;
+
+/**
+ * The same oxide limit as the tip card in ui/ironCard.ts, so that the advice agrees with the picture.
+ * A tip without tin does not count: each tip is like that after a wipe, and the advice would be wrong.
+ */
+export function tipIsDirty(tip: TipState): boolean {
+  return tip.oxide > 0.45;
+}
+
+/** Pads that have a neighbour at a free distance of 1 mm or less. */
+export function closePads(board: BoardDef): ReadonlySet<string> {
+  return new Set(board.pads
+    .filter((a) => board.pads.some((b) => b !== a && b.side === a.side && padGap(a, b) <= CLOSE_GAP))
+    .map((p) => p.id));
+}
+
+export interface Coach {
+  readonly current: { id: string; text: string } | null;
+  fire(when: CoachCondition): void;
+  /** A new moment starts, for example a player action. The next step can replace the present one immediately. */
+  moment(): void;
+  tick(dt: number): void;
+  /** The phase changed. Advice that waits is out of date. */
+  newPhase(): void;
+}
+
+export function createCoach(steps: readonly CoachStep[], onShow: (step: { id: string; text: string }) => void): Coach {
+  const fired = new Set<CoachCondition>();
+  let queue: CoachStep[] = [];
+  let current: { id: string; text: string } | null = null;
+  let age = 0;
+  /** The present step appeared in this same moment. */
+  let fresh = false;
+
+  function next(): void {
+    const { id, text } = queue.shift()!;
+    current = { id, text };
+    age = 0;
+    fresh = true;
+    onShow(current);
+  }
+  return {
+    get current() { return current; },
+    fire(when) {
+      if (fired.has(when)) return;
+      fired.add(when);
+      const waiting = queue.length > 0;
+      queue.push(...steps.filter((s) => s.when === when));
+      if (queue.length > 0 && !waiting && (!current || !fresh)) next();
+    },
+    moment() { fresh = false; },
+    tick(dt) {
+      fresh = false;
+      if (!current) return;
+      age += dt;
+      if (queue.length > 0) { if (age >= COACH_MIN_S) next(); }
+      else if (age >= COACH_SHOW_S) current = null;
+    },
+    newPhase() {
+      queue = [];
+      fresh = false;
+    },
+  };
+}

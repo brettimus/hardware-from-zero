@@ -1,0 +1,87 @@
+/** Project 5: a customer's blinker that arrives with three faults. */
+import type { BridgeState, JointState, PlacedPart, ProjectDef } from '../contract';
+import { mulberry32 } from '../sim/circuit';
+import { solderTarget } from '../sim/geometry';
+import { blinkerBoard, blinkerSchematic, evaluateBlinker } from './blinker';
+
+export type RepairFault = 'bridge' | 'cold-joint' | 'reversed-led' | 'reversed-capacitor' | 'starved-joint';
+export const REPAIR_FAULTS: readonly RepairFault[] = ['bridge', 'cold-joint', 'reversed-led', 'reversed-capacitor', 'starved-joint'];
+
+/** Where each soldering fault can be. No place is in two lists, so the faults never overlap. */
+const BRIDGES: [string, string][] = [['XU1.2', 'XU1.3'], ['XU1.6', 'XU1.7'], ['XU1.7', 'XU1.8']];
+const COLD = ['R2.1', 'R3.1', 'R1.2', 'BT1.1'];
+const STARVED = ['R1.1', 'R3.2', 'XU1.4', 'BT1.2'];
+
+/** The three faults for a seed, and the preset that has them. The same seed always gives the same board. */
+export function repairFaults(seed: number): { faults: RepairFault[]; preset: NonNullable<ProjectDef['preset']> } {
+  const rng = mulberry32(seed);
+  const pick = <T>(list: readonly T[]): T => list[Math.floor(rng() * list.length)];
+  const left = [...REPAIR_FAULTS];
+  const faults: RepairFault[] = [];
+  while (faults.length < 3) faults.push(...left.splice(Math.floor(rng() * left.length), 1));
+
+  const joints: Record<string, Partial<JointState>> = {};
+  const target: Record<string, number> = {};
+  for (const pad of blinkerBoard.pads) {
+    target[pad.id] = solderTarget(pad, blinkerBoard.thickness);
+    joints[pad.id] = {
+      solder: target[pad.id] * (0.9 + 0.25 * rng()), phase: 'solid', wetPad: 0.95, wetLead: 0.95, burnt: 0.08, grain: 0.1 + 0.1 * rng(), trimmed: true,
+    };
+  }
+  const bridges: BridgeState[] = [];
+  if (faults.includes('bridge')) {
+    const [a, b] = pick(BRIDGES);
+    for (const id of [a, b]) joints[id].solder = target[id] * 1.5;
+    bridges.push({ a, b, solder: target[a] * 0.4 });
+  }
+  if (faults.includes('cold-joint')) {
+    const id = pick(COLD);
+    Object.assign(joints[id], { wetLead: 0.08, grain: 0.7, peakPadC: 244, peakLeadC: 148 });
+  }
+  if (faults.includes('starved-joint')) {
+    const id = pick(STARVED);
+    joints[id].solder = target[id] * 0.24;
+  }
+  const placed: PlacedPart[] = blinkerBoard.slots.map((s) => ({
+    ref: s.ref, partId: s.answer,
+    flipped: (s.ref === 'D1' && faults.includes('reversed-led')) || (s.ref === 'C1' && faults.includes('reversed-capacitor')),
+  }));
+  return { faults, preset: { placed, joints, bridges } };
+}
+
+export function makeRepairProject(seed: number): ProjectDef {
+  return {
+    id: 'repair', n: 5, title: 'Repair a blinker',
+    tagline: 'A customer built this blinker, and it does not work. It has three faults.',
+    lessons: [
+      'Look and measure before you heat anything.',
+      'Flux and braid remove solder from a joint or a bridge.',
+      'Each time you heat a pad, you can damage it.',
+    ],
+    story: 'A customer soldered this blinker at home. The parts are the correct types, but the board does not work. Find the three faults, and repair only what is wrong.',
+    chapters: [
+      { slug: 'bench-and-safety', label: 'Your bench and safety' },
+      { slug: 'ordering-and-bring-up', label: 'Ordering and first power-on' },
+    ],
+    board: blinkerBoard, alloy: 'sac305',
+    supply: { volts: 9, limitMa: 100, label: '9 V, as from a 9 V battery' },
+    schematic: blinkerSchematic(false), shop: null,
+    preset: repairFaults(seed).preset,
+    tools: ['solder', 'flux', 'braid', 'cutters', 'meter'],
+    tips: ['conical', 'chisel'],
+    help: { heatView: 'replay', freeRetry: false },
+    coach: [
+      { id: 'repair-inspect', when: 'first-inspect', text: 'Look at every joint first. Search for a bridge, a dull gap round a lead, and a joint with too little solder.' },
+      { id: 'repair-start', when: 'start-solder', text: 'Check the direction of D1 and C1 on the top side before you heat anything.' },
+      { id: 'repair-contact', when: 'first-contact', text: 'This joint has old solder with no live flux. Add flux before you heat it.' },
+      { id: 'repair-dirty', when: 'tip-dirty', text: 'The tip is dark with oxide. Wipe it, and then tin it.' },
+      { id: 'repair-bad', when: 'first-bad-joint', text: 'Let the pad cool before you heat it again. Too much heat lifts the pad from the board.' },
+      { id: 'repair-before', when: 'before-power', text: 'A reversed capacitor can smoke. Check C1, and measure from VCC to GND, before you switch the power on.' },
+      { id: 'repair-fail', when: 'power-fail', text: 'Switch the power off. Repair one fault, and then test again.' },
+      { id: 'repair-ok', when: 'power-ok', text: 'The blinker works. Tap the board. A joint with too little solder can still fail.' },
+    ],
+    evaluate: evaluateBlinker,
+  };
+}
+
+export const repairProject: ProjectDef = makeRepairProject(1);
