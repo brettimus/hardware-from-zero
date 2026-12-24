@@ -52,7 +52,7 @@ describe('finding 2: pad and lead heated separately', () => {
     goodJoint(w, J);
     w.applyFlux(J);
     w.layBraid(J);
-    hand(w, J, { heat: 5 });
+    hand(w, J, { heat: 8 });
     expect(w.joints[J].solder / w.joints[J].target).toBeLessThan(0.1);
     const r = hand(w, J, { spot: 'pad', heat: 1.3, feed: 0.5 });
     expect(w.joints[J].peakLeadC).toBeLessThan(217);

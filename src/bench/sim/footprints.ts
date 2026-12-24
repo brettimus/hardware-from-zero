@@ -191,6 +191,8 @@ export interface SlotOptions {
    * or the plus pad of a capacitor, a holder, a wire pair or a battery connector (default 1).
    */
   mark?: 1 | 2;
+  /** Place of the reference text on the top side. Default: the free place nearest to the part. */
+  label?: Pt;
 }
 
 export interface BoardBuilder {
@@ -219,6 +221,7 @@ export function boardBuilder({ w, h, thickness = 1.6, color, solderSide }: Board
   const pads: PadDef[] = [];
   const slots: SlotDef[] = [];
   const marks = new Map<string, 1 | 2>();
+  const labels = new Map<string, Pt>();
   const traces: TraceDef[] = [];
   const silk: SilkDef[] = [];
   const probes: ProbePoint[] = [];
@@ -260,6 +263,7 @@ export function boardBuilder({ w, h, thickness = 1.6, color, solderSide }: Board
       if (solderSide === 'bottom' && fp.pads[0].kind !== 'tht') fail(`${pkg} is a surface-mount package, so the solder side must be 'top'`);
 
       if (o.mark) marks.set(ref, o.mark);
+      if (o.label) labels.set(ref, o.label);
       const turned = slot.rot === 90 || slot.rot === 270;
       fp.pads.forEach((f, i) => {
         const d = rotate({ x: f.dx, z: f.dz }, slot.rot);
@@ -304,7 +308,7 @@ export function boardBuilder({ w, h, thickness = 1.6, color, solderSide }: Board
         pads: pads.map((p) => ({ ...p })),
         slots: slots.map((s) => ({ ...s, pads: [...s.pads] })),
         traces: [...traces, ...routes.traces].map((t) => ({ ...t, pts: t.pts.map((p) => ({ ...p })) })),
-        silk: [...outlines(w, h, slots, pads, marks, silk), ...silk].map((s) => ({ ...s })),
+        silk: [...outlines(w, h, slots, pads, marks, labels, silk), ...silk].map((s) => ({ ...s })),
         probes: probes.map((p) => ({ ...p })),
       };
     },
@@ -377,12 +381,16 @@ function clip(pts: Pt[], pads: PadDef[], w: number, h: number): Pt[][] {
 }
 
 /** Outline, polarity marks and reference text of every soldered slot. Parts sit on the top side, so the print is there too. */
-function outlines(w: number, h: number, slots: SlotDef[], pads: PadDef[], marks: Map<string, 1 | 2>, own: SilkDef[]): SilkDef[] {
+function outlines(w: number, h: number, slots: SlotDef[], pads: PadDef[], marks: Map<string, 1 | 2>, labels: Map<string, Pt>, own: SilkDef[]): SilkDef[] {
   const out: SilkDef[] = [];
   const soldered = slots.filter((s) => s.mount === 'solder');
   /** Places that text must avoid. */
   const busy: Box[] = [...pads.map(boxOf), ...soldered.map((s) => bodyBox(s, 0.2))];
   for (const s of own) if (s.kind === 'text' && s.side === 'top') busy.push(textBox(s.text, s.x, s.z, s.size));
+
+  /** Letter height of a reference, mm. */
+  const refSize = (slot: SlotDef) => (footprint(slot.package, slot.pins).pads[0].kind !== 'tht' ? 1 : 1.3);
+  for (const s of soldered) { const p = labels.get(s.ref); if (p) busy.push(textBox(s.ref, p.x, p.z, refSize(s))); }
 
   for (const slot of soldered) {
     const fp = footprint(slot.package, slot.pins);
@@ -514,8 +522,12 @@ function outlines(w: number, h: number, slots: SlotDef[], pads: PadDef[], marks:
     }
 
     // Reference text: the free place nearest to the part.
-    const smd = fp.pads[0].kind !== 'tht';
-    const size = smd ? 1 : 1.3;
+    const size = refSize(slot);
+    const fixed = labels.get(slot.ref);
+    if (fixed) {
+      out.push({ kind: 'text', side: 'top', x: fixed.x, z: fixed.z, text: slot.ref, size });
+      continue;
+    }
     const b = extent;
     const tw = textBox(slot.ref, 0, 0, size).x1;
     const cx = (b.x0 + b.x1) / 2;

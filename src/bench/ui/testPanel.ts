@@ -1,7 +1,8 @@
 /** Test panel: first the meter, then the power supply. */
 import type { MeterReading, OutputState, SessionView, TestResult } from '../contract';
 import { h, s } from '../../widgets/lib.js';
-import { type Dispatch, type Panel, icon, liveLine, padLabel, section, slotOrder } from './brief';
+import { type Dispatch, type Panel, icon, liveLine, padLabel, reveal, section, slotOrder } from './brief';
+import { openSheet } from './shell';
 
 export function ohmsText(r: MeterReading): string {
   if (!Number.isFinite(r.ohms)) return 'No connection';
@@ -24,9 +25,17 @@ export function outputText(o: OutputState): { name: string; text: string; ok: bo
     case 'smoke': return { name: o.ref, text: 'smoke. Switch the power off', ok: false };
     case 'radio': return { name: `Radio ${o.ref}`, text: o.advertising ? 'sends its name' : 'no signal', ok: o.advertising };
     case 'wave': return { name: `Pulse sensor ${o.ref}`, text: o.ok ? (o.bpm ? `about ${Math.round(o.bpm)} beats per minute` : 'pulse found') : 'no pulse signal', ok: o.ok };
-    case 'text': return { name: o.label, text: o.value, ok: o.ok };
+    // The board has no battery in the test, so this current is a setting and not a measurement.
+    case 'text': return { name: /^charge current$/i.test(o.label) ? 'Charge current setting' : o.label, text: o.value, ok: o.ok };
   }
 }
+
+/**
+ * True when the results are the stages of a first power-on: the supply rail first, and then the parts that it feeds.
+ * Other boards give independent results, for example the fan with the switch at ON and at OFF.
+ */
+const isStaged = (outs: OutputState[]) => outs.some((o) => o.kind === 'text' && /\brail\b/i.test(o.label));
+const isStage = (o: OutputState) => o.kind === 'text' || o.kind === 'radio' || o.kind === 'wave';
 
 /** A drawing of an optical pulse signal: a steep rise, a peak, a small second peak, a slow fall. Flat when there is no signal. */
 function waveform(o: Extract<OutputState, { kind: 'wave' }>): SVGSVGElement {
@@ -63,6 +72,8 @@ export function createTestPanel(root: HTMLElement, dispatch: Dispatch): Panel {
   const drawReading = section(readingEl);
   const drawCheck = section(checkEl);
   const drawPower = section(powerEl);
+  const missingEl: HTMLElement = h('div', { class: 'sbp-block', 'aria-live': 'polite' });
+  const drawMissing = section(missingEl);
   const drawResult = section(resultEl);
   const drawFoot = section(foot);
 
@@ -70,6 +81,7 @@ export function createTestPanel(root: HTMLElement, dispatch: Dispatch): Panel {
   const seen: Record<'a' | 'b', string | null> = { a: null, b: null };
   /** Hint level that the player asked for. One press always reveals one new line. */
   let wanted = 0;
+  let shownOutcome = '';
   let places = new Map<string, Place>();
   let pair: { supply: Place; ground: Place } | null = null;
 
@@ -110,37 +122,58 @@ export function createTestPanel(root: HTMLElement, dispatch: Dispatch): Panel {
       checkEl,
       h('div', { class: 'sbp-fields' }, picker('a', 'Red probe', view, groups), picker('b', 'Black probe', view, groups)),
       h('button', {
-        type: 'button', class: 'btn', 'data-f': 'measure',
+        type: 'button', class: 'btn', 'data-f': 'measure', disabled: true,
         onclick: () => { if (sel.a?.value && sel.b?.value) dispatch({ type: 'probe', a: sel.a.value, b: sel.b.value }); },
       }, 'Measure'),
       readingEl,
     ];
   }
 
+  const toPlace = () => h('button', { type: 'button', class: 'btn', 'data-f': 'parts', onclick: () => dispatch({ type: 'phase', phase: 'place' }) }, 'Change or turn a part');
+
+  /** What the board does. A staged board shows a numbered list, and the stages after the first fault are not reached. */
+  function outputs(outs: OutputState[]): Node[] {
+    const line = (o: OutputState, word: string | null) => {
+      const t = outputText(o);
+      return h('li', {}, h('p', {}, icon(o.kind === 'radio' && t.ok ? 'radio' : t.ok ? 'good' : 'rework'), h('span', {}, h('b', {}, t.name), `: ${t.text}`, word ? h('b', { class: 'sbp-pass' }, word) : null)),
+        o.kind === 'wave' ? waveform(o) : null,
+        o.kind === 'radio' && o.advertising ? h('p', { class: 'sbp-adv' }, `Name on air: ${o.name ?? 'no name'}`) : null);
+    };
+    if (!isStaged(outs)) return [h('ul', { class: 'sbp-outs' }, outs.map((o) => line(o, null)))];
+    const stages = outs.filter(isStage), rest = outs.filter((o) => !isStage(o));
+    const fault = stages.findIndex((o) => !outputText(o).ok);
+    return [
+      h('p', { class: 'sbp-soft' }, 'Read the stages in this order. Repair the first one that fails, and then test again.'),
+      h('ol', { class: 'sbp-outs sbp-stages' }, stages.map((o, i) => (fault >= 0 && i > fault
+        ? h('li', { class: 'sbp-soft' }, h('p', {}, icon('none'), h('span', {}, `${outputText(o).name}: not reached`)))
+        : line(o, i === fault ? 'Fail' : 'Pass')))),
+      rest.length ? h('ul', { class: 'sbp-outs' }, rest.map((o) => line(o, null))) : null,
+    ].filter((n): n is HTMLElement => !!n);
+  }
+
   function results(view: SessionView, r: TestResult): (Node | null)[] {
     const on = view.power.on;
     const level = view.power.hintLevel;
     return [
-      h('h4', {}, on ? 'What the board does' : 'What the board did in the last test'),
-      h('ul', { class: 'sbp-outs' }, r.outputs.map((o) => {
-        const t = outputText(o);
-        return h('li', {}, h('p', {}, icon(o.kind === 'radio' && t.ok ? 'radio' : t.ok ? 'good' : 'rework'), h('span', {}, h('b', {}, t.name), `: ${t.text}`)),
-          o.kind === 'wave' ? waveform(o) : null,
-          o.kind === 'radio' && o.advertising ? h('p', { class: 'sbp-adv' }, `Name on air: ${o.name ?? 'no name'}`) : null);
-      })),
-      r.works ? h('p', { class: 'sbp-verdict sbp-good' }, r.summary) : null,
+      r.works ? h('p', { class: 'sbp-verdict sbp-good', 'data-verdict': true, tabindex: -1 }, r.summary) : null,
       r.symptoms.length
-        ? h('div', { class: 'sbp-verdict sbp-rework' }, r.symptoms.map((q) => h('div', { class: 'sbp-symptom' },
+        ? h('div', { class: 'sbp-verdict sbp-rework', 'data-verdict': true, tabindex: -1, role: 'group', 'aria-label': 'Symptom' }, r.symptoms.map((q) => h('div', { class: 'sbp-symptom' },
           h('p', { class: 'sbp-grade' }, q.text),
           level >= 2 ? h('p', {}, h('b', {}, 'Where to look: '), q.area) : null,
           level >= 3 ? h('p', {}, h('b', {}, 'Cause: '), q.cause) : null)))
         : null,
-      h('div', { class: 'sbp-btns' },
-        r.symptoms.length && level < 3
-          ? h('button', { type: 'button', class: 'btn', 'data-f': 'hint', onclick: () => { wanted = level < 2 ? 2 : 3; dispatch({ type: 'hint' }); } },
-            level < 2 ? 'Hint: where to look' : 'Hint: show the cause')
-          : null,
-        r.works ? null : h('button', { type: 'button', class: 'btn', 'data-f': 'inspect', 'data-next': true, onclick: () => dispatch({ type: 'phase', phase: 'inspect' }) }, 'Back to inspection')),
+      r.symptoms.length
+        ? h('div', { class: 'sbp-btns' },
+          level < 3
+            ? h('button', { type: 'button', class: 'btn', 'data-f': 'hint', onclick: () => { wanted = level < 2 ? 2 : 3; dispatch({ type: 'hint' }); } },
+              level < 2 ? 'Hint: where to look' : 'Hint: show the cause')
+            : null,
+          toPlace(),
+          h('button', { type: 'button', class: 'btn', 'data-f': 'solder', onclick: () => dispatch({ type: 'phase', phase: 'solder' }) }, 'Back to soldering'))
+        : null,
+      h('h4', {}, on ? 'What the board does' : 'What the board did in the last test'),
+      ...outputs(r.outputs),
+      r.works ? null : h('p', { class: 'sbp-soft' }, 'The board does not work yet. You can repair it, or finish with fewer stars.'),
     ];
   }
 
@@ -163,9 +196,9 @@ export function createTestPanel(root: HTMLElement, dispatch: Dispatch): Panel {
     drawCheck(JSON.stringify([view.project.id, short, checked]), () => (pair ? [
       h('div', { class: `sbp-check${short ? ' sbp-short' : ''}` },
         icon(short ? 'rework' : checked ? 'good' : 'flag'),
-        h('p', {}, h('b', {}, `${pair.supply.net} to ${pair.ground.net} must not beep. `),
+        h('p', {}, h('b', {}, `${pair.supply.label} to ${pair.ground.label} must not keep beeping. `),
           short ? 'It beeps now. This is a short circuit. Find the bridge before you use power.'
-            : checked ? 'You did this check.' : 'A beep here means a short circuit.'),
+            : checked ? 'You did this check.' : 'A beep that continues means a short circuit. On a real board, one short beep can be a capacitor that charges.'),
         h('button', {
           type: 'button', class: 'sbp-small', 'data-f': 'pair', 'aria-label': `Set the probes to ${pair.supply.label} and ${pair.ground.label}`,
           onclick: () => {
@@ -184,6 +217,12 @@ export function createTestPanel(root: HTMLElement, dispatch: Dispatch): Panel {
       h('p', {}, reading.note),
     ] : [h('p', { class: 'sbp-soft' }, 'No reading yet.')]));
 
+    // A chip that goes into a socket comes last. The session does not switch the power on without it, and its prompt says why.
+    const missing = slotOrder(view).filter((x) => !view.placed[x.ref]);
+    const why = !missing.length ? '' : missing.some((x) => view.prompt.includes(x.ref)) ? view.prompt
+      : `${missing.map((x) => x.ref).join(', ')}: this place is empty. Push the part into its socket before you switch the power on.`;
+    drawMissing(why, () => (why ? [h('div', { class: 'sbp-row sbp-missing' }, h('p', {}, why))] : []));
+
     const { on, result } = view.power;
     if (!result) wanted = 0;
     const limited = on && !!result?.supply.limited;
@@ -192,27 +231,41 @@ export function createTestPanel(root: HTMLElement, dispatch: Dispatch): Panel {
     drawPower(JSON.stringify([view.project.id, on, volts, ma, limited]), () => [
       h('h3', {}, 'Step 2: power'),
       h('p', { class: 'sbp-soft' }, `${view.project.supply.label.replace(/\.$/, '')}. The supply gives at most ${view.project.supply.limitMa} mA.`),
+      missingEl,
       h('div', { class: 'sbp-supply' },
         h('dl', {},
           h('div', {}, h('dt', {}, 'Voltage'), h('dd', {}, volts.toFixed(2), h('small', {}, ' V'))),
           h('div', {}, h('dt', {}, 'Current'), h('dd', {}, ma < 10 && ma > 0 ? ma.toFixed(1) : String(Math.round(ma)), h('small', {}, ' mA')))),
         h('p', { class: limited ? 'sbp-flag sbp-on' : 'sbp-flag' }, icon(limited ? 'flag' : 'none'), limited ? 'Current limit reached' : on ? 'Below the current limit' : 'Power is off')),
-      h('div', { class: 'sbp-btns' },
-        h('button', { type: 'button', 'data-f': 'power', class: on ? 'btn' : 'btn main', onclick: () => dispatch({ type: 'power', on: !on }) }, on ? 'Power off' : 'Power on'),
-        h('button', { type: 'button', 'data-f': 'tap', class: 'btn', disabled: !on, onclick: () => dispatch({ type: 'tap' }) }, 'Tap the board')),
-      h('p', { class: 'sbp-soft' }, 'A tap shakes the board. A weak joint can fail when you do this.'),
+      on ? h('p', { class: 'sbp-soft' }, 'A tap shakes the board. A weak joint can fail when you do this.')
+        : h('p', { class: 'sbp-soft' }, 'Switch the power on once before you finish.'),
       resultEl,
     ]);
     drawResult(JSON.stringify([on, result, view.power.hintLevel]), () => (result ? results(view, result) : []));
+    // The result is below the supply. Show it, and let the keyboard go on from there.
+    const outcome = on && result ? JSON.stringify([result.works, result.symptoms.map((q) => q.text)]) : '';
+    if (outcome !== shownOutcome) {
+      shownOutcome = outcome;
+      const verdict = resultEl.querySelector<HTMLElement>('[data-verdict]');
+      if (outcome && verdict) {
+        openSheet(el);
+        if (el.contains(document.activeElement)) verdict.focus({ preventScroll: true });
+        const next = verdict.nextElementSibling;
+        if (next instanceof HTMLElement && next.matches('.sbp-btns')) reveal(next);
+        reveal(verdict);
+      }
+    }
     if (result) {
       live.set([on ? 'Power is on.' : 'Power is off.', ...(on ? result.outputs.map((o) => { const t = outputText(o); return `${t.name}: ${t.text}.`; }) : []),
         ...(on && limited ? ['The supply is in current limit.'] : []), ...(on ? result.symptoms.map((q) => q.text) : [])].join(' '));
     } else live.set('');
 
-    drawFoot(JSON.stringify([!!result, !!result?.works]), () => [
+    drawFoot(JSON.stringify([on, !!result, !!result?.works, !!why]), () => [
+      h('button', { type: 'button', 'data-f': 'power', class: on || why ? 'btn' : 'btn main', onclick: () => dispatch({ type: 'power', on: !on }) }, on ? 'Power off' : 'Power on'),
+      // With a symptom, the same button stands below the symptom.
+      why && !result?.symptoms.length ? toPlace() : null,
+      on ? h('button', { type: 'button', 'data-f': 'tap', class: 'btn', onclick: () => dispatch({ type: 'tap' }) }, 'Tap the board') : null,
       h('button', { type: 'button', 'data-f': 'finish', class: result?.works ? 'btn main' : 'btn', disabled: !result, onclick: () => dispatch({ type: 'finish' }) }, 'Finish'),
-      !result ? h('p', { class: 'sbp-soft' }, 'Switch the power on once before you finish.')
-        : !result.works ? h('p', { class: 'sbp-soft' }, 'The board does not work yet. You can repair it, or finish with fewer stars.') : null,
     ]);
 
     // Hint level 1 only repeats the symptom, which is already on screen. Go on to the level with a new line.

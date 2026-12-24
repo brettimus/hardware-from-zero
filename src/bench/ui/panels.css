@@ -21,7 +21,8 @@
 .sbp .btn { min-height: 2.75rem; }
 .sbp button:disabled { opacity: 0.55; cursor: default; }
 .sbp-btns { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-.sbp-foot { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; border-top: 1px solid var(--line); padding-top: 0.9rem; }
+/* The main action is always visible. */
+.sbp > .sbp-foot { position: sticky; bottom: 0; z-index: 2; margin: auto -1.2rem 0; padding: 0.7rem 1.2rem; display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; background: var(--paper); border-top: 1.5px solid var(--ink); }
 .sbp-foot > p { flex: 1 1 100%; }
 
 .sbp-ico { flex: none; width: 1.05em; height: 1.05em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -66,7 +67,7 @@
 .sbp-slots button { scroll-margin: 5rem 0 1rem; }
 .sbp-slot-main { display: grid; gap: 0.1rem; }
 .sbp-want { font-size: 0.95rem; }
-.sbp-in { display: flex; align-items: center; gap: 0.3rem; font-size: 0.95rem; font-weight: 600; }
+.sbp-in { display: flex; flex-wrap: wrap; align-items: center; gap: 0.1rem 0.3rem; font-size: 0.95rem; font-weight: 600; }
 .sbp-in.sbp-soft { font-weight: 400; font-size: 0.92rem; }
 .sbp-filled .sbp-want { color: var(--soft); }
 .sbp-slot-btns { display: flex; gap: 0.35rem; }
@@ -86,6 +87,7 @@
 .sbp-joints { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.4rem, 1fr)); gap: 0.4rem; }
 .sbp-joint { width: 100%; min-height: 3.1rem; padding: 0.3rem 0.5rem; text-align: left; line-height: 1.25; font-size: 0.92rem; background: var(--paper); border: 1.5px solid var(--line); border-radius: 6px; }
 .sbp-joint > span { display: flex; align-items: center; gap: 0.25rem; }
+.sbp-joint > .sbp-later { font-size: 0.85rem; white-space: nowrap; letter-spacing: -0.01em; color: var(--soft); }
 .sbp-joint:hover { border-color: var(--mat); }
 .sbp-word { font-weight: 650; }
 .sbp-joint.sbp-rework { border-color: var(--bad); }
@@ -95,6 +97,8 @@
 .sbp-detail { display: grid; gap: 0.7rem; border: 2px solid var(--ink); border-radius: 6px; padding: 0.8rem; scroll-margin: 1rem; }
 .sbp-detail > * { min-width: 0; }
 .sbp-verdict { display: grid; gap: 0.35rem; border-left: 4px solid var(--soft); padding: 0.1rem 0 0.1rem 0.75rem; }
+.sbp-verdict:focus { outline: none; }
+.sbp-verdict:focus-visible { outline: 3px solid var(--mat); outline-offset: 3px; }
 .sbp-verdict.sbp-good { border-color: var(--good); }
 .sbp-verdict.sbp-rework { border-color: var(--bad); }
 .sbp-grade { display: flex; align-items: center; gap: 0.35rem; font-weight: 700; font-size: 1.08rem; }
@@ -147,6 +151,14 @@
 .sbp-outs { display: grid; gap: 0.4rem; }
 .sbp-outs p { display: flex; gap: 0.4rem; }
 .sbp-outs .sbp-ico { margin-top: 0.2rem; }
+.sbp-stages { list-style: none; margin: 0; padding: 0; counter-reset: stage; }
+.sbp-stages > li { counter-increment: stage; display: grid; grid-template-columns: 1.4rem minmax(0, 1fr); }
+.sbp-stages > li::before { content: counter(stage) '.'; font-weight: 650; font-variant-numeric: tabular-nums; }
+.sbp-stages > li > * { grid-column: 2; }
+.sbp-pass::before { content: '. '; }
+.sbp-missing { background: var(--yellow); color: #1a1b3a; }
+.sbp-missing .btn { color: inherit; border-color: currentColor; }
+.sbp-missing .btn:hover { background: #ffffff66; }
 .sbp-wave { display: block; width: 100%; height: auto; margin-top: 0.4rem; background: var(--panel); border-radius: 4px; }
 .sbp-wave path { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
 .sbp-adv { font-family: var(--code); font-size: 0.92rem; background: var(--panel); border-radius: 4px; padding: 0.45rem 0.7rem; margin-top: 0.4rem; }
@@ -165,5 +177,6 @@
 .sbp-habits li { display: grid; grid-template-columns: 5.6rem 1fr; gap: 0.6rem; padding: 0.5rem 0; border-bottom: 1px solid var(--line); font-size: 0.95rem; line-height: 1.35; }
 .sbp-habits p { color: var(--soft); }
 .sbp-state { display: flex; align-items: center; gap: 0.3rem; align-self: start; font-weight: 600; }
-.sbp-unseen .sbp-state { color: var(--soft); font-weight: 400; }
+.sbp-unseen summary { min-height: 2.75rem; padding-block: 0.6rem; cursor: pointer; font-weight: 600; }
+.sbp-unseen li { grid-template-columns: 1fr; }
 @media (forced-colors: active) { .sbp-joint[aria-pressed='true'], .sbp-part[aria-pressed='true'] { outline: 3px solid Highlight; } }

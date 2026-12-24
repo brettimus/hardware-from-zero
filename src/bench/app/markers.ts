@@ -1,45 +1,134 @@
-/** DOM marks over the canvas: joints that still need solder, the keyboard selection, and the live temperatures beside the joint. */
-import type { ISession, SessionView } from '../contract';
+/**
+ * DOM marks over the canvas: joints that still need solder, the keyboard selection, the place where the tip or the wire
+ * will touch, the live temperatures beside the joint, and the places for a picked part.
+ */
+import type { ISession, PadDef, Pt, SessionView } from '../contract';
 import { LIQUIDUS } from '../contract';
 import type { Stage } from '../render/api';
+import { jointFocusPoint } from '../render/focus';
+import { contactPreview, padDistance } from '../sim/geometry';
+import type { Shell } from '../ui/shell';
 import { el, setAttr, setHidden, setText } from '../ui/shell';
+import { slotBox, wireAt } from './contact';
 import type { Framing } from './framing';
+import { jointName } from './words';
 
-export interface Markers { update(view: SessionView, o: { keys: boolean; heat: boolean }): void; destroy(): void }
+export interface MarkerInput {
+  keys: boolean;
+  /** Live temperatures are on. */
+  heat: boolean;
+  /** The last input was a finger. It covers the area below the joint. */
+  touch: boolean;
+  /** Places for the picked part, and a place under the pointer where it does not fit. */
+  slots: { fit: string[]; bad: string | null };
+}
+/** A place in canvas pixels. */
+interface Pt2 { x: number; y: number }
+export interface Markers { update(view: SessionView, o: MarkerInput): void; destroy(): void }
 
-export function createMarkers(stage: Stage, framing: Framing, session: ISession): Markers {
+/** Two half rings: the left one is the pad, the right one is the lead. */
+const RING = '<svg viewBox="-16 -16 32 32" aria-hidden="true"><path class="sba-arc-back" d="M-2.5 -11.7A12 12 0 0 0 -2.5 11.7M2.5 -11.7A12 12 0 0 1 2.5 11.7"/><path data-half="pad" d="M-2.5 -11.7A12 12 0 0 0 -2.5 11.7"/><path data-half="lead" d="M2.5 -11.7A12 12 0 0 1 2.5 11.7"/><circle r="2.2"/></svg>';
+const WIRE = '<svg viewBox="-16 -16 32 32" aria-hidden="true"><path d="M0 -9L9 0L0 9L-9 0Z"/><circle r="2"/></svg>';
+
+export function createMarkers(stage: Stage, framing: Framing, session: ISession, shell: Shell): Markers {
   const { board } = session.view().project;
   const canvas = stage.renderer.domElement;
   const layer = el('div', { class: 'sba-marks', 'aria-hidden': 'true' });
   canvas.after(layer);
+  /** The visible joint of each pad. On a surface pad it is not at the pad centre. */
+  const joints = new Map(board.pads.map((p) => [p.id, jointFocusPoint(board, p.id)]));
   const rings = new Map(board.pads.map((p) => {
     const n = el('span', { class: 'sba-ring', hidden: true });
     layer.append(n);
     return [p.id, n] as const;
   }));
+  const places = new Map(board.slots.map((s) => {
+    const label = el('span', { class: 'sba-slot-name' });
+    const n = el('span', { class: 'sba-slot', hidden: true }, label);
+    layer.append(n);
+    return [s.ref, { n, label, box: slotBox(board, s) }] as const;
+  }));
   const pick = el('span', { class: 'sba-pick', hidden: true });
   const row = (name: string) => { const v = el('b'); return { v, n: el('span', { class: 'sba-temp-row' }, name, v) }; };
   const pad = row('Pad '), lead = row('Lead ');
   const temp = el('div', { class: 'sba-temp', hidden: true }, pad.n, lead.n);
-  layer.append(pick, temp);
+
+  const land = el('span', { class: 'sba-land', hidden: true, html: RING });
+  const half = { pad: land.querySelector('[data-half="pad"]')!, lead: land.querySelector('[data-half="lead"]')! };
+  const wire = el('span', { class: 'sba-wire', hidden: true, html: WIRE });
+  const chip = () => el('span', { class: 'sba-chip' });
+  const chips = [chip(), chip()];
+  const tag = el('div', { class: 'sba-tag', hidden: true }, ...chips);
+  layer.append(pick, temp, wire, land, tag);
 
   const put = (n: HTMLElement, x: number, y: number) => {
     const t = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
     if (n.style.transform !== t) n.style.transform = t;
+  };
+  /** The same for a label that is centred at x. It stays inside the canvas. */
+  const putLabel = (n: HTMLElement, x: number, y: number, width: number) => {
+    const half = n.offsetWidth / 2 + 6;
+    put(n, Math.max(half, Math.min(width - half, x)), y);
   };
   const size = (n: HTMLElement, w: number, h: number) => {
     const a = `${Math.round(w)}px`, b = `${Math.round(h)}px`;
     if (n.style.width !== a) n.style.width = a;
     if (n.style.height !== b) n.style.height = b;
   };
+  const setChip = (n: HTMLElement, text: string, on: boolean | null) => {
+    setHidden(n, !text);
+    setText(n, on === null ? text : `${on ? '\u2713' : '\u2715'} ${text}`);
+    setAttr(n, 'data-on', on === null ? null : String(on));
+  };
+
+  /** Mark where the tip or the wire end will touch, and say what it touches in the tag below the joint. */
+  function updateTouch(view: SessionView, c: DOMRect, below: (p: PadDef) => Pt2, keys: boolean): void {
+    const w = view.world!, { iron, feed, tip } = w;
+    let at: Pt | null = null, near: PadDef | undefined;
+    const up = iron.where !== 'down' && view.hand === 'iron';
+    const id = view.selection.joint;
+    if (up) {
+      at = view.aim ?? (keys && id ? session.spotPoint(id, view.selection.spot) : null);
+      if (at && (Math.abs(at.x) > board.w / 2 || Math.abs(at.z) > board.h / 2)) at = null;
+      if (at) {
+        const l = contactPreview(board, at, tip.kind);
+        near = board.pads.find((p) => p.id === l.joint);
+        setAttr(half.pad, 'data-on', l.pad ? '' : null);
+        setAttr(half.lead, 'data-on', l.lead ? '' : null);
+        if (near) { setChip(chips[0], 'pad', l.pad); setChip(chips[1], 'lead', l.lead); }
+        else { setChip(chips[0], 'Bare board', null); setChip(chips[1], '', null); }
+      }
+    } else if (iron.where === 'down' && view.tool === 'solder' && !(feed.active && feed.melting && feed.target === 'joint')) {
+      at = view.aim ?? (keys ? (view.selection.feedTarget === 'tip' ? iron : id ?? iron.joint ? session.feedPoint((id ?? iron.joint)!) : null) : null);
+      // Far from the work the pointer is on its way to something else.
+      if (at && Math.hypot(at.x - iron.x, at.z - iron.z) > 6) at = null;
+      if (at) {
+        const t = wireAt(board, at, iron, tip.kind);
+        near = board.pads.find((p) => p.id === iron.joint);
+        setAttr(wire, 'data-on', t);
+        const other = t === 'other' ? board.pads.reduce((a, b) => (padDistance(b, at!) < padDistance(a, at!) ? b : a)) : null;
+        setChip(chips[0], { joint: 'Wire: joint', tip: 'Wire: iron tip', board: 'Wire: bare board', other: other ? `Wire: ${jointName(other)}, not heated` : '' }[t], t === 'joint');
+        setChip(chips[1], '', null);
+      }
+    }
+    setHidden(land, !(at && up));
+    setHidden(wire, !(at && !up));
+    setHidden(tag, !at);
+    if (!at) return;
+    const q = stage.project(at), x = q.x - c.left, y = q.y - c.top;
+    put(up ? land : wire, x, y);
+    const b = near ? below(near) : { x, y: y + 24 };
+    // The frame of the keyboard selection stands above the label.
+    putLabel(tag, b.x, Math.max(b.y, y + 22) + (keys && up ? 14 : 0), c.width);
+  }
 
   return {
-    update(view, { keys, heat }) {
+    update(view, { keys, heat, touch, slots }) {
       const c = canvas.getBoundingClientRect();
       const w = view.world;
       const right = view.side === board.solderSide;
       const work = view.phase === 'solder' && right && !!w;
-      const near = framing.view !== 'board';
+      const { near } = framing;
       const k = framing.scale;
       for (const p of board.pads) {
         const n = rings.get(p.id)!;
@@ -47,34 +136,59 @@ export function createMarkers(stage: Stage, framing: Framing, session: ISession)
         const show = work && !!j?.hasLead && j.solder <= 0 && w!.iron.joint !== p.id;
         setHidden(n, !show);
         if (!show) continue;
-        const at = stage.project(p);
+        const at = stage.project(p), box = framing.box(p.w, p.h);
         // The ring stands outside the pad, so that it does not cover the place to heat.
         const extra = near ? (p.kind === 'tht' ? 0.34 : 0.14) * k : p.kind === 'tht' ? 5 : 2;
         setAttr(n, 'data-flat', p.kind === 'tht' ? null : '');
-        size(n, Math.max(near ? 15 : 9, p.w * k + extra * 2), Math.max(near ? 13 : 8, p.h * k * 0.78 + extra * 2));
+        size(n, Math.max(near ? 15 : 9, box.w + extra * 2), Math.max(near ? 13 : 8, box.h + extra * 2));
         put(n, at.x - c.left, at.y - c.top);
       }
       const chosen = keys || view.phase === 'inspect' ? board.pads.find((p) => p.id === view.selection.joint) : undefined;
       const showPick = !!chosen && right && (work || view.phase === 'inspect' || view.phase === 'test') && w?.iron.where !== 'down';
       setHidden(pick, !showPick);
       if (showPick && chosen) {
-        const at = stage.project(chosen);
+        const f = joints.get(chosen.id)!, at = stage.project(f), box = framing.box(f.w, f.h);
         const extra = near ? (chosen.kind === 'tht' ? 0.6 : 0.3) * k : chosen.kind === 'tht' ? 11 : 6;
         // Near the board the lead stands above its pad, so the mark is taller at the top.
         const tall = near && chosen.kind === 'tht' ? (view.phase === 'inspect' ? 1.3 : 0.7) * k : 0;
-        size(pick, chosen.w * k + extra * 2, chosen.h * k * 0.78 + extra * 2 + tall);
+        size(pick, box.w + extra * 2, box.h + extra * 2 + tall);
         put(pick, at.x - c.left, at.y - c.top - tall / 2);
       }
-      const hot = work && heat && w!.iron.where === 'down' && w!.iron.joint ? w!.iron.joint : null;
+      const spot = (p: PadDef) => { const f = joints.get(p.id)!, q = stage.project(f); return { x: q.x - c.left, y: q.y - c.top, half: framing.box(f.w, f.h).h / 2 }; };
+      const below = (p: PadDef): Pt2 => { const q = spot(p); return { x: q.x, y: q.y + q.half + (near ? 0.55 * k : 14) }; };
+      if (work) updateTouch(view, c, below, keys);
+      else { setHidden(land, true); setHidden(wire, true); setHidden(tag, true); }
+
+      // One temperature display: the bars beside the board when there is room, and else this label.
+      const bars = shell.right.querySelector('.sb-heat')?.getBoundingClientRect();
+      const barsShow = !!bars?.height && bars.bottom <= c.bottom;
+      const hot = work && heat && !barsShow && w!.iron.where === 'down' && w!.iron.joint ? w!.iron.joint : null;
       setHidden(temp, !hot);
       if (hot && w) {
         const j = w.joints[hot], p = board.pads.find((q) => q.id === hot)!, melt = LIQUIDUS[w.alloy];
-        const at = stage.project(p);
         setText(pad.v, `${Math.round(j.padC)} °C`);
         setText(lead.v, `${Math.round(j.leadC)} °C`);
         setAttr(pad.n, 'data-hot', j.padC >= melt ? '' : null);
         setAttr(lead.n, 'data-hot', j.leadC >= melt ? '' : null);
-        put(temp, at.x - c.left, at.y - c.top + p.h * k * 0.5 + (near ? 0.55 * k : 14));
+        // A finger that feeds covers the joint and the area below it, so the label stands above.
+        const q = spot(p);
+        const y = touch ? Math.max(framing.free.y + 4, q.y - q.half - 1.7 * k - 30) : q.y + q.half + (near ? 0.55 * k : 14) + (tag.hidden ? 0 : 32);
+        putLabel(temp, q.x, y, c.width);
+      }
+
+      for (const [ref, s] of places) {
+        const state = slots.bad === ref ? 'bad' : slots.fit.includes(ref) ? 'fit' : null;
+        const show = view.phase === 'place' && view.side === 'top' && !!state;
+        setHidden(s.n, !show);
+        if (!show) continue;
+        const { x0, x1, z0, z1 } = s.box, a = stage.project({ x: x0 - 1.4, z: z0 - 1.4 }), b = stage.project({ x: x1 + 1.4, z: z1 + 1.4 });
+        const d = stage.project({ x: x0 - 1.4, z: z1 + 1.4 }), e = stage.project({ x: x1 + 1.4, z: z0 - 1.4 });
+        const xs = [a.x, b.x, d.x, e.x], ys = [a.y, b.y, d.y, e.y];
+        const l = Math.min(...xs), r = Math.max(...xs), t = Math.min(...ys), u = Math.max(...ys);
+        setAttr(s.n, 'data-state', state);
+        setText(s.label, state === 'bad' ? `Does not fit at ${ref}` : ref);
+        size(s.n, r - l, u - t);
+        put(s.n, (l + r) / 2 - c.left, (t + u) / 2 - c.top);
       }
     },
     destroy() { layer.remove(); },

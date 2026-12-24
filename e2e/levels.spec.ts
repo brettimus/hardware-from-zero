@@ -111,6 +111,6 @@ test('the safety card shows once, before project 1', async ({ page }) => {
   await ready(page);
   await kits(page).first().getByRole('button', { name: 'Open kit' }).click();
   await page.waitForFunction(() => window.__ready === true && window.__bench.state().screen === 'game');
-  await expect(button(page, 'Place the parts')).toBeVisible();
+  await expect(button(page, 'Go to the board')).toBeVisible();
   await expect(card).toBeHidden();
 });

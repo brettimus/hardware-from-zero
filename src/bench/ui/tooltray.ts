@@ -5,14 +5,14 @@ import { el, gameButton, setAttr, setHidden, svg } from './shell';
 export const TOOL_KEYS: Record<ToolId, string> = { solder: '1', flux: '2', braid: '3', cutters: '4', meter: '5' };
 
 export const TOOL_NAMES: Record<ToolId, string> = {
-  solder: 'Solder', flux: 'Flux pen', braid: 'Braid', cutters: 'Cutters', meter: 'Meter',
+  solder: 'Solder wire', flux: 'Flux pen', braid: 'Braid', cutters: 'Cutters', meter: 'Meter',
 };
 
 const TOOL_USE: Record<ToolId, string> = {
   solder: 'Solder wire. Feed it into the hot joint.',
   flux: 'Flux pen. Flux cleans the metal so that solder can spread.',
   braid: 'Copper braid. Heat it on a joint to remove solder.',
-  cutters: 'Cutters. Cut the long leads after you solder.',
+  cutters: 'Cutters. Hold each long lead while you cut it. Cut the leads after you solder.',
   meter: 'Meter. It beeps when two places are connected.',
 };
 

@@ -19,10 +19,12 @@ import {
   MeshBasicMaterial, MeshStandardMaterial, RepeatWrapping, ShaderChunk, RGBAFormat, LinearFilter, LinearMipmapLinearFilter,
 } from 'three';
 import { AMBIENT_C, LIQUIDUS, type BoardDef, type BridgeState, type IWorld, type JointState, type PackageId, type PadDef } from '../contract';
-import { padOutward } from '../sim/geometry';
 import type { Mats } from './api';
+import { jointFocusPoint, surfacePad } from './focus';
 import { PAD_T } from './parts/geo';
 import { isStiff, leadOut, leadSection, terminal } from './parts/leads';
+
+export { jointFocusPoint, type JointFocus } from './focus';
 
 type JointWorld = Pick<IWorld, 'joints' | 'bridges' | 'tip' | 'iron' | 'alloy' | 'braidOn'>;
 
@@ -159,8 +161,14 @@ function band(inner: (a: number) => number, outer: (a: number) => number, y: num
   return g;
 }
 
-/** Temperature colours: blue, cyan, green, yellow, orange at the melting point, red above it. */
-const RAMP: [number, number][] = [[0, 0x2450d8], [0.3, 0x1f9fe0], [0.55, 0x35c98a], [0.8, 0xf7df2b], [1, 0xff8a14], [1.35, 0xe3141c]];
+/** Heat colours: pale yellow for warm metal, orange at the melting point, red-orange above it. Cold metal keeps its own colour. */
+const RAMP: [number, number][] = [[0, 0xffe9a8], [0.4, 0xffdc7a], [0.75, 0xffb52e], [1, 0xff7a12], [1.35, 0xf2480f]];
+/** Metal below this temperature shows no tint, °C. */
+const TINT_FROM = 100;
+/** The ring round a pad appears above this temperature, °C. */
+const GAUGE_FROM = 60;
+/** Strength of the tint on hot metal, 0..1. */
+const tintAt = (tempC: number, liquidus: number) => 0.68 * smooth(TINT_FROM, liquidus + 5, tempC);
 const RAMP_C = RAMP.map(([, h]) => new Color(h));
 export function heatColor(tempC: number, liquidus: number, out: Color): Color {
   const k = (tempC - AMBIENT_C) / (liquidus - AMBIENT_C);
@@ -247,11 +255,9 @@ class JointView {
     this.tiltAxis = rnd() < 0.5 ? 1 : -1;
 
     const hw = pad.w / 2, hh = pad.h / 2, n = pad.shape === 'round' ? 2 : 9;
-    const u = pad.kind === 'tht' ? { x: 1, z: 0 } : padOutward(board, pad), uz = u.z * sgn;
     const pkg = slot?.package ?? 'header', partId = slot ? slot.given ?? slot.answer : '';
-    const half = Math.abs(u.x) > 0.5 ? hw : hh, wide = Math.abs(u.x) > 0.5 ? hh : hw;
-    const term = terminal(pkg, partId, slot ? Math.abs((pad.x - slot.x) * u.x + (pad.z - slot.z) * u.z) : 1.15, half * 2);
-    const tw = Math.min(term.w, wide * 2 * 0.98) / 2, faceAt = clamp(term.face, -half * 0.7, half - 0.2);
+    const { u, half, wide, term, faceAt } = this.tht ? { u: { x: 1, z: 0 }, half: hw, wide: hh, term: terminal(pkg, partId, 1.15, pad.w), faceAt: 0 } : surfacePad(board, pad);
+    const uz = u.z * sgn, tw = Math.min(term.w, wide * 2 * 0.98) / 2;
     // A formed lead has solder on all sides of its foot. Other terminals have solder only at the outer end.
     const around = term.back !== undefined, tl = around ? (faceAt - term.back!) / 2 : tw;
     const c0 = this.tht ? 0 : faceAt - tl;
@@ -303,11 +309,12 @@ class JointView {
     const dm = own(new MeshStandardMaterial({ color: 0x4a2413, roughness: 0.85, metalness: 0.2, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
     this.damage = new Mesh(own(band(hole, outline(0.01), 0.058, 48)), dm);
     this.damage.renderOrder = 1;
-    this.heatPad = new Mesh(own(band(hole, outline(0.02), 0.064, 48)), own(new MeshBasicMaterial({ toneMapped: false })));
+    this.heatPad = new Mesh(own(band(hole, outline(0.02), 0.064, 48)), own(new MeshBasicMaterial({ toneMapped: false, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })));
+    this.heatPad.renderOrder = 1;
 
-    const hl = own(new MeshStandardMaterial({ roughness: 0.8, metalness: 0, emissiveIntensity: 0.62, toneMapped: false }));
+    const hl = own(new MeshStandardMaterial({ roughness: 0.6, metalness: 0, emissiveIntensity: 0.5, toneMapped: false, transparent: true, depthWrite: false }));
     if (this.tht) {
-      const g = own(sec.round ? new CylinderGeometry(lx * 1.3, lx * 1.3, 1, 20, 1, false) : new BoxGeometry(lx * 2 + 0.14, 1, lz * 2 + 0.14)); g.translate(0, 0.5, 0);
+      const g = own(sec.round ? new CylinderGeometry(lx * 1.08, lx * 1.08, 1, 20, 1, false) : new BoxGeometry(lx * 2 + 0.05, 1, lz * 2 + 0.05)); g.translate(0, 0.5, 0);
       this.heatLead = new Mesh(g, hl);
     } else {
       const g = own(new BoxGeometry(tw * 2 + 0.04, th + 0.04, Math.min(0.45, tl * 2))); g.translate(0, PAD_TOP + th / 2, -Math.min(0.45, tl * 2) / 2 + tl + 0.02);
@@ -353,7 +360,7 @@ class JointView {
   /** Counts the changes of the two geometries. */
   version = 0;
   private calm = false;
-  /** True when nothing moves and the joint has no look that needs its own material (liquid, disturbed, burnt, lifted, heat colours). */
+  /** True when nothing moves and the joint has no look that needs its own material (liquid, disturbed, burnt, lifted). */
   get settled() { return this.calm; }
   /** Draw the joint itself, or leave it to the merged mesh. */
   setMerged(on: boolean) { if (on) this.solder.visible = this.flux.visible = false; }
@@ -529,7 +536,7 @@ class JointView {
     f.normalScale.setScalar(s.burnt * 1.6);
 
     // Pad: brown tint with damage, then the ring comes off the board.
-    this.damage.visible = j.damage > 0.03 && !heatView;
+    this.damage.visible = j.damage > 0.03;
     this.damage.material.opacity = clamp(j.damage) * 0.72;
     this.loose.visible = s.lift > 0; this.scar.visible = s.lift > 0;
     // The pad turns about a point on the lead near the top of the solder, so the solder stays on the lead and one side of the pad rises.
@@ -537,22 +544,24 @@ class JointView {
     this.tilt.rotation.z = ang;
     this.tilt.position.set(Math.sin(ang) * ph, ph * (1 - Math.cos(ang)) + Math.abs(Math.sin(ang)) * this.pivot * 0.96, 0);
 
-    this.calm = !heatView && j.phase === 'solid' && !j.disturbed && s.burnt < 0.03 && s.lift === 0 && s.liquid === 0 && s.dist === 0
+    this.calm = j.phase === 'solid' && !j.disturbed && s.burnt < 0.03 && s.lift === 0 && s.liquid === 0 && s.dist === 0
       && s.v === v && s.wp === j.wetPad && s.wl === j.wetLead && s.grain === clamp(j.grain);
 
-    const show = heatView;
-    this.heatPad.visible = show; this.heatLead.visible = show && j.hasLead; this.gauge.visible = show && (j.padC > AMBIENT_C + 8 || j.leadC > AMBIENT_C + 8);
-    if (show) {
+    // Heat view: a warm tint on the pad and the lead above 100 °C, and a ring that closes at the melting point.
+    // The solder keeps its real look, because the player judges its shape.
+    const kp = heatView ? tintAt(j.padC, liquidus) : 0, kl = heatView && j.hasLead ? tintAt(j.leadC, liquidus) : 0;
+    this.heatPad.visible = kp > 0.01; this.heatLead.visible = kl > 0.01;
+    this.gauge.visible = heatView && Math.max(j.padC, j.leadC) > GAUGE_FROM;
+    if (this.heatPad.visible || this.heatLead.visible || this.gauge.visible) {
       heatColor(j.padC, liquidus, this.c1); heatColor(j.leadC, liquidus, this.c2);
-      this.heatPad.material.color.copy(this.c1); this.heatLead.material.color.copy(this.c2).multiplyScalar(0.55); this.heatLead.material.emissive.copy(this.c2);
+      this.heatPad.material.color.copy(this.c1); this.heatPad.material.opacity = kp;
+      this.heatLead.material.color.copy(this.c2); this.heatLead.material.emissive.copy(this.c2); this.heatLead.material.opacity = kl;
       this.halfPad.material.color.copy(this.c1); this.halfLead.material.color.copy(this.c2);
       if (this.tht) this.heatLead.scale.y = leadOut(this.pkg, j.trimmed) + 0.03;
       const fp = clamp((j.padC - AMBIENT_C) / (liquidus - AMBIENT_C)), fl = j.hasLead ? clamp((j.leadC - AMBIENT_C) / (liquidus - AMBIENT_C)) : fp;
       this.halfPad.geometry.setDrawRange(0, Math.floor(fp * RING_SEG + 1e-6) * 6);
       this.halfLead.geometry.setDrawRange(0, Math.floor(fl * RING_SEG + 1e-6) * 6);
       this.done.visible = fp >= 1 && fl >= 1;
-      // Tint the solder with the mean temperature, because it covers the pad.
-      m.color.lerp(this.c1.lerp(this.c2, 0.5), 0.55);
     }
   }
 
@@ -645,12 +654,18 @@ class BridgeView {
   private readonly grid = new Grid(B_COLS, B_ROWS, false, 2, 1);
   readonly mesh: Mesh<BufferGeometry, MeshStandardMaterial>;
   private last = -1;
-  constructor(private readonly a: PadDef, private readonly b: PadDef, private readonly board: BoardDef, mats: Mats, shared: Shared) {
+  /** From the joint on pad a to the joint on pad b. */
+  private readonly d: { x: number; z: number };
+  constructor(private readonly a: PadDef, private readonly b: PadDef, board: BoardDef, mats: Mats, shared: Shared) {
     const m = mats.solder.clone(); m.normalMap = shared.grain; m.normalScale.setScalar(0.06); m.side = DoubleSide;
     this.mesh = new Mesh(this.grid.geo, m);
     this.mesh.castShadow = this.mesh.receiveShadow = true;
     const bottom = a.side === 'bottom';
-    this.mesh.position.set((a.x + b.x) / 2, bottom ? -board.thickness : 0, (a.z + b.z) / 2);
+    // Between surface pads, the solder joins the bare parts of the pads and not the parts under the component.
+    const at = (p: PadDef) => { if (p.kind === 'tht') return p; const f = jointFocusPoint(board, p.id); return { x: f.x, z: f.z }; };
+    const pa = at(a), pb = at(b);
+    this.d = { x: pb.x - pa.x, z: pb.z - pa.z };
+    this.mesh.position.set((pa.x + pb.x) / 2, bottom ? -board.thickness : 0, (pa.z + pb.z) / 2);
     if (bottom) this.mesh.rotation.x = Math.PI;
   }
   update(br: BridgeState, ma: MeshStandardMaterial, mb: MeshStandardMaterial) {
@@ -660,7 +675,7 @@ class BridgeView {
     if (Math.abs(br.solder - this.last) < 0.004) return;
     this.last = br.solder;
     const { a, b } = this, sg = a.side === 'bottom' ? -1 : 1;
-    const dx = b.x - a.x, dz = (b.z - a.z) * sg, len = Math.hypot(dx, dz) || 1, ux = dx / len, uz = dz / len;
+    const dx = this.d.x, dz = this.d.z * sg, len = Math.hypot(dx, dz) || 1, ux = dx / len, uz = dz / len;
     const along = Math.abs(ux) > 0.7, wid = (along ? Math.min(a.h, b.h) : Math.min(a.w, b.w)) / 2, reach = (along ? (a.w + b.w) : (a.h + b.h)) / 4;
     const gap = Math.max(0.2, len - reach * 2), W0 = Math.min(wid * 0.86, gap * 0.75 + 0.25), H0 = Math.min(0.85, wid * 0.85);
     const size = clamp(Math.cbrt(Math.max(0.01, br.solder) / (1.1 * W0 * H0 * gap)), 0.6, 1.25);

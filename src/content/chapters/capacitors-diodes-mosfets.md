@@ -216,7 +216,7 @@ A MOSFET with RDS(on) specified at a gate voltage that a logic pin can reach is 
 
 <div class="note try">
 
-**Build this circuit in the game.** In the Solder Bench project [Fan switch](/bench?level=switch) you choose a MOSFET that is fully on at 3.3 V, place the flyback diode the correct way round, and solder both. Some pads join a large copper area, so you also practise with a wide tip.
+**Build this circuit in the game.** In the Solder Bench project [Fan switch](/bench?level=switch) you choose a MOSFET for a 3.3 V signal by the gate voltage in its data sheet, place the flyback diode the correct way round, and solder both. Some pads join a large copper area, so you also practise with a chisel tip.
 
 </div>
 

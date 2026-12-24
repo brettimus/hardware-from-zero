@@ -2,10 +2,10 @@
  * Mouse, touch and keyboard. Turns them into session actions.
  *
  * Mouse: move = aim, left button = press and release, right button = lift.
- * Touch: the finger aims TOUCH_OFFSET pixels above itself, so that the tool stays visible. A touch that starts
- *   on a pad, when no pad is at the offset point, aims at the finger itself. While the wire is in hand, a touch
- *   feeds until the finger goes up. For every other tool the finger first aims, and the tool acts when it goes up.
- *   Two fingers move the view and zoom.
+ * Touch: a quick tap acts at the finger. With the iron in hand, a tap on a pad goes to the usual place on that joint, because
+ *   a finger cannot aim to a few pixels. A touch that lasts longer or moves becomes an aim drag: the aim point goes
+ *   TOUCH_OFFSET pixels above the finger, and the tool acts there when the finger goes up. While the wire is in hand, a touch
+ *   feeds until the finger goes up. Two fingers move the view and zoom.
  * Keyboard: see KEYS. The first key after the pointer removes the aim point, because the aim has priority over
  *   the keyboard selection in the session.
  */
@@ -13,17 +13,18 @@ import type { Action, ISession, PadDef, Pt, SessionView, ToolId } from '../contr
 import type { Stage } from '../render/api';
 import { padDistance } from '../sim/geometry';
 import type { Framing } from './framing';
+import type { InputKind } from './words';
 
 /** Distance between the finger and the point that it aims at, px. */
 export const TOUCH_OFFSET = 60;
-/** True: with touch, a tool that acts once acts when the finger goes up. False: it acts as soon as the finger goes down. */
-const ACT_ON_RELEASE = true;
-/** A pad counts as touched when its edge is this near, mm. */
+/** A touch is a tap when it is shorter than this, ms, and moves less than this, px. */
+const TAP_MS = 250, TAP_PX = 10;
+/** A tap counts as on a pad when the pad edge is this near, mm. */
 const NEAR_PAD = 0.7;
-/** After this time a finger that covers its target moves the tool above itself, ms. */
-const REVEAL_MS = 220;
-/** Part of the free area at each edge where the mouse moves the close view. */
-const EDGE = 0.1;
+/** A finger that is this near to the joint under the iron feeds that joint, mm. */
+const FEED_REACH = 3;
+/** Part of the free area at each edge where the aim point moves the close view, and the time that it must stay there, s. */
+const EDGE = 0.08, EDGE_WAIT = 0.4;
 /** Speed of that move, px per second. */
 const EDGE_SPEED = 420;
 
@@ -33,11 +34,12 @@ export const TOOL_ORDER: ToolId[] = ['solder', 'flux', 'braid', 'cutters', 'mete
 export const KEYS: [key: string, does: string][] = [
   ['Arrows', 'Select the next joint in that direction'],
   ['[ and ]', 'Select the joint before or after this one'],
-  ['A, S, D', 'Rest the tip on the pad, on both, or on the lead'],
+  ['A, S, D', 'Rest the tip on the pad, on both, or on the lead (the metal leg of a part)'],
   ['Enter', 'Rest the iron, or use the tool in your hand'],
   ['F', 'Hold to feed solder'],
   ['G', 'Feed the joint or the tip'],
-  ['Space', 'Lift the iron'],
+  ['Space', 'Lift the iron. This also works when a button has the focus.'],
+  ['R', 'Press the button on the result of the last joint'],
   ['W', 'Wipe the tip'],
   ['T', 'Tin the tip'],
   ['\u2212 and +', 'Lower or raise the temperature'],
@@ -45,12 +47,15 @@ export const KEYS: [key: string, does: string][] = [
   ['Z', 'Zoom in or out'],
   ['B', 'Flip the board'],
   ['I', 'Inspect the joints'],
+  ['Esc', 'Go back to the board from a button'],
   ['Mouse', 'Left button: rest the iron, or hold to feed. Right button: lift. Wheel: zoom.'],
 ];
 
 export interface InputHost {
   canvas: HTMLCanvasElement;
   panel: HTMLElement;
+  /** The whole game area with its controls. */
+  shell: HTMLElement;
   stage: Stage;
   framing: Framing;
   session: ISession;
@@ -60,6 +65,8 @@ export interface InputHost {
   /** The player pressed on the board in the place phase. */
   placeAt(p: Pt): void;
   notify(text: string): void;
+  /** Press the button of the result card. Returns false when there is none. */
+  verdict(): boolean;
   /** Any input: wakes the loop and unlocks the sound. */
   onInput(gesture: boolean): void;
   /** True while a window is open or the game is paused. */
@@ -69,6 +76,10 @@ export interface InputHost {
 export interface Input {
   /** Last kind of input. */
   readonly mode: 'pointer' | 'keys';
+  /** The same with mouse and touch apart, for the hints. */
+  readonly kind: InputKind;
+  /** True while a finger aims with the point above it. */
+  readonly dragging: boolean;
   /** Board point under the pointer, or null. */
   readonly hover: Pt | null;
   /** Aim again at the last pointer place. Call it on each frame, because the camera can move under the pointer. */
@@ -91,9 +102,19 @@ export function createInput(host: InputHost): Input {
   let at: { x: number; y: number } | null = null;
   let hover: Pt | null = null;
   let mouseDown = false;
-  let mouseType = true;
+  let kind: InputKind = matchMedia('(pointer: coarse)').matches ? 'touch' : 'mouse';
+  /** Time that the aim point has been at the edge of the free area, s. */
+  let edgeFor = 0;
 
-  interface Touch { id: number; x: number; y: number; since: number; x0: number; y0: number; lift: number; direct: boolean; act: 'feed' | 'tap' | 'zoom' | 'none'; }
+  interface Touch {
+    id: number; x: number; y: number; x0: number; y0: number; since: number; lift: number;
+    /** tap: a short touch can still act at the finger. drag: the finger aims with the point above it. feed: the wire is pushed in. */
+    act: 'tap' | 'drag' | 'feed';
+    /** The finger moved too far for a tap. */
+    moved: boolean;
+    /** The point above the finger is used. In other steps the finger points directly. */
+    offset: boolean;
+  }
   let touch: Touch | null = null;
   const fingers = new Map<number, { x: number; y: number }>();
   let pinch: { d: number; x: number; y: number } | null = null;
@@ -128,46 +149,54 @@ export function createInput(host: InputHost): Input {
 
   // ------------------------------------------------------------------ touch
 
-  const touchPoint = (t: Touch) => ({ x: t.x, y: t.y - t.lift });
-  const nearPad = (p: Pt | null, only?: string | null): PadDef | null => {
-    if (!p) return null;
+  const nearPad = (p: Pt): PadDef | null => {
     let best: PadDef | null = null, bestD = NEAR_PAD;
     for (const pad of board.pads) {
-      if (only && pad.id !== only) continue;
       const d = padDistance(pad, p);
       if (d < bestD) { best = pad; bestD = d; }
     }
     return best;
   };
+  /** Place where a tap puts the tool. */
+  function tapPoint(p: Pt | null): Pt | null {
+    const v = view();
+    if (!p || !touch?.offset || v.hand !== 'iron') return p;
+    const pad = nearPad(p);
+    return pad ? session.spotPoint(pad.id, 'both') : p;
+  }
+  /** Place where the wire goes for a finger at p. The finger hides the wire, so near the joint the wire goes to the usual feed point. */
+  function fingerFeed(p: Pt | null): Pt | null {
+    const id = view().world?.iron.joint, pad = board.pads.find((b) => b.id === id);
+    return p && pad && padDistance(pad, p) < FEED_REACH ? session.feedPoint(pad.id) : p;
+  }
+  function aimTouch(t: Touch): void {
+    mode = 'pointer';
+    at = { x: t.x, y: t.y - t.lift };
+    const p = stage.pick(at.x, at.y);
+    setAim(t.act === 'feed' ? fingerFeed(p) : t.act === 'tap' ? tapPoint(p) : p);
+  }
 
   function touchDown(e: PointerEvent): void {
-    const v = view();
-    const t: Touch = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, since: performance.now(), lift: 0, direct: true, act: 'tap' };
-    touch = t;
-    if (v.phase === 'solder' && ready(v) && !mustZoom(v)) {
-      const work = ironDown(v) ? v.world!.iron.joint : null;
-      const above = stage.pick(t.x, t.y - TOUCH_OFFSET), under = stage.pick(t.x, t.y);
-      t.direct = nearPad(above, work) ? false : !!nearPad(under, work);
-      t.lift = t.direct ? 0 : TOUCH_OFFSET;
-      if (ironDown(v) && v.tool === 'solder') t.act = 'feed';
-    } else if (mustZoom(v)) t.act = 'zoom';
-    const p = touchPoint(t);
-    aimAt(p.x, p.y);
-    if (t.act === 'feed') {
-      // A finger on the joint hides the wire, so the wire goes to the usual feed point of that joint.
-      if (t.direct && v.world?.iron.joint) setAim(session.feedPoint(v.world.iron.joint));
-      dispatch({ type: 'press' });
-    } else if (!ACT_ON_RELEASE && t.act === 'tap') { mousePress(); dispatch({ type: 'release' }); t.act = 'none'; }
+    const v = view(), offset = ready(v) && !mustZoom(v);
+    const feed = offset && ironDown(v) && v.tool === 'solder';
+    touch = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, since: e.timeStamp, lift: 0, act: feed ? 'feed' : 'tap', moved: false, offset };
+    aimTouch(touch);
+    if (feed) dispatch({ type: 'press' });
   }
-  function touchMove(t: Touch): void {
-    if (t.act === 'feed' && t.direct && Math.hypot(t.x - t.x0, t.y - t.y0) < 14) return;
-    const p = touchPoint(t);
-    aimAt(p.x, p.y);
+  /** `now`: time of the event, on the clock of the events. */
+  function touchMove(t: Touch, now: number): void {
+    if (Math.hypot(t.x - t.x0, t.y - t.y0) > TAP_PX) t.moved = true;
+    if (t.act === 'tap' && t.offset && (t.moved || now - t.since > TAP_MS)) t.act = 'drag';
+    aimTouch(t);
   }
-  function touchUp(t: Touch): void {
+  function touchUp(t: Touch, now: number): void {
+    // The times of the events decide. A slow frame can make a drag of a tap before the end of the touch arrives.
+    if (t.act === 'drag' && !t.moved && now - t.since <= TAP_MS) { t.act = 'tap'; t.lift = 0; aimTouch(t); }
+    // The point above the finger can still be on its way up.
+    if (t.act === 'drag') { t.lift = TOUCH_OFFSET; aimTouch(t); }
     touch = null;
-    if (t.act === 'feed') dispatch({ type: 'release' });
-    else if (t.act === 'zoom' || t.act === 'tap') { mousePress(); dispatch({ type: 'release' }); }
+    if (t.act !== 'feed') mousePress();
+    dispatch({ type: 'release' });
     at = null;
     // Without a finger there is no aim point. The iron waits where it is.
     setAim(null);
@@ -187,10 +216,10 @@ export function createInput(host: InputHost): Input {
   function pinchMove(): void {
     if (!pinch || fingers.size < 2) return;
     const v = view(), n = pinchState();
-    if (v.phase !== 'solder' || ironDown(v)) return;
+    if ((v.phase !== 'solder' && v.phase !== 'place') || ironDown(v)) return;
     const k = n.d / pinch.d;
-    if (k > 1.18 && framing.view === 'board') { host.zoom('close', stage.pick(n.x, n.y) ?? undefined); pinch = n; }
-    else if (k < 0.8 && framing.view === 'close') { host.zoom('board'); pinch = n; }
+    if (k > 1.18 && !framing.near) { host.zoom('close', stage.pick(n.x, n.y) ?? undefined); pinch = n; }
+    else if (k < 0.8 && framing.near) { host.zoom('board'); pinch = n; }
     else if (framing.view === 'close') { framing.pan(pinch.x - n.x, pinch.y - n.y); pinch = { d: pinch.d, x: n.x, y: n.y }; }
   }
 
@@ -203,13 +232,13 @@ export function createInput(host: InputHost): Input {
     host.onInput(true);
     try { canvas.setPointerCapture(e.pointerId); } catch { /* The pointer is gone already. */ }
     if (e.pointerType === 'touch') {
-      mouseType = false;
+      kind = 'touch';
       fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (fingers.size === 1) touchDown(e);
       else { dropTouch(); if (fingers.size === 2) pinch = pinchState(); }
       return;
     }
-    mouseType = true;
+    kind = 'mouse';
     aimAt(e.clientX, e.clientY);
     if (e.button === 2 || (e.button === 0 && e.ctrlKey)) return lift();
     if (e.button === 0) { mouseDown = true; mousePress(); }
@@ -222,10 +251,10 @@ export function createInput(host: InputHost): Input {
       if (!f) return;
       f.x = e.clientX; f.y = e.clientY;
       if (pinch) return pinchMove();
-      if (touch?.id === e.pointerId) { touch.x = f.x; touch.y = f.y; touchMove(touch); }
+      if (touch?.id === e.pointerId) { touch.x = f.x; touch.y = f.y; touchMove(touch, e.timeStamp); }
       return;
     }
-    mouseType = true;
+    kind = 'mouse';
     aimAt(e.clientX, e.clientY);
     // A second mouse button does not send pointerdown while the first one is down.
     if (e.button === 2 && e.buttons & 2) lift();
@@ -241,8 +270,8 @@ export function createInput(host: InputHost): Input {
       if (touch?.id !== e.pointerId) return;
       if (e.type === 'pointercancel') return dropTouch();
       touch.x = e.clientX; touch.y = e.clientY;
-      if (touch.act !== 'feed') touchMove(touch);
-      return touchUp(touch);
+      if (touch.act !== 'feed') touchMove(touch, e.timeStamp);
+      return touchUp(touch, e.timeStamp);
     }
     if (mouseDown && (e.type === 'pointercancel' || !(e.buttons & 1))) { mouseDown = false; dispatch({ type: 'release' }); }
   }
@@ -256,12 +285,12 @@ export function createInput(host: InputHost): Input {
     if (host.blocked()) return;
     host.onInput(false);
     const v = view();
-    if (v.phase !== 'solder' || ironDown(v)) return;
+    if ((v.phase !== 'solder' && v.phase !== 'place') || ironDown(v)) return;
     if (e.timeStamp - wheelAt > 250) wheel = 0;
     wheelAt = e.timeStamp;
     wheel += e.deltaY * (e.deltaMode === 1 ? 16 : 1);
-    if (wheel < -40 && framing.view === 'board') { wheel = 0; host.zoom('close', stage.pick(e.clientX, e.clientY) ?? undefined); }
-    if (wheel > 40 && framing.view === 'close') { wheel = 0; host.zoom('board'); }
+    if (wheel < -40 && !framing.near) { wheel = 0; host.zoom('close', stage.pick(e.clientX, e.clientY) ?? undefined); }
+    if (wheel > 40 && framing.near) { wheel = 0; host.zoom('board'); }
   }
   const stop = (e: Event) => e.preventDefault();
 
@@ -299,15 +328,28 @@ export function createInput(host: InputHost): Input {
   }
 
   let feeding = false;
+  let swallowSpace = false;
   const stopFeed = () => { if (feeding) { feeding = false; dispatch({ type: 'release' }); } };
 
   function onKey(e: KeyboardEvent): void {
     if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || host.blocked()) return;
     const on = document.activeElement;
     if (isFormControl(on)) return;
-    // Enter and Space belong to a button that has the focus.
-    if ((e.key === 'Enter' || e.key === ' ') && isPressable(on)) return;
+    if (!on || on === document.body || host.shell.contains(on)) kind = 'keys';
     const v = view();
+    if (e.key === 'Escape') {
+      if (!on || on === canvas || !host.shell.contains(on)) return;
+      e.preventDefault();
+      canvas.focus({ preventScroll: true });
+      return;
+    }
+    // Enter and Space belong to a button that has the focus. A hot iron on the board comes first: Space always lifts it.
+    if (e.key === 'Enter' && isPressable(on)) return;
+    if (e.key === ' ' && isPressable(on)) {
+      if (v.phase !== 'solder' || !ironDown(v)) return;
+      // The button must not react when the key goes up.
+      swallowSpace = true;
+    }
     const inPanel = !!on && on !== host.panel && host.panel.contains(on);
     const pick = v.phase === 'solder' || v.phase === 'inspect' || v.phase === 'test';
     const solder = v.phase === 'solder';
@@ -352,7 +394,8 @@ export function createInput(host: InputHost): Input {
         run = () => { if (c >= 250 && c <= 450) dispatch({ type: 'temp', c }); };
       } break;
       case '1': case '2': case '3': case '4': case '5': if (solder || v.phase === 'test') run = () => dispatch({ type: 'tool', tool: TOOL_ORDER[+key - 1] }); break;
-      case 'z': if (solder) run = () => host.zoom(framing.view === 'close' ? 'board' : 'close'); break;
+      case 'z': if (solder || v.phase === 'place') run = () => host.zoom(framing.near ? 'board' : 'close'); break;
+      case 'r': if (solder) run = () => { host.verdict(); }; break;
       case 'b': if (v.phase === 'place' || solder || v.phase === 'test') run = () => dispatch({ type: 'flip' }); break;
       case 'i': if (solder) run = () => dispatch({ type: 'phase', phase: 'inspect' }); break;
     }
@@ -365,6 +408,7 @@ export function createInput(host: InputHost): Input {
   }
   function onKeyUp(e: KeyboardEvent): void {
     if (e.key.toLowerCase() === 'f') stopFeed();
+    if (e.key === ' ' && swallowSpace) { swallowSpace = false; e.preventDefault(); }
   }
 
   function cancel(): void {
@@ -389,23 +433,27 @@ export function createInput(host: InputHost): Input {
 
   return {
     get mode() { return mode; },
+    get kind() { return kind; },
+    get dragging() { return touch?.act === 'drag'; },
     get hover() { return hover; },
     refresh(dt) {
-      if (touch && touch.direct && touch.act === 'tap' && view().phase === 'solder' && performance.now() - touch.since > REVEAL_MS && touch.lift < TOUCH_OFFSET) {
-        touch.lift = Math.min(TOUCH_OFFSET, touch.lift + Math.max(dt, 1 / 60) * 400);
-        touchMove(touch);
+      if (touch) {
+        touchMove(touch, performance.now());
+        if (touch.act === 'drag' && touch.lift < TOUCH_OFFSET) touch.lift = Math.min(TOUCH_OFFSET, touch.lift + Math.max(dt, 1 / 60) * 500);
       }
-      if (mode !== 'pointer' || !at) return;
+      if (mode !== 'pointer' || !at) { edgeFor = 0; return; }
       const v = view();
-      if (mouseType && !mouseDown && ready(v) && framing.view === 'close' && !ironDown(v) && !host.blocked()) {
-        // At the edge of the free area the view moves with the pointer.
+      const aims = touch ? touch.act === 'drag' : !mouseDown;
+      let px = 0, py = 0;
+      if (aims && hover && ready(v) && framing.view === 'close' && !ironDown(v) && !host.blocked()) {
+        // The view moves when the aim point stays at the edge of the free area.
         const c = canvas.getBoundingClientRect(), f = framing.free;
-        const x = (at.x - c.left - f.x) / f.w, y = (at.y - c.top - f.y) / f.h;
         const push = (k: number) => (k < 0 || k > 1 ? 0 : k < EDGE ? k / EDGE - 1 : k > 1 - EDGE ? (k - 1) / EDGE + 1 : 0);
-        const px = push(x), py = push(y);
-        if ((px || py) && hover) framing.pan(px * EDGE_SPEED * dt, py * EDGE_SPEED * dt);
+        px = push((at.x - c.left - f.x) / f.w); py = push((at.y - c.top - f.y) / f.h);
       }
-      if (!(touch?.act === 'feed' && touch.direct)) setAim(stage.pick(at.x, at.y));
+      edgeFor = px || py ? edgeFor + dt : 0;
+      if (edgeFor > EDGE_WAIT) framing.pan(px * EDGE_SPEED * dt, py * EDGE_SPEED * dt);
+      if (!touch) setAim(stage.pick(at.x, at.y));
     },
     cancel,
     forget() { at = null; hover = null; setAim(null); },

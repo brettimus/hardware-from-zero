@@ -14,9 +14,9 @@ export const blinkerBoard: BoardDef = boardBuilder({ w: 68, h: 42, color: 'green
   })
   .slot('XU1', 'dip-8', 8, {
     x: 2, z: 0, nets: ['GND', 'TIMING', 'OUT', 'VCC', 'CTRL', 'TIMING', 'DISCH', 'VCC'],
-    want: 'Socket with 8 pins, so that no iron touches the IC', answer: 'soc-dip8', given: 'soc-dip8',
+    want: 'Socket with 8 pins. You solder the socket and not the IC, because heat can damage an IC', answer: 'soc-dip8', given: 'soc-dip8',
   })
-  .slot('U1', 'dip-8', 8, { mount: 'plug', into: 'XU1', want: 'NE555 timer IC with 8 pins', answer: 'ic-ne555-dip8' })
+  .slot('U1', 'dip-8', 8, { mount: 'plug', into: 'XU1', want: 'NE555 timer IC with 8 pins. Push it into the socket after you solder', answer: 'ic-ne555-dip8' })
   .slot('R1', 'axial', 2, { x: 18, z: -13, nets: ['VCC', 'DISCH'], want: 'Resistor 10 kΩ', answer: 'res-10k-axial' })
   .slot('R2', 'axial', 2, {
     x: 18, z: -6.5, nets: ['TIMING', 'DISCH'], want: 'Resistor for about 1 flash per second. Use the formula below the schematic', answer: 'res-68k-axial',
@@ -119,10 +119,17 @@ function timer(ctx: CircuitCtx): Timer {
 
   // The supply.
   const missing = ['BT1', 'XU1', 'U1', 'R1', 'R2', 'C1'].filter((ref) => !ctx.part(ref));
+  const noChip = missing.length === 1 && missing[0] === 'U1';
   if (missing.includes('BT1')) return off(missingPart(missing));
   const wireOpen = pins('BT1', '+', '-').find(isOpen);
   if (wireOpen) return off(openJoint(ctx, wireOpen));
   if (ctx.shorted('VCC', 'GND')) return off(shortCircuit(['BT1', 'XU1']), { limited: true });
+  if (noChip) {
+    return off({
+      text: DARK, area: 'Look at the socket.',
+      cause: 'U1 is not in its socket. Switch the power off and push it in, with the notch of U1 at the notch in the print.', refs: ['U1'],
+    });
+  }
   if (missing.length) return off(missingPart(missing));
   const U1 = ctx.part('U1')!;
   const C1 = ctx.part('C1')!;
@@ -137,8 +144,8 @@ function timer(ctx: CircuitCtx): Timer {
       'U1 is turned by 180 degrees, so the supply reaches the wrong pins. Switch the power off, pull U1 out of the socket and turn it.', ['U1']);
   }
 
-  // The timing capacitor fails when it is reversed or when its rating is too low.
-  if (!isOpen(['C1', '+']) && !isOpen(['C1', '-']) && !ctx.shorted('TIMING', 'GND')) {
+  // The timing capacitor fails when it is reversed or when its rating is too low. A failed capacitor is open, so it makes no more smoke.
+  if (!C1.damaged && !isOpen(['C1', '+']) && !isOpen(['C1', '-']) && !ctx.shorted('TIMING', 'GND')) {
     const max = C1.type.props?.voltsMax ?? Infinity;
     const reversed = ctx.on(['C1', '+'], 'GND');
     if (reversed || max < ctx.supply.volts) {
@@ -147,8 +154,8 @@ function timer(ctx: CircuitCtx): Timer {
         fault: {
           text: 'Smoke comes from C1.', area: reversed ? 'Switch the power off. Compare the stripe on C1 with the + mark on the board.' : 'Switch the power off. Read the voltage that is printed on C1.',
           cause: reversed
-            ? 'C1 is the wrong way round. The stripe marks the negative leg, which goes to GND. Fit a new capacitor in the correct direction.'
-            : `C1 is made for at most ${max} V, and the supply is ${ctx.supply.volts} V. Fit a 10 µF capacitor with a higher rating, for example 25 V.`,
+            ? 'C1 is the wrong way round. The stripe marks the negative lead, which goes to GND. C1 is destroyed. Fit a new capacitor of the same kind in the correct direction.'
+            : `C1 is made for at most ${max} V, and the supply is ${ctx.supply.volts} V. C1 is destroyed. Fit a new 10 µF capacitor with a higher rating, for example 25 V.`,
           refs: ['C1'],
         },
       };
@@ -156,6 +163,9 @@ function timer(ctx: CircuitCtx): Timer {
   }
 
   // The type of the IC and its two supply pins.
+  if (U1.damaged) {
+    return off({ text: DARK, area: 'Look at U1.', cause: 'U1 is damaged and no longer works. Fit a new IC of the same kind.', refs: ['U1'] });
+  }
   if (U1.type.props?.model !== 'ne555') {
     return off({ text: DARK, area: 'Read the type number on U1.', cause: `U1 is ${U1.type.short}, which is not a timer. An IC with 8 pins can have any function. Fit an NE555.`, refs: ['U1'] });
   }
@@ -173,13 +183,13 @@ function timer(ctx: CircuitCtx): Timer {
   if (ctx.shorted('TIMING', 'GND')) {
     return high({
       text: STEADY, area: 'Look between the two joints of C1, and between pins 1 and 2 of the socket.',
-      cause: 'Solder joins the timing net to GND, so C1 cannot charge. Remove the bridge with flux and braid.', refs: ['C1', 'XU1'],
+      cause: 'Solder joins the copper of pins 2 and 6 to GND, so C1 cannot charge. Remove the bridge with flux and braid.', refs: ['C1', 'XU1'],
     });
   }
   if (ctx.shorted('TIMING', 'VCC')) return off(bridge('TIMING', 'VCC', 2, 4, DARK));
   if (ctx.shorted('CTRL', 'TIMING')) return off(bridge('CTRL', 'TIMING', 5, 6, DARK));
   if (ctx.shorted('CTRL', 'GND') || ctx.shorted('CTRL', 'VCC') || ctx.shorted('CTRL', 'OUT') || ctx.shorted('CTRL', 'DISCH')) {
-    return off({ text: DARK, area: 'Look at pin 5 of the socket and at C2.', cause: 'Solder joins the CTRL net to another net. Remove the bridge with flux and braid.', refs: ['XU1', 'C2'] });
+    return off({ text: DARK, area: 'Look at pin 5 of the socket and at C2.', cause: 'Solder joins the copper of pin 5 (CTRL) to other copper. Remove the bridge with flux and braid.', refs: ['XU1', 'C2'] });
   }
   if (ctx.shorted('OUT', 'TIMING')) {
     return high(bridge('TIMING', 'OUT', 2, 3, 'The LED looks steady. It blinks too fast to see.'));
@@ -205,7 +215,12 @@ function timer(ctx: CircuitCtx): Timer {
     if (p.type.kind !== 'resistor') return high({ text: STEADY, area: `Read the marking on the part at ${ref}.`, cause: `The part at ${ref} is not a resistor. Fit ${DESIGN[ref]}.`, refs: [ref] });
   }
   if (C1.damaged || !r1 || !r2 || !c) {
-    return high({ text: STEADY, area: 'Look at C1.', cause: 'C1 was hot for too long and is damaged. Fit a new capacitor, and heat each joint for a shorter time.', refs: ['C1'] });
+    const turn = ctx.on(['C1', '+'], 'GND') ? ' Turn it, so that the stripe (the negative lead) is at GND.' : '';
+    const weak = (C1.type.props?.voltsMax ?? Infinity) < ctx.supply.volts;
+    return high({
+      text: 'The LED looks steady. It blinks too fast to see.', area: 'Look at the top of C1.', refs: ['C1'],
+      cause: `C1 is damaged. Its top is bulged and it no longer stores charge. Fit a new ${weak ? '10 µF capacitor with a higher voltage rating, for example 25 V' : 'capacitor of the same kind'}.${turn}`,
+    });
   }
   if ((ctx.supply.volts / r1) * 1000 > ctx.supply.limitMa) {
     return hot('Read the colour bands of R1.', `R1 is ${formatValue(R1.type)}. It limits the current into pin 7, and this value is far too small. Fit ${DESIGN.R1}.`, ['R1']);
@@ -260,10 +275,11 @@ function run(ctx: CircuitCtx): TestResult {
   const ma = t.limited ? Infinity : (alive ? IC_MA : 0) + (driven && Number.isFinite(d1.ma) ? d1.ma * (t.duty ?? 1) : driven ? Infinity : 0);
 
   // A dark LED hides what the timer does, so its own fault comes first. Smoke and heat are always visible.
+  // An LED that is too bright still shows the rate, so both faults can be seen.
   const symptoms: Symptom[] = [];
   if (t.fault && (!driven || t.smoke)) symptoms.push(t.fault);
   if (driven && d1.symptom) symptoms.push(d1.symptom);
-  else if (driven && t.fault && !t.smoke) symptoms.push(t.fault);
+  if (driven && t.fault && !t.smoke && (!d1.symptom || d1.lit)) symptoms.push(t.fault);
   if (symptoms.length) return fail(symptoms, outputs, ma);
 
   outputs.push(...colourNote(ctx, 'D1', 'red'), ...filterNote(ctx));
@@ -286,12 +302,12 @@ export const blinkerProject: ProjectDef = {
   id: 'blinker', n: 3, title: '555 blinker',
   tagline: 'A timer IC flashes an LED about once per second from a 9 V battery.',
   lessons: [
-    'Pin 1 of an IC is next to the notch. The direction matters.',
-    'An electrolytic capacitor has a positive and a negative leg, and a highest safe voltage.',
+    'Pin 1 of an IC is next to the notch. Solder the empty socket first, and push the IC in last.',
+    'An electrolytic capacitor has a positive and a negative lead (a lead is the metal leg of a part), and a highest safe voltage.',
     'Two resistors and one capacitor set the rate. You can calculate it.',
     'Joints that are 2.54 mm apart need the correct amount of solder.',
   ],
-  story: 'A bicycle shop wants a blinking light for its window. The light must flash about once per second. The board, the socket and the battery wires are supplied. You choose the other parts.',
+  story: 'A bicycle shop wants a blinking light for its window. The light must flash about once per second. The board, the socket and the battery wires are supplied. You choose the other parts. The IC stays out while you solder, because heat can damage it. The socket protects it.',
   chapters: [
     { slug: 'capacitors-diodes-mosfets', label: 'Capacitors, diodes and MOSFETs' },
     { slug: 'voltage-current-power', label: 'Voltage, current and power' },
@@ -331,13 +347,13 @@ export const blinkerProject: ProjectDef = {
   tips: ['conical', 'chisel'],
   help: { heatView: 'replay', freeRetry: false },
   coach: [
-    { id: 'blinker-placed', when: 'placed-all', text: 'Check three directions before you solder: the notch of U1, the stripe of C1 and the flat side of D1.' },
-    { id: 'blinker-start', when: 'start-solder', text: 'Start with one corner pin of the socket. Check that the socket is flat, and then solder the other pins.' },
+    { id: 'blinker-placed', when: 'placed-all', text: 'Check two directions before you solder: the stripe of C1 and the flat side of D1. Leave U1 out of its socket until all joints are done.' },
+    { id: 'blinker-start', when: 'start-solder', text: 'Solder the socket without the IC. Start with one corner lead, check that the socket is flat, and then solder the other leads.' },
     { id: 'blinker-tip', when: 'fed-tip', text: 'The solder melted on the tip. Touch the wire to the pad and the lead.' },
     { id: 'blinker-dirty', when: 'tip-dirty', text: 'The tip is dark with oxide. Wipe it, and then tin it.' },
-    { id: 'blinker-bad', when: 'first-bad-joint', text: 'Read the cause. For too much solder or a bridge, use flux and braid.' },
-    { id: 'blinker-inspect', when: 'first-inspect', text: 'Look between the socket pins. Two neighbours must not share solder.' },
-    { id: 'blinker-before', when: 'before-power', text: 'Measure from VCC to GND first. Then check the direction of U1 and C1 again.' },
+    { id: 'blinker-bad', when: 'first-bad-joint', text: 'Press Inspect joints to read the cause. For too much solder or a bridge, use flux and braid. Lift the braid and the iron together.' },
+    { id: 'blinker-inspect', when: 'first-inspect', text: 'Look between the joints of the socket. Two neighbours must not share solder.' },
+    { id: 'blinker-before', when: 'before-power', text: 'Measure from VCC to GND first. U1 goes into its socket now, with the power off and its notch at the notch in the print. Then check the direction of C1 again.' },
     { id: 'blinker-fail', when: 'power-fail', text: 'Switch the power off. What the LED does tells you where to look first.' },
     { id: 'blinker-ok', when: 'power-ok', text: 'The blinker works. Tap the board to find joints that are weak.' },
   ],

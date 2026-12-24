@@ -32,6 +32,10 @@ export const TUNE = {
   oxideBlock: 0.9,
   /** Extra heat transfer from a drop of liquid solder on the tip. */
   blobContact: 0.12,
+  /** Heat transfer to a close neighbour pad that the side of the tip touches, relative to the main contact. It warms the pad and does not melt solder. */
+  sideContact: 0.12,
+  /** The side of the tip touches a neighbour pad when the coupling is above this value. */
+  sideMin: 0.4,
   /** Heat transfer through braid relative to a direct contact. */
   braidContact: 0.85,
 
@@ -173,12 +177,47 @@ export const TUNE = {
   /** Largest fill of the two joints, as a fraction of the target, after surface tension takes the bridge back. */
   unbridgeFill: 1.15,
 
+  // ---- bridges between fine-pitch pads (surface-mount pads whose centres are at most finePitch apart)
+  finePitch: 1.3,
+  /**
+   * Fill of a molten joint, as a fraction of the target, above which it bridges to a neighbour that has solder,
+   * is hot or touches the tip. dry: no live flux from the pen. fluxed: with it. The flux in the wire is used up
+   * at the joint and does not protect the gap between the pads.
+   */
+  fineDry: 1.3,
+  fineFluxed: 2,
+  /** The dry limit when the tip touches both pads. */
+  fineDryTouch: 0.9,
+  /** A cold neighbour with no solder is harder to wet, so both limits are higher by this factor. */
+  fineBare: 1.5,
+  /** Pen flux below penMin gives no protection, and above penFull the full protection. */
+  penMin: 0.1,
+  penFull: 0.3,
+  /** Contact time after which a clean tip and live flux clear a small bridge, s. */
+  fineClearS: 1,
+  /** A bridge is small when the two joints and the bridge together hold no more than this fraction of their targets. */
+  fineSmall: 1.6,
+  /** Part of the target that a pad with no solder adds to that limit. */
+  fineBareShare: 0.5,
+  /** Largest fill of the two joints after that. The tip carries the rest away. */
+  fineLeave: 1.2,
+  /** The tip counts as clean and tinned with less oxide, more tin and less loose solder (mm³) than this. */
+  cleanOxide: 0.5,
+  cleanTin: 0.3,
+  cleanBlob: 1,
+
   // ---- braid
   /** Rate at which braid draws solder: a fixed part, mm³/s, and a part per joint target, 1/s. */
   wickBase: 0.25,
   wickPerTarget: 0.9,
   /** Braid takes the solder above this fraction of the target first, then the bridge, then the rest. */
   wickExcess: 1.1,
+  /** The rate falls from full at wickSlowFrom times the target to wickSlow of the full rate at the target. */
+  wickSlowFrom: 1.8,
+  wickSlow: 0.2,
+  /** Braid stops at this fraction of the target, and takes the rest only after the iron stays wickHoldS longer. */
+  wickKeep: 0.5,
+  wickHoldS: 2,
   /** Thin film that braid leaves, as a fraction of the target. */
   wickRest: 0.05,
 

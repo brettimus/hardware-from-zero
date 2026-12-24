@@ -27,6 +27,12 @@
 .mk-list summary { min-height: 44px; display: list-item; padding-block: 0.65rem; font-weight: 650; cursor: pointer; }
 .mk-schematic svg { display: block; width: 100%; height: auto; max-height: 22rem; }
 
+/* One column: the list is far above the drawers, so one line repeats what is still needed. */
+.mk-need-bar { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 0.8rem; margin: 0 -1rem -1rem; padding: 0 1rem; background: var(--panel); border-block: 1.5px solid var(--ink); }
+.mk-need-bar p { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-need-bar .mk-link { flex: none; }
+.mk-list h2:focus { outline: none; }
+
 /* stalls: each one is a cabinet of drawers in one dark frame */
 .mk-stalls { display: grid; gap: 2rem; min-width: 0; }
 .mk-stall > header { margin-bottom: 0.7rem; }
@@ -85,6 +91,7 @@ button.mk-tray:hover { filter: brightness(1.05); }
 
 @container market (min-width: 52rem) {
   .mk-cols { grid-template-columns: minmax(17rem, 20rem) minmax(0, 1fr); padding: 1.4rem 1.6rem 2rem; }
+  .mk-need-bar { display: none; }
   .mk-list { position: sticky; top: var(--market-top, 1rem); max-height: calc(100vh - 8rem); overflow-y: auto; padding-right: 0.8rem; }
 }
 @media (min-width: 46rem) { .mk-look-body { grid-template-columns: 18.5rem minmax(0, 1fr); } }

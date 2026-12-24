@@ -32,21 +32,25 @@ export function atPad(ctx: CircuitCtx, ref: string, pad: number): PinRef {
   return [ref, p ? pinAtPad(p.type.package, p.type.pins, p.flipped, pad) : pad];
 }
 
-/** The first reason why a part cannot do its job: missing, wrong kind, damaged by heat, or an open joint at one of `pins`. */
+/** The first reason why a part cannot do its job: missing, wrong kind, damaged, or an open joint at one of `pins`. */
 export function faultOf(ctx: CircuitCtx, ref: string, kind: PartKind, pins: readonly (number | string)[]): Fault | null {
   const p = ctx.part(ref);
   if (!p) return { cause: `${ref} is missing. Place ${KIND_WORD[kind] ?? 'the part'} there and solder it.`, refs: [ref] };
   if (p.type.kind !== kind) {
     return { cause: `${ref} holds the wrong kind of part (${p.type.short}). Replace it with ${KIND_WORD[kind] ?? 'the correct part'}.`, refs: [ref] };
   }
-  if (p.damaged) return { cause: `${ref} was too hot for too long, and it no longer works. Replace it.`, refs: [ref] };
+  if (p.damaged) {
+    // Too much heat, or a wrong connection under power. The direction can still be wrong for the new part.
+    const turn = p.flipped && p.type.polarized ? ' This one is also the wrong way round, so turn the new one.' : '';
+    return { cause: `${ref} is damaged, and it no longer works. Fit a new part of the same kind.${turn}`, refs: [ref] };
+  }
   const open = pins.filter((pin) => ctx.joint(ref, pin) === 'open').map((pin) => padNumber(ctx, ref, pin)).sort((a, b) => a - b);
   if (open.length === 0) return null;
   const list = open.length === 1 ? `pad ${open[0]}` : `pads ${open.slice(0, -1).join(', ')} and ${open.at(-1)}`;
   return {
     cause: open.length === 1
-      ? `The joint at ${ref} ${list} does not conduct. Add flux, heat the pad and the metal of the part together, and feed fresh solder.`
-      : `The joints at ${ref} ${list} do not conduct. Add flux, heat each pad and the metal of the part together, and feed fresh solder.`,
+      ? `The joint at ${ref} ${list} does not conduct. Add flux, heat the pad and the lead of the part together, and feed fresh solder wire.`
+      : `The joints at ${ref} ${list} do not conduct. Add flux, heat each pad and the lead of the part together, and feed fresh solder wire.`,
     refs: open.map((k) => `${ref}.${k}`),
   };
 }
@@ -140,7 +144,7 @@ const NETS = ['5V', 'GND', '3V3', 'SIG', 'GATE', 'FAN-'] as const;
 const board = boardBuilder({ w: 66, h: 46, color: 'blue', solderSide: 'bottom' })
   .slot('Q1', 'to-220', 3, {
     x: 3, z: -13, nets: ['GATE', 'FAN-', 'GND'], plane: [3], answer: 'mos-irlz44n-to220',
-    want: 'MOSFET (a switch that a voltage controls). It must be fully on when its gate gets 3.3 V.',
+    want: 'Logic-level MOSFET (a switch that the voltage at its gate controls). The gate gets 3.3 V. For this small fan, the on-resistance must be specified at a gate voltage of 4.5 V or less.',
   })
   .slot('R1', 'axial', 2, { x: -9, z: 1, nets: ['SIG', 'GATE'], want: 'Resistor 100 Ω, between the signal and the gate', answer: 'res-100r-axial' })
   .slot('R2', 'axial', 2, { x: 6, z: 8, nets: ['GATE', 'GND'], plane: [2], want: 'Resistor 10 kΩ, from the gate to ground (a pull-down)', answer: 'res-10k-axial' })
@@ -159,6 +163,11 @@ const board = boardBuilder({ w: 66, h: 46, color: 'blue', solderSide: 'bottom' }
   .text('ON', -11.9, 18.2, 1.4).text('OFF', -5.8, 18.2, 1.4)
   .text('G', 0.5, -9.4, 1.2).text('D', 3, -9.4, 1.2).text('S', 5.6, -9.4, 1.2)
   .text('SOLDER SIDE', 0, 21, 1.6, 'bottom')
+  .text('Q1', 8.6, -13, 1.2, 'bottom').text('R1', -9, 2.9, 1.2, 'bottom').text('R2', 6, 10.2, 1.2, 'bottom').text('D1', 20, 0, 1.2, 'bottom')
+  .text('S1', -9, 17, 1.2, 'bottom')
+  .text('J1', -30.2, -11, 1.2, 'bottom').text('+', -30.2, -13.54, 1.8, 'bottom').text('-', -30.2, -8.46, 1.8, 'bottom')
+  .text('J2', 29.4, 0, 1.2, 'bottom').text('+', 24.6, 2.54, 1.8, 'bottom').text('-', 24.6, -2.54, 1.8, 'bottom')
+  .text('J3', -30.2, 11, 1.2, 'bottom').text('+', -30.2, 8.46, 1.8, 'bottom').text('-', -30.2, 13.54, 1.8, 'bottom')
   .probe('TP-5V', '5 V test point', 18, -17.5, '5V')
   .probe('TP-GND', 'Ground test point', 24, 17, 'GND')
   .probe('TP-GATE', 'Gate test point', -3.92, -5, 'GATE')
@@ -189,7 +198,7 @@ const schematic = new Sheet()
   .wire('M178 155V166').resistor(178, 166, 'v').wire('M178 206V212').ground(178, 212).label(190, 184, 'R2', ['10 kΩ'])
   // MOSFET
   .wire('M216 138V165').wire('M222 136V146M222 148V158M222 160V170').wire('M222 141H240V112').wire('M222 165H240V212').wire('M222 153H240V165').wire('M225 153l7-4v8z').ground(240, 212)
-  .label(254, 162, 'Q1', ['fully on', 'at 3.3 V']).question(266, 138)
+  .label(254, 162, 'Q1', ['logic-level', 'type']).question(266, 138)
   // fan and flyback diode
   .rail(240, 38, '5V').wire('M240 38V60').wire('M224 76a16 16 0 1 0 32 0a16 16 0 1 0-32 0').text(240, 80.5, 'M', { anchor: 'middle', bold: true }).wire('M240 92V112')
   .label(216, 70, 'J2', ['fan'], 'end').text(229, 57, '+', { anchor: 'middle' }).text(229, 105, '−', { anchor: 'middle' })
@@ -206,6 +215,15 @@ type Fan = 'full' | 'slow' | 'stop';
 
 const FAN_MA = 150;
 const LOGIC_V = 3.3;
+/**
+ * Simplified game rule for this 0.15 A fan. props.vgsOn is the lowest gate voltage at which the data sheet specifies
+ * the on-resistance (4 V for the IRLZ44N, 10 V for the IRF540N). Below it the MOSFET is only partly on, with a
+ * resistance that nobody promises. The fan needs little current, so the game accepts this share of that voltage.
+ * A larger load at 3.3 V needs a part that is specified at 2.5 V.
+ */
+const GATE_SHARE = 0.7;
+/** Below this share of vgsOn, the MOSFET does not conduct enough to move the fan. */
+const GATE_SLOW = 0.25;
 /** Average gate voltage of a MOSFET that is joined to its own drain: about the threshold voltage. */
 const SELF_BIAS: Fan = 'slow';
 
@@ -255,19 +273,19 @@ function evaluate(ctx: CircuitCtx): TestResult {
   if (ctx.shorted('5V', 'GND')) {
     return stop({
       text: 'The supply goes into current limit at once. The fan does not turn.', area: 'Look for solder between the 5 V copper and the ground copper.',
-      cause: 'Solder joins 5 V to ground. Switch the power off and remove the bridge with braid.', refs: ['J1'],
+      cause: 'Solder joins 5 V to ground. Switch the power off and remove the bridge with flux and braid.', refs: ['J1'],
     }, 0, true);
   }
   if (ctx.shorted('5V', '3V3')) {
     return stop({
       text: 'The 3.3 V supply shows 5 V.', area: 'Look for solder between the 5 V copper and the 3.3 V copper.',
-      cause: 'Solder joins the two supplies. 5 V can destroy a 3.3 V controller. Remove the bridge with braid.', refs: ['J1', 'J3'],
+      cause: 'Solder joins the two supplies. 5 V can destroy a 3.3 V controller. Remove the bridge with flux and braid.', refs: ['J1', 'J3'],
     });
   }
   if (ctx.shorted('3V3', 'GND')) {
     return stop({
       text: 'The 3.3 V supply goes into current limit. The fan does not turn.', area: 'Look at S1 and J3.',
-      cause: 'Solder joins 3.3 V to ground. Remove the bridge with braid.', refs: ['S1', 'J3'],
+      cause: 'Solder joins 3.3 V to ground. Remove the bridge with flux and braid.', refs: ['S1', 'J3'],
     });
   }
 
@@ -293,7 +311,7 @@ function evaluate(ctx: CircuitCtx): TestResult {
       open.push(pos);
       return ctx.rng() < 0.5 ? 'full' : 'stop';
     }
-    return v >= vgsOn ? 'full' : v >= vgsOn * 0.25 ? 'slow' : 'stop';
+    return v >= vgsOn * GATE_SHARE ? 'full' : v >= vgsOn * GATE_SLOW ? 'slow' : 'stop';
   };
   const chan = { on: channel('on'), off: channel('off'), between: channel('between') };
   const fan = (pos: Position): Fan => (fanLive ? chan[pos] : 'stop');
@@ -309,11 +327,11 @@ function evaluate(ctx: CircuitCtx): TestResult {
     return stop(reversed ? {
       text: 'When S1 goes to ON, the supply goes into current limit and D1 gets hot. The fan does not turn.',
       area: 'Look at the parts across the fan terminal.',
-      cause: `D1 is the wrong way round. It conducts from 5 V past the fan and through Q1 to ground. ${small ? 'This small diode is now destroyed. Fit a new one' : 'Remove it, and fit it'} with the band at the 5 V side.`,
+      cause: `D1 is the wrong way round. It conducts from 5 V past the fan and through Q1 to ground. ${small ? 'This small diode is now destroyed. Fit a new 1 A diode' : 'Remove it, and fit it'} with the band at the 5 V side.`,
       refs: ['D1'],
     } : {
       text: 'When S1 goes to ON, the supply goes into current limit. The fan does not turn.', area: 'Look at the two wires of the fan.',
-      cause: 'Solder joins the two sides of the fan. The current goes past the fan. Remove the bridge with braid.', refs: ['J2', 'D1'],
+      cause: 'Solder joins the two sides of the fan. The current goes past the fan. Remove the bridge with flux and braid.', refs: ['J2', 'D1'],
     }, 0, true, states);
   }
 
@@ -349,7 +367,7 @@ function evaluate(ctx: CircuitCtx): TestResult {
         symptoms.push({
           text: ctx.shorted('SIG', 'GND') ? `${seen} The 3.3 V supply goes into current limit.` : seen,
           area: 'Look between S1 and the gate of Q1.', refs: ['S1', 'R1', 'R2'],
-          cause: 'Solder joins the signal to ground, so the gate stays at 0 V. Remove the bridge with braid.',
+          cause: 'Solder joins the signal to ground, so the gate stays at 0 V. Remove the bridge with flux and braid.',
         });
       } else if (bad) {
         symptoms.push({ text: slow, area: 'Follow the 3.3 V signal from J3 through S1 and R1 to the gate of Q1.', ...bad });
@@ -361,31 +379,31 @@ function evaluate(ctx: CircuitCtx): TestResult {
       } else {
         symptoms.push({
           text: slow, area: 'Read the type number on Q1 and look up its gate voltage.', refs: ['Q1'],
-          cause: `Q1 is an ${ctx.part('Q1')!.type.short}. It is fully on only at a gate voltage of ${vgsOn} V, and the gate gets ${vText}. Use a logic-level MOSFET, which is fully on at 3.3 V.`,
+          cause: `Q1 is an ${ctx.part('Q1')!.type.short}. Its data sheet specifies the on-resistance at a gate voltage of ${vgsOn} V, and the gate gets only ${vText}. This small fan needs at least ${GATE_SHARE * 100}% of the specified voltage, by a simplified rule of the game. Use a logic-level MOSFET, which is specified at 5 V or less.`,
         });
       }
     }
   }
   if (alwaysOn) {
     symptoms.push({
-      text: 'The fan turns all the time. S1 does not stop it.', area: 'Look at the pins of Q1.', refs: ['Q1'],
-      cause: 'Solder joins the drain of Q1 to ground, so the current goes past the MOSFET. Remove the bridge with braid.',
+      text: 'The fan turns all the time. S1 does not stop it.', area: 'Look at the leads of Q1.', refs: ['Q1'],
+      cause: 'Solder joins the drain of Q1 to ground, so the current goes past the MOSFET. Remove the bridge with flux and braid.',
     });
   } else if (selfBias && conducts) {
     symptoms.push({
-      text: 'The fan turns slowly all the time. S1 has little effect.', area: 'Look at the pins of Q1.', refs: ['Q1'],
-      cause: 'Solder joins the gate and the drain of Q1. Remove the bridge with braid.',
+      text: 'The fan turns slowly all the time. S1 has little effect.', area: 'Look at the leads of Q1.', refs: ['Q1'],
+      cause: 'Solder joins the gate and the drain of Q1. Remove the bridge with flux and braid.',
     });
   } else if (on === 'full' && ctx.shorted('SIG', '3V3')) {
     symptoms.push({
-      text: 'The fan keeps turning while S1 is between its two positions. At OFF, the 3.3 V supply goes into current limit.', area: 'Look at the pins of S1.', refs: ['S1'],
-      cause: 'Solder joins the middle pin of S1 to its 3.3 V pin. Remove the bridge with braid.',
+      text: 'The fan keeps turning while S1 is between its two positions. At OFF, the 3.3 V supply goes into current limit.', area: 'Look at the leads of S1.', refs: ['S1'],
+      cause: 'Solder joins the middle lead of S1 to its 3.3 V lead. Remove the bridge with flux and braid.',
     });
   } else if (on === 'full' && !open.includes('off') && off !== 'stop') {
     const s1 = faultOf(ctx, 'S1', 'switch', [3]);
     symptoms.push({
       text: 'The fan turns also when S1 is at OFF.', area: 'Look at S1 and at the gate of Q1.', refs: ['S1', 'R1'],
-      cause: 'The gate stays at a high voltage. Solder joins it to a supply. Remove the bridge with braid.', ...(s1 ?? {}),
+      cause: 'The gate stays at a high voltage. Solder joins it to a supply. Remove the bridge with flux and braid.', ...(s1 ?? {}),
     });
   } else if (open.length > 0 && fanLive && !q1) {
     // Nothing holds the gate at 0 V while S1 connects it to nothing.
@@ -398,7 +416,7 @@ function evaluate(ctx: CircuitCtx): TestResult {
   } else if (on === 'full' && between !== 'stop') {
     symptoms.push({
       text: 'The fan keeps turning while S1 is between its two positions.', area: 'Look at the gate of Q1.', refs: ['S1', 'R1'],
-      cause: 'Solder joins the gate or the signal to a supply. Remove the bridge with braid.',
+      cause: 'Solder joins the gate or the signal to a supply. Remove the bridge with flux and braid.',
     });
   }
   if (on === 'full' && !clamp) {
@@ -409,9 +427,11 @@ function evaluate(ctx: CircuitCtx): TestResult {
   }
   if (symptoms.length > 0) return fail(symptoms, outputs, ma);
 
+  const partly = vgsOn > LOGIC_V && vgsOn < Infinity && !alwaysOn
+    ? ` The data sheet of Q1 specifies its on-resistance at ${vgsOn} V, so at 3.3 V it is only partly on. That is enough for this 0.15 A fan, by a simplified rule of the game. For a larger load at 3.3 V, choose a MOSFET that is specified at 2.5 V.` : '';
   const diode = ctx.part('D1')!.type;
   const thin = (diode.props?.maxMa ?? 0) < 1000 ? ` D1 is a ${diode.short}, which is made for only ${diode.props?.maxMa} mA. A 1 A diode is safer for a fan.` : '';
-  return ok(`The fan turns when S1 is at ON and stops when S1 is at OFF or between its positions.${thin}${extraNotes(ctx, board.slots, NETS)}`, outputs, ma);
+  return ok(`The fan turns when S1 is at ON and stops when S1 is at OFF or between its positions.${partly}${thin}${extraNotes(ctx, board.slots, NETS)}`, outputs, ma);
 }
 
 // ------------------------------------------------------------------- project
@@ -422,8 +442,8 @@ export const switchProject: ProjectDef = {
   tagline: 'A 3.3 V signal switches a 5 V fan on and off.',
   lessons: [
     'A MOSFET lets a small signal control a larger current.',
-    'Choose a MOSFET that is fully on at the voltage of your signal.',
-    'A pad on a large copper area needs a wide tip.',
+    'Read the gate voltage at which the data sheet specifies a MOSFET. It must fit your signal and your load.',
+    'A pad on a large copper area needs a chisel tip. A chisel tip is also the better choice for most other joints.',
     'A diode across a motor must point the right way.',
   ],
   story: 'A customer has a hot equipment box and a controller with a 3.3 V output. That output can give only a few milliamperes, and the 5 V fan needs 150 mA. Build a board that switches the fan. The slide switch S1 takes the place of the controller for the test.',
@@ -439,11 +459,11 @@ export const switchProject: ProjectDef = {
     budgetFen: 900,
     stalls: [
       {
-        id: 'legs', name: 'Three Legs Counter', blurb: 'Transistors and diodes in small bags. The shape is the same, so read the print.',
+        id: 'legs', name: 'Three Leads Counter', blurb: 'Transistors and diodes in small bags. The shape is the same, so read the print.',
         items: [
           { partId: 'mos-irf540n-to220', label: 'Power MOSFET, strong' }, { partId: 'mos-irlz44n-to220', label: 'Power MOSFET' },
           { partId: 'dio-1n4148-axial', label: 'Small glass diode' }, { partId: 'dio-1n5819-axial', label: 'Black diode' },
-          { partId: 'reg-3v3-sot23', label: 'Small part with 3 legs' },
+          { partId: 'reg-3v3-sot23', label: 'Small part with 3 leads' },
         ],
       },
       {
@@ -464,11 +484,11 @@ export const switchProject: ProjectDef = {
   help: { heatView: 'replay', freeRetry: false },
   coach: [
     { id: 'start', when: 'start-solder', text: 'Some pads on this board join a large copper area, called a ground plane. The copper carries heat away from the joint.' },
-    { id: 'plane', when: 'plane-pad', text: 'This pad is on the ground plane. Use the chisel tip. Its flat face passes more heat than a pointed tip.' },
+    { id: 'plane', when: 'plane-pad', text: 'This pad is on the ground plane. Use the chisel tip. Its flat face touches more metal than the conical tip, so it passes more heat.' },
     { id: 'dirty', when: 'tip-dirty', text: 'The tip is dark with oxide, which blocks heat. Wipe the tip, and then melt a little fresh solder on it.' },
-    { id: 'bad', when: 'first-bad-joint', text: 'Read the cause of the bad joint first. On a plane pad the cause is often too little heat, not too little solder.' },
-    { id: 'placed', when: 'placed-all', text: 'Check two directions before you solder. The band on D1 must be at the line on the board. The metal tab of Q1 must be at the double line.' },
-    { id: 'power', when: 'before-power', text: 'Measure between 5 V and ground first. The meter must not beep.' },
+    { id: 'bad', when: 'first-bad-joint', text: 'Press Inspect joints to read the cause. On a pad of the ground plane the cause is often too little heat, not too little solder.' },
+    { id: 'placed', when: 'placed-all', text: 'Check two directions before you solder the leads (the metal legs of the parts). The band on D1 must be at the line on the board. The metal tab of Q1 must be at the double line.' },
+    { id: 'power', when: 'before-power', text: 'Measure between 5 V and ground first. The meter must not keep beeping.' },
     { id: 'fail', when: 'power-fail', text: 'Follow the signal in order: 3.3 V at J3, then S1, then R1, then the gate of Q1. Then follow the fan current from 5 V to ground.' },
     { id: 'works', when: 'power-ok', text: 'The gate takes almost no current. The 3.3 V signal only sets a voltage, and the 5 V supply gives the fan current.' },
   ],

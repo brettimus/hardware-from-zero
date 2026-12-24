@@ -48,18 +48,18 @@ test('the keyboard alone makes a good joint', async ({ page }) => {
   expect(await inspect(page, J)).toMatchObject({ grade: 'good', defect: null });
 });
 
-test('Space on a button that has the focus does not lift the iron', async ({ page }) => {
+test('Space lifts the iron also when a button has the focus, and does not press that button', async ({ page }) => {
   await page.keyboard.press(']');
   await page.keyboard.press('Enter');
   const sound = page.getByRole('button', { name: /^Sound is/ });
   await expect(sound).toHaveAccessibleName(/Sound is on/);
   await sound.focus();
   await page.keyboard.press('Space');
-  await expect(sound).toHaveAccessibleName(/Sound is off/);
-  expect((await state(page)).iron.where).toBe('down');
-  await page.locator('.sb-canvas').focus();
-  await page.keyboard.press('Space');
   expect((await state(page)).iron.where).not.toBe('down');
+  await expect(sound).toHaveAccessibleName(/Sound is on/);
+  // With the iron up, Space belongs to the button.
+  await page.keyboard.press('Space');
+  await expect(sound).toHaveAccessibleName(/Sound is off/);
 });
 
 test('the game ignores its keys while the search is open', async ({ page }) => {

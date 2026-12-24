@@ -14,11 +14,11 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, 
 }
 
 const PACKAGE_TEXT: Record<PartType['package'], string> = {
-  'axial': 'Axial: one wire at each end', 'led-5mm': '5 mm, two wire legs', 'radial-cap': 'Radial can: two wire legs',
-  'disc-cap': 'Disc, two wire legs', 'dip-8': 'DIP-8: two rows of 4 pins', 'header': 'Pin header, 2.54 mm pitch',
-  'to-92': 'TO-92, 3 legs', 'to-220': 'TO-220: 3 legs, metal tab', 'coin-holder': 'Through-hole, 2 pins',
-  'slide-switch': 'Through-hole, 3 pins', 'terminal-2': 'Through-hole, 5.08 mm pitch', 'wire-pair': 'Two loose wires',
-  '0805': '0805 chip, 2.0 × 1.25 mm', 'sot-23': 'SOT-23: 3 small legs', 'sot-23-5': 'SOT-23-5: 5 small legs',
+  'axial': 'Axial: one wire at each end', 'led-5mm': '5 mm, two leads', 'radial-cap': 'Radial can: two leads',
+  'disc-cap': 'Disc, two leads', 'dip-8': 'DIP-8: two rows of 4 leads', 'header': 'Pin header, 2.54 mm pitch',
+  'to-92': 'TO-92, 3 leads', 'to-220': 'TO-220: 3 leads, metal tab', 'coin-holder': 'Through-hole, 2 leads',
+  'slide-switch': 'Through-hole, 3 leads', 'terminal-2': 'Through-hole, 5.08 mm pitch', 'wire-pair': 'Two loose wires',
+  '0805': '0805 chip, 2.0 × 1.25 mm', 'sot-23': 'SOT-23: 3 small leads', 'sot-23-5': 'SOT-23-5: 5 small leads',
   'jst-ph-2': 'Surface mount, 2.0 mm pitch', 'module-edge': 'Edge pads, 1.27 mm pitch', 'breakout-4': '4 edge pads, 2.54 mm pitch',
 };
 const packageText = (p: { package: PartType['package']; pins: number }) =>
@@ -42,7 +42,7 @@ function rating(p: PartType): string {
   if (p.kind === 'capacitor') return p.marking?.text ? '' : `Up to ${v.voltsMax} V`;
   if (p.kind === 'led') return `${v.vf} V, up to ${v.maxMa} mA`;
   if (p.kind === 'diode') return `Up to ${v.voltsMax} V, ${v.maxMa! >= 1000 ? `${v.maxMa! / 1000} A` : `${v.maxMa} mA`}`;
-  if (p.kind === 'mosfet') return `Fully on at a gate voltage of ${v.vgsOn} V`;
+  if (p.kind === 'mosfet') return `On-resistance is specified at a gate voltage of ${v.vgsOn} V`;
   if (v.voltsMax) return `Supply up to ${v.voltsMax} V`;
   return '';
 }
@@ -53,14 +53,14 @@ function howToRead(p: PartType): (Node | string)[] {
   ];
   if (p.kind === 'resistor') return ['The first two digits are the start of the value. The third digit is the number of zeros after them. The result is in ohms (Ω). For example, 681 means 68 and one zero: 680 Ω.'];
   if (p.kind === 'capacitor' && p.marking?.code) return ['The first two digits are the start of the value. The third digit is the number of zeros after them. The result is in picofarads (pF). 1000 pF is 1 nF, and 1000 nF is 1 µF.'];
-  if (p.kind === 'capacitor' && p.marking) return ['The can shows the value and the highest safe voltage. Choose a voltage rating well above the supply voltage. The light stripe marks the negative leg. The long leg is positive.'];
+  if (p.kind === 'capacitor' && p.marking) return ['The can shows the value and the highest safe voltage. Choose a voltage rating well above the supply voltage. The light stripe marks the negative lead (metal leg). The long lead is positive.'];
   if (p.kind === 'capacitor') return ['Ceramic chip capacitors have no print. The drawer label is the only record of the value, so keep these parts in a labelled bag.'];
   if (p.kind === 'led') return [p.package === '0805'
     ? 'The green mark is at the cathode, the negative end. The mark differs between makers, so check it with a meter.'
-    : 'The long leg is the anode, the positive side. The flat side of the rim marks the cathode, the negative side.'];
+    : 'The long lead (metal leg) is the anode, the positive side. The flat side of the rim marks the cathode, the negative side.'];
   if (p.kind === 'diode') return ['The band marks the cathode. Current flows toward the band.'];
   if (p.package === 'dip-8') return ['The notch marks the end with pin 1. With the notch on the left, pin 1 is at the lower left. The numbers run counter-clockwise.'];
-  if (p.kind === 'mosfet') return ['The printed type number leads to the data sheet. Look there for the gate voltage that switches the part fully on. A logic-level type is fully on at the output voltage of a small controller.'];
+  if (p.kind === 'mosfet') return ['The printed type number leads to the data sheet. Look there for the on-resistance, and read the row for the gate voltage that your controller gives. Some logic-level types are specified only at 4.5 V or 5 V, and not at 3.3 V.'];
   if (p.package === 'sot-23' || p.package === 'sot-23-5') return ['This package is too small for a full type number. The short code stands for the type. The dot marks pin 1.'];
   return [];
 }
@@ -88,7 +88,7 @@ export function createMarket(root: HTMLElement, dispatch: (a: Action) => void): 
   let drawers: Drawer[] = [];
   let lines: Line[] = [];
   let labels = new Map<string, string>();
-  let money!: { wallet: HTMLElement; spent: HTMLElement; count: HTMLElement; go: HTMLButtonElement; extra: HTMLElement };
+  let money!: { wallet: HTMLElement; spent: HTMLElement; count: HTMLElement; need: HTMLElement; go: HTMLButtonElement; extra: HTMLElement };
   let seen = '';
   let before: Record<string, number> = {};
 
@@ -201,18 +201,22 @@ export function createMarket(root: HTMLElement, dispatch: (a: Action) => void): 
     schematic.innerHTML = project.schematic; // Trusted markup from src/bench/projects.
     const go = h('button', { type: 'button', class: 'btn main' }, 'Go to the board');
     go.onclick = () => dispatch({ type: 'phase', phase: 'place' });
-    money = { wallet: h('strong'), spent: h('strong'), count: h('strong'), go, extra: h('div', { class: 'mk-extra', hidden: true }) };
+    money = { wallet: h('strong'), spent: h('strong'), count: h('strong'), need: h('p'), go, extra: h('div', { class: 'mk-extra', hidden: true }) };
+
+    const listTitle = h('h2', { id: 'mk-list-title', tabindex: '-1' }, 'Parts list');
+    const toList = h('button', { type: 'button', class: 'mk-link' }, 'See the list');
+    toList.onclick = () => { listTitle.focus({ preventScroll: true }); listTitle.scrollIntoView({ block: 'start' }); };
 
     el.replaceChildren(
       h('div', { class: 'mk-cols' },
         h('aside', { class: 'mk-list', 'aria-labelledby': 'mk-list-title' },
-          h('h2', { id: 'mk-list-title' }, 'Parts list'),
-          h('p', { class: 'mk-order' }, project.title),
+          listTitle,
+          h('p', { class: 'mk-order' }, `${project.title}. A lead is the metal leg of a part.`),
           h('ul', { class: 'mk-lines' }, ...lines.map((l) => l.el)),
           given.length > 0 && h('p', { class: 'mk-given' }, `Supplied with the kit: ${given.map((s) => `${s.ref} ${getPart(s.given!).short}`).join(', ')}.`),
           money.extra,
           project.schematic && h('details', {}, h('summary', {}, 'Schematic'), schematic)),
-        h('div', { class: 'mk-stalls' }, ...stalls.map((s) => {
+        h('div', { class: 'mk-stalls' }, h('div', { class: 'mk-need-bar' }, money.need, toList), ...stalls.map((s) => {
           const made = s.items.map(makeDrawer);
           drawers.push(...made);
           return h('section', { class: 'mk-stall', 'aria-label': s.name },
@@ -285,6 +289,9 @@ export function createMarket(root: HTMLElement, dispatch: (a: Action) => void): 
     money.spent.textContent = formatYuan(v.spentFen);
     money.spent.classList.toggle('over', v.spentFen > (v.project.shop?.budgetFen ?? Infinity));
     money.count.textContent = String(filled);
+    const open = lines.filter((l) => !match.lines[l.slot.ref]).map((l) => l.slot);
+    money.need.replaceChildren(...(open.length === 0 ? ['You have a part for each line.']
+      : ['Still needed: ', h('strong', {}, open.map((s) => s.ref).join(', ')), ...(open.length === 1 ? [` ${open[0].want}`] : [])]));
     announce(owned, v);
   }
 

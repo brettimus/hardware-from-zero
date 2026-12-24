@@ -7,7 +7,7 @@ import type { Stage } from '../render/api';
 import { buildBoard } from '../render/board';
 import { createFx, type Fx } from '../render/fx';
 import { createJointViews } from '../render/joints';
-import { buildLoad, FAN_WIRE_END, type LoadView } from '../render/loads';
+import { BATTERY_9V, batteryPose, buildLoad, FAN_WIRE_END, type LoadView } from '../render/loads';
 import { buildPart, COIN_SEAT_Y, type PartView } from '../render/parts';
 import { createTools, type Tools } from '../render/tools';
 import { solderTarget } from '../sim/geometry';
@@ -20,7 +20,7 @@ export interface BenchScene {
   readonly tools: Tools;
   sync(view: SessionView, dt: number, opts: { heat: boolean; ghost: Ghost | null; toolAim: Pt | null }): void;
   /** World points that the camera must also show while the board is tested. */
-  loadPoints(): Vector3[];
+  loadPoints(view: SessionView): Vector3[];
   /** World position of a part, for smoke. */
   partAt(ref: string): Vector3;
   /** True while something that the session started still moves: the fan or a blinking light. */
@@ -28,8 +28,8 @@ export interface BenchScene {
   dispose(): void;
 }
 
-/** Length of a 9 V battery and height of the block below it, mm. */
-const BATTERY_L = 46.4, BLOCK_H = 11.5;
+/** Distance between the 9 V battery and its snap while the power is off, mm. */
+const BATTERY_GAP = 9;
 const STAND: IronState = { where: 'stand', x: 0, z: 0, joint: null, padK: 0, leadK: 0, onBraid: false };
 const NO_FEED: FeedState = { active: false, x: 0, z: 0, target: 'board', jointId: null, melting: false, usedMm: 0 };
 
@@ -89,35 +89,39 @@ export function createScene(stage: Stage, project: ProjectDef): BenchScene {
     } else if (s.package === 'wire-pair') {
       const view = buildLoad('battery-9v', mats);
       bench.add(view.group);
-      const block = new Mesh(new BoxGeometry(20, BLOCK_H, 16), mats.plastic(0x2a2c30, 0.7));
+      // The battery lies on a small block, so that its contacts are at the height of the snap.
+      const block = new Mesh(new BoxGeometry(BATTERY_9V.H - 8, 1, BATTERY_9V.D), mats.plastic(0x2a2c30, 0.7));
       block.castShadow = block.receiveShadow = true;
       bench.add(block);
       let near = 0;
       loads.push({ ref: s.ref, view, wires: [block], show(v) {
-        view.group.visible = tested(v) && v.side === 'top' && !!parts.get(s.ref);
+        view.group.visible = block.visible = tested(v) && v.side === 'top' && !!parts.get(s.ref);
+        if (!view.group.visible) return;
+        // It moves to the snap when the power is on.
         const on = v.power.on || (v.phase === 'done' && !!v.power.result);
         near += ((on ? 1 : 0) - near) * 0.25;
-        // The battery lies on a small block in front of the solder spool, with its contacts toward the snap.
-        // It moves to the snap when the power is on.
-        const p = slotWorld(s), out = Math.sign(s.x) || -1, gap = 9 + BATTERY_L + (1 - near) * 9;
-        const dx = out * 0.5, dz = 0.866;
-        view.group.rotation.set(Math.PI / 2, Math.atan2(-dx, -dz), 0, 'YXZ');
-        view.group.position.set(p.x + out * 27 + dx * gap, p.y - 5, p.z + dz * gap);
-        block.visible = view.group.visible;
-        block.rotation.y = view.group.rotation.y;
-        block.position.set(p.x + out * 27 + dx * (gap - 14), BLOCK_H / 2, p.z + dz * (gap - 14));
+        if (Math.abs(near - +on) < 0.002) near = +on;
+        const pose = batteryPose(stage, board, s.ref, (1 - near) * BATTERY_GAP);
+        view.group.position.copy(pose.position);
+        view.group.quaternion.copy(pose.quaternion);
+        block.visible = pose.rest > 0.2;
+        block.scale.y = Math.max(0.1, pose.rest);
+        const along = new Vector3(0, 1, 0).applyQuaternion(pose.quaternion);
+        block.rotation.y = -Math.atan2(along.z, along.x);
+        block.position.set(pose.centre.x, pose.rest / 2, pose.centre.z);
       } });
     } else if (project.id === 'switch' && s.ref === 'J2') {
       const view = buildLoad('fan', mats);
       bench.add(view.group);
-      const p = slotWorld(s), at = new Vector3(board.w / 2 + 44, 0, p.z - 14);
+      // In front of the board holder and to its right, so that the knob and the iron stand do not hide it.
+      const at = new Vector3(board.w / 2 + 38, 0, 38);
       view.group.position.copy(at);
       // Its two wires go round the holder and up into the screw terminal.
       const wires = [0, 1].map((i) => {
         const pad = pads.get(s.pads[i])!, end = stage.toWorld(pad);
         const from = new Vector3(at.x + FAN_WIRE_END[0], FAN_WIRE_END[1], at.z + FAN_WIRE_END[2] - i * 1.5);
-        const pts = [from, new Vector3(from.x + 4, 0.8, from.z + 7 - i), new Vector3(from.x - 4, 0.8, from.z + 17 - i * 1.4), new Vector3(at.x - 6, 1, at.z + 26 - i * 1.4),
-          new Vector3(end.x + 15, 20, end.z + 5), new Vector3(end.x + 10, end.y + 4.5, end.z + 0.6), new Vector3(end.x + 4.2, end.y + 3.4, end.z)];
+        const pts = [from, new Vector3(from.x + 3, 0.8, from.z + 5 - i), new Vector3(from.x - 5, 0.8, from.z + 11 - i * 1.4), new Vector3(at.x - 12, 0.8, at.z + 13 - i * 1.4),
+          new Vector3(end.x + 23, 9, 31 - i * 1.4), new Vector3(end.x + 15, 21, end.z + 9), new Vector3(end.x + 10, end.y + 4.5, end.z + 0.6), new Vector3(end.x + 4.2, end.y + 3.4, end.z)];
         const m = new Mesh(new TubeGeometry(new CatmullRomCurve3(pts, false, 'centripetal'), 70, 0.6, 8), mats.plastic(i === 0 ? 0xcf1f1c : 0x1a1b1d, 0.5));
         m.castShadow = true;
         bench.add(m);
@@ -130,11 +134,11 @@ export function createScene(stage: Stage, project: ProjectDef): BenchScene {
         view.setOn(!!v.power.result?.outputs.some((o) => o.kind === 'motor' && o.ref === s.ref && o.on));
       } });
     } else if (s.package === 'jst-ph-2') {
-      // The battery connects last, and only to a board that works.
+      // The battery connects last: after all tests, and only to a board that works. The test uses the bench supply.
       const view = buildLoad('lipo', mats);
       bench.add(view.group);
       loads.push({ ref: s.ref, view, show(v) {
-        view.group.visible = tested(v) && !!v.power.result?.works;
+        view.group.visible = v.phase === 'done' && !!v.power.result?.works;
         const p = slotWorld(s);
         // The plug is 27.5 mm behind the middle of the cell. Turned round, the cell lies in front of the board.
         const c = Math.round(Math.cos((s.rot * Math.PI) / 180)) || 1;
@@ -245,10 +249,13 @@ export function createScene(stage: Stage, project: ProjectDef): BenchScene {
       if (dt > 0) syncSmoke();
       fx.update(dt);
     },
-    loadPoints() {
+    loadPoints(view) {
       const out: Vector3[] = [];
-      if (project.id === 'switch') out.push(new Vector3(board.w / 2 + 62, 0, 20), new Vector3(board.w / 2 + 62, 30, -14));
+      if (project.id === 'switch') out.push(new Vector3(board.w / 2 + 62, 0, 54), new Vector3(board.w / 2 + 54, 30, 38));
       if (board.slots.some((s) => s.package === 'wire-pair')) out.push(new Vector3(-board.w / 2 - 42, 28, 0));
+      // The pouch cell lies in front of the board after the project.
+      const cell = view.phase === 'done' && view.power.result?.works ? board.slots.find((s) => s.package === 'jst-ph-2') : undefined;
+      if (cell) out.push(new Vector3(cell.x - 12, 0, slotWorld(cell).z + 50));
       return out;
     },
     partAt(ref) {

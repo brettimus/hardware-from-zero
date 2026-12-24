@@ -3,8 +3,8 @@
  *
  * Every tool model has its working point at the local origin and its body along local +y.
  * A pose is a world position for the working point and a direction for the body. Tools move toward
- * their pose with an exponential ease. The iron comes from the right and the other tools from the
- * left, at an angle that keeps the joint free in the 'close' view.
+ * their pose with an exponential ease. The iron comes from the right and the back, and the solder wire from the
+ * left, at angles that keep the joint free in the 'close' view. The angles turn with the camera.
  */
 import {
   AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CapsuleGeometry, CatmullRomCurve3, Color,
@@ -14,9 +14,9 @@ import {
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { BoardDef, FeedState, IronState, Pt, TipState, ToolId } from '../contract';
 import type { Mats, Stage } from './api';
-import { padOutward } from '../sim/geometry';
+import { contactAt, padOutward } from '../sim/geometry';
 import { STAND_DIR } from './benchProps';
-import { OUT } from './parts/leads';
+import { OUT, leadOut } from './parts/leads';
 
 export interface ToolsView {
   iron: IronState; tip: TipState; feed: FeedState; tool: ToolId; hand: 'iron' | 'tool'; aim: Pt | null; braidOn: string | null;
@@ -88,18 +88,22 @@ export function createTools(stage: Stage, mats: Mats): Tools {
   // ------------------------------------------------------------------- iron
   const iron = new Held('iron', stand.clone(), STAND_DIR.clone());
   const endMat = own(mats.steel.clone()); endMat.vertexColors = true;
+  /** Dark plated shaft behind the working end, and the band between them, which turns orange-brown when the tip is hot. */
+  const SHAFT = new Color(0x3b3d42), BAND_COLD = new Color(0x6b6660), BAND_HOT = new Color(0xe0701c);
+  const shaftMat = own(mats.steel.clone()); shaftMat.color.copy(SHAFT); shaftMat.roughness = 0.42;
   const DARK = mats.plastic(0x24262b, 0.35), YELLOW = mats.plastic(0xf0bd2c, 0.45), SCREEN = mats.plastic(0x090b10, 0.95);
   /** Copies oxide patches into vertex colours. `edge` is the noise threshold of each vertex. */
-  const ends: { mesh: Mesh; edge: Float32Array; col: Float32Array }[] = [];
+  const ends: { mesh: Mesh; edge: Float32Array; col: Float32Array; at: Float32Array }[] = [];
   const endMesh = (geo: BufferGeometry, g: Group) => {
-    const p = geo.attributes.position, n = p.count, edge = new Float32Array(n), col = new Float32Array(n * 3).fill(1);
+    const p = geo.attributes.position, n = p.count, edge = new Float32Array(n), at = new Float32Array(n), col = new Float32Array(n * 3).fill(1);
     for (let i = 0; i < n; i++) {
       const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(z, x);
+      at[i] = y;
       edge[i] = 0.5 + 0.22 * Math.sin(a * 3 + y * 1.7) + 0.18 * Math.sin(a * 2 - y * 3.1 + 1.2) + 0.12 * Math.sin(y * 6.3 + a * 5) - smooth(1.5, 7, y) * 0.2;
       edge[i] = Math.max(0.12, edge[i]);
     }
     geo.setAttribute('color', new BufferAttribute(col, 3));
-    ends.push({ mesh: add(g, geo, endMat), edge, col });
+    ends.push({ mesh: add(g, geo, endMat), edge, col, at });
   };
   const dense = (pts: [number, number][], step: number): [number, number][] => {
     const out: [number, number][] = [pts[0]];
@@ -110,11 +114,11 @@ export function createTools(stage: Stage, mats: Mats): Tools {
     return out;
   };
   const cone = new Group(), chisel = new Group();
-  endMesh(lathe(dense([[0.001, -0.02], [0.2, 0.02], [0.31, 0.14], [0.35, 0.32], [0.86, 6]], 0.35), 24), cone);
-  add(cone, lathe([[0.86, 6], [1.6, 12], [2.45, 14.2], [2.75, 15], [2.75, 34]]), mats.steel);
+  endMesh(lathe(dense([[0.001, -0.02], [0.2, 0.02], [0.31, 0.14], [0.35, 0.32], [0.95, 6]], 0.2), 24), cone);
+  add(cone, lathe([[0.95, 6], [1.7, 12], [2.45, 14.2], [2.75, 15], [2.75, 34]]), shaftMat);
   {
     // Loft from a flat blade (2.4 mm x 0.5 mm) to a round shaft.
-    const S = 28, R = 22, pos = new Float32Array((S + 1) * R * 3), idx: number[] = [];
+    const S = 28, R = 36, pos = new Float32Array((S + 1) * R * 3), idx: number[] = [];
     for (let k = 0; k < R; k++) {
       const q = k / (R - 1), y = q * 7, b = smooth(0, 1, q);
       for (let i = 0; i <= S; i++) {
@@ -127,7 +131,7 @@ export function createTools(stage: Stage, mats: Mats): Tools {
     }
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
     endMesh(g, chisel);
-    add(chisel, lathe([[1.45, 7], [1.9, 12], [2.5, 14.2], [2.75, 15], [2.75, 34]]), mats.steel);
+    add(chisel, lathe([[1.45, 7], [1.9, 12], [2.5, 14.2], [2.75, 15], [2.75, 34]]), shaftMat);
   }
   {
     const g = iron.group;
@@ -155,15 +159,19 @@ export function createTools(stage: Stage, mats: Mats): Tools {
   root.add(iron.group);
 
   // ------------------------------------------------------------ solder wire
-  const WIRE_R = 0.37, SEG = 26, RAD = 10, LONG = 23, SHORT = 7.5;
-  const wire = new Held('wire', front(58, 3, 26), aimDir(196, 4));
-  const wireTex = own(canvasTexture(16, 128, (g) => {
-    g.fillStyle = '#8080ff'; g.fillRect(0, 0, 16, 128);
-    // Faint marks across the wire, so that its motion is visible while it feeds.
-    for (const [y, h, c] of [[8, 3, '#806cf4'], [30, 2, '#8094f4'], [53, 4, '#8070f4'], [81, 2, '#8092f2'], [104, 3, '#806af4']] as const) { g.fillStyle = c; g.fillRect(0, y, 16, h); }
+  /** Drawn a little thinner than real 0.8 mm wire, so that it does not look like the tip. */
+  const WIRE_R = 0.32, SEG = 26, RAD = 12, LONG = 9, SHORT = 5.6;
+  const wire = new Held('wire', front(94, 1.4, -20), aimDir(4, 9));
+  /** Length of wire for one repeat of the texture, mm. */
+  const LAP = 6;
+  const wireTex = own(canvasTexture(64, 256, (g) => {
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, 64, 256);
+    // A faint line winds round the wire, so that its motion is visible while it feeds.
+    g.strokeStyle = '#a9a59c'; g.lineWidth = 9;
+    for (let k = -1; k < 4; k++) { g.beginPath(); g.moveTo(-8, k * 64 - 8); g.lineTo(72, k * 64 + 72); g.stroke(); }
   }));
   wireTex.wrapS = wireTex.wrapT = RepeatWrapping;
-  const wireMat = own(mats.solder.clone()); wireMat.roughness = 0.3; wireMat.normalMap = wireTex; wireMat.normalScale.set(0.9, 0.9);
+  const wireMat = own(mats.solder.clone()); wireMat.color.set(0x9a9da1); wireMat.metalness = 0.55; wireMat.roughness = 0.62; wireMat.map = wireTex;
   const wirePos = new Float32Array((SEG + 1) * (RAD + 1) * 3), wireNor = new Float32Array(wirePos.length), wireUv = new Float32Array((SEG + 1) * (RAD + 1) * 2);
   const wireGeo = own(new BufferGeometry());
   {
@@ -172,20 +180,28 @@ export function createTools(stage: Stage, mats: Mats): Tools {
     wireGeo.setAttribute('position', new BufferAttribute(wirePos, 3)); wireGeo.setAttribute('normal', new BufferAttribute(wireNor, 3)); wireGeo.setAttribute('uv', new BufferAttribute(wireUv, 2)); wireGeo.setIndex(idx);
   }
   const wireMesh = new Mesh(wireGeo, wireMat); wireMesh.castShadow = true; wireMesh.frustumCulled = false; wire.group.add(wireMesh);
-  const wireEnd = add(wire.group, new SphereGeometry(WIRE_R, 14, 10), wireMat);
-  // The wire comes out of a holder that the hand grips.
+  // Cut end: a flat ring of solder round the brown flux core.
+  add(wire.group, new CylinderGeometry(WIRE_R, WIRE_R * 0.96, 0.04, 20), wireMat, 0, 0, 0);
+  add(wire.group, new CylinderGeometry(WIRE_R * 0.42, WIRE_R * 0.42, 0.05, 14), mats.plastic(0xa8641c, 0.6), 0, -0.01, 0);
+  // The wire comes out of a small tube that the hand holds. A coil of the wire is at the other end of the tube.
   const grip = new Group(); wire.group.add(grip);
-  add(grip, lathe([[0.6, 0], [1.1, 0], [1.3, 0.8], [2.6, 7], [3.9, 10], [4.2, 13], [3.9, 20], [4.3, 34], [4.4, 62], [3.6, 66], [0.1, 66]]), mats.plastic(0x2c6fbf, 0.5));
-  add(grip, lathe([[4.3, 30], [4.65, 30.4], [4.65, 33], [4.35, 33.4]]), YELLOW);
+  const PINK = mats.plastic(0xe8558a, 0.5);
+  add(grip, lathe([[0.36, 0], [0.48, 0], [0.54, 0.3], [0.86, 4], [0.95, 4.6], [0.95, 5.6], [0.8, 5.8], [0.8, 26], [0.1, 26]]), PINK);
+  for (let i = 0; i < 3; i++) add(grip, new TorusGeometry(0.84, 0.12, 6, 24), PINK, 0, 7 + i * 0.7, 0).rotation.x = Math.PI / 2;
+  {
+    const coil = new Group(); coil.position.y = 31; grip.add(coil);
+    for (let i = 0; i < 4; i++) add(coil, new TorusGeometry(5.4, 0.42, 8, 40), wireMat, 0, 0, (i - 1.5) * 0.86);
+    for (const z of [-2.2, 2.2]) add(coil, new TorusGeometry(5.1, 0.8, 8, 40), PINK, 0, 0, z);
+  }
   let wireLen = LONG, wireUsed = -1, wireBend = 0, wireRegrip = false, wireKey = NaN;
   const t0 = new Vector3(), t1 = new Vector3(), t2 = new Vector3();
   const shapeWire = () => {
     const key = wireLen * 7 + wireBend * 1000;
-    wireTex.offset.y = -(wireUsed * 0.12) % 1;
+    wireTex.offset.y = -(wireUsed / LAP) % 1;
     if (key === wireKey) return;
     wireKey = key;
     // The end is at the origin. The body runs along +y and curves down; it buckles when it is pushed against cold metal.
-    const at = (q: number, out: Vector3) => out.set(wireBend * Math.sin(q * Math.PI) * 1.5, q * wireLen, 0.11 * wireLen * q * q + wireBend * Math.sin(q * Math.PI) * 0.8);
+    const at = (q: number, out: Vector3) => out.set(wireBend * Math.sin(q * Math.PI) * 1.5, q * wireLen, 0.09 * wireLen * q * q + wireBend * Math.sin(q * Math.PI) * 0.8);
     for (let i = 0; i <= SEG; i++) {
       const q = i / SEG;
       at(q, t0); at(Math.min(1, q + 0.02), t1); at(Math.max(0, q - 0.02), t2); t1.sub(t2).normalize();
@@ -196,7 +212,7 @@ export function createTools(stage: Stage, mats: Mats): Tools {
         const ux = nx * c + bx * s, uy = ny * c + (by / bl) * s, uz = nz * c + (bz / bl) * s;
         wireNor[o] = ux; wireNor[o + 1] = uy; wireNor[o + 2] = uz;
         wirePos[o] = t0.x + ux * WIRE_R; wirePos[o + 1] = t0.y + uy * WIRE_R; wirePos[o + 2] = t0.z + uz * WIRE_R;
-        const w = (i * (RAD + 1) + k) * 2; wireUv[w] = k / RAD; wireUv[w + 1] = (q * wireLen) * 0.12;
+        const w = (i * (RAD + 1) + k) * 2; wireUv[w] = k / RAD; wireUv[w + 1] = (q * wireLen) / LAP;
       }
     }
     for (const n of ['position', 'normal', 'uv']) (wireGeo.attributes[n] as BufferAttribute).needsUpdate = true;
@@ -307,34 +323,49 @@ export function createTools(stage: Stage, mats: Mats): Tools {
   const c0 = new Color(), c1 = new Color(), c2 = new Color(), pos = new Vector3(), dir = new Vector3();
   let endKey = '';
   const place = (id: string, board: BoardDef): Pt | null => board.probes.find((p) => p.id === id) ?? board.pads.find((p) => p.id === id) ?? null;
+  const look = new Vector3();
   /**
    * Directions (degrees about the vertical axis) from which the iron and the wire reach a point without passing
-   * through the lead or the part. Lead in a hole: a tool on the far side of the lead comes from the back.
+   * through the lead or the part. The rules are for a camera that looks from the front. For another camera, the
+   * points and the result turn with it. The iron always leans away from the camera.
    */
   const lean = (p: Pt, joint: string | null, board: BoardDef, tool: 'iron' | 'wire'): number => {
-    const home = tool === 'iron' ? 9 : 168, pad = joint ? board.pads.find((b) => b.id === joint) : undefined;
+    stage.camera.getWorldDirection(look);
+    const yaw = Math.hypot(look.x, look.z) > 0.05 ? Math.atan2(-look.x, -look.z) : 0;
+    return leanFront(p, joint, board, tool, yaw) - (yaw * 180) / Math.PI;
+  };
+  const leanFront = (p: Pt, joint: string | null, board: BoardDef, tool: 'iron' | 'wire', yaw: number): number => {
+    const home = tool === 'iron' ? -26 : 170, pad = joint ? board.pads.find((b) => b.id === joint) : undefined;
     if (!pad) return home;
-    const c = stage.toWorld(pad);
+    const c = stage.toWorld(pad), turned = (v: Vector3) => v.sub(c).applyAxisAngle(UP, -yaw);
     if (pad.kind === 'tht') {
-      const q = stage.toWorld(p).sub(c), s = q.x / 0.6;
+      const q = turned(stage.toWorld(p)), s = q.x / 0.6;
+      // Lead in a hole: a tip on the far side of the lead comes from the back.
       if (tool === 'iron') return lerp(home, -68, smooth(0.15, -0.75, s));
-      // A wire end in front of the lead comes from the front, so that the wire does not cross the joint.
-      return s > 0.15 ? lerp(home, 236, smooth(0.15, 0.75, s)) : lerp(home, 128, smooth(0.35, 0.95, q.z / 0.6));
+      // A wire end on the right of the lead comes from the front. The iron is at the back then, so the two do not cross.
+      return s > 0.15 ? lerp(home, 116, smooth(0.15, 0.75, s)) : lerp(home, 140, smooth(0.35, 0.95, q.z / 0.6));
     }
     // Surface pad: stay on the open side, away from the part body.
-    const o = padOutward(board, pad), e = stage.toWorld({ x: pad.x + o.x, z: pad.z + o.z }).sub(c);
-    if (tool === 'iron') return e.x < -0.5 ? -96 : e.z < -0.5 ? -35 : home;
+    const o = padOutward(board, pad), e = turned(stage.toWorld({ x: pad.x + o.x, z: pad.z + o.z }));
+    if (tool === 'iron') return e.x < -0.5 ? -96 : e.z < -0.5 ? -40 : e.z > 0.5 ? -10 : -22;
     // The wire comes from the side of the pad where its end is, so that it does not cross the solder.
-    const q = stage.toWorld(p).sub(c);
+    const q = turned(stage.toWorld(p));
     if (e.x > 0.5) return q.z < -0.2 ? 235 : 112;
     if (e.x < -0.5) return q.z > 0.2 ? 142 : 190;
     if (e.z < -0.5) return 205;
-    return q.x > 0.2 ? 78 : home;
+    return q.x > 0.2 ? 118 : home;
+  };
+  /** Height of the raised tip: 2.4 mm, or just above the end of the lead when the tip is over a lead. */
+  const hover = (p: Pt, joint: string | null, board: BoardDef): number => {
+    const pad = joint ? board.pads.find((b) => b.id === joint) : undefined, pkg = pad && board.slots.find((s) => s.ref === pad.slot)?.package;
+    if (!pad || pad.kind !== 'tht' || !pkg) return 2.4;
+    return lerp(2.4, Math.max(2.4, leadOut(pkg, false) + 0.3), smooth(0.75, 0.45, Math.hypot(p.x - pad.x, p.z - pad.z)));
   };
 
   function drawTip(tip: TipState) {
     cone.visible = tip.kind === 'conical'; chisel.visible = !cone.visible;
-    const key = `${Math.round(tip.oxide * 40)},${Math.round(tip.tinned * 20)}`;
+    const heat = smooth(90, 430, tip.tempC), hot = smooth(150, 330, tip.tempC);
+    const key = `${Math.round(tip.oxide * 40)},${Math.round(tip.tinned * 20)},${Math.round(hot * 12)}`;
     if (key !== endKey) {
       endKey = key;
       const ox = clamp(tip.oxide), tin = clamp(tip.tinned) * (1 - ox * 0.8);
@@ -343,6 +374,9 @@ export function createTools(stage: Stage, mats: Mats): Tools {
         for (let i = 0; i < e.edge.length; i++) {
           const k = smooth(e.edge[i] - 0.4, e.edge[i] + 0.3, ox * 1.3 - 0.2) * smooth(0, 0.12, ox);
           c1.copy(c0).lerp(c2.copy(OX2).lerp(OX, k), k);
+          // Bright working end, then the band, then the dark shaft.
+          const y = e.at[i];
+          c1.lerp(c2.copy(BAND_COLD).lerp(BAND_HOT, hot), smooth(2.5, 2.7, y)).lerp(SHAFT, smooth(3.4, 3.7, y));
           e.col[i * 3] = c1.r; e.col[i * 3 + 1] = c1.g; e.col[i * 3 + 2] = c1.b;
         }
         (e.mesh.geometry.attributes.color as BufferAttribute).needsUpdate = true;
@@ -357,7 +391,6 @@ export function createTools(stage: Stage, mats: Mats): Tools {
       blob.scale.set(r, r * 1.18, r);
       blob.position.set(r * 0.16, r * 0.55, 0);
     }
-    const heat = smooth(90, 430, tip.tempC);
     glow.visible = heat > 0.01;
     glowMat.opacity = heat * 0.2; glow.scale.setScalar(5 + heat * 6);
   }
@@ -372,11 +405,13 @@ export function createTools(stage: Stage, mats: Mats): Tools {
       const pad = v.braidOn ? board.pads.find((p) => p.id === v.braidOn) : undefined;
 
       // Iron. It leans away from the lead: when the tip is on the left side of the lead, the handle turns to the back.
+      // In the air the tip is directly above the aim point, with the lean that it has after a press.
       if (v.iron.where === 'stand') iron.rest(dt);
       else {
         const down = v.iron.where === 'down';
-        aimDir(lean(v.iron, down ? v.iron.joint : null, board, 'iron'), v.tip.kind === 'chisel' ? 41 : 45, dir);
-        pos.copy(top(v.iron, down ? (v.iron.onBraid ? 1.05 : v.iron.joint ? 0.3 : 0.24) : 5));
+        const joint = down ? v.iron.joint : contactAt(board, v.iron, v.tip.kind).joint;
+        aimDir(lean(v.iron, joint, board, 'iron'), v.tip.kind === 'chisel' ? 41 : 45, dir);
+        pos.copy(top(v.iron, down ? (v.iron.onBraid ? 1.05 : v.iron.joint ? 0.3 : 0.24) : hover(v.iron, joint, board)));
         if (down && v.iron.onBraid && pad?.kind === 'tht') pos.copy(top(v.iron, 0.85));
         iron.move(pos, dir, dt, down ? 30 : 24);
       }
@@ -403,7 +438,8 @@ export function createTools(stage: Stage, mats: Mats): Tools {
           wire.move(pos, dir, dt, 30);
         } else {
           // The iron hand is active: the wire waits at the left of the iron, outside the joint.
-          aimDir(168, 36, dir); pos.copy(top(v.iron.where === 'stand' && v.aim ? v.aim : v.iron, 3.2)); pos.x -= 5.2;
+          const at = v.iron.where === 'stand' && v.aim ? v.aim : v.iron;
+          aimDir(lean(at, null, board, 'wire'), 36, dir); pos.copy(top(at, 3.3)); pos.x += dir.x * 5.4; pos.z += dir.z * 5.4;
           wire.move(pos, dir, dt, 16);
         }
       }

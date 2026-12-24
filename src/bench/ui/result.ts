@@ -1,5 +1,5 @@
 /** Result panel: stars, bench habits, cost, and where to go next. */
-import type { Habits, SessionView } from '../contract';
+import type { Habits, ProjectDef, SessionView } from '../contract';
 import { formatYuan } from '../data/parts';
 import { h, s } from '../../widgets/lib.js';
 import { type Dispatch, type Panel, chapterLinks, icon, section } from './brief';
@@ -14,13 +14,23 @@ export interface ResultOptions {
 const HABITS: { key: keyof Habits; name: string; why: string }[] = [
   { key: 'wipedTip', name: 'Clean the tip', why: 'Black oxide on the tip blocks heat.' },
   { key: 'tinnedTip', name: 'Tin the tip', why: 'A thin film of fresh solder passes heat to the joint and protects the tip.' },
-  { key: 'heatedBoth', name: 'Heat the pad and the lead together', why: 'Solder bonds only to metal that is hot enough.' },
+  { key: 'heatedBoth', name: 'Heat the pad and the lead together', why: 'Solder bonds only to metal that is hot enough. The lead is the metal leg of a part.' },
   { key: 'fedJoint', name: 'Feed the joint, not the tip', why: 'Flux burns off quickly on the tip, and then the solder does not spread well.' },
-  { key: 'solderOffFirst', name: 'Remove the wire first, then the iron', why: 'If the iron leaves first, the wire freezes into the joint.' },
+  { key: 'solderOffFirst', name: 'Remove the solder wire first, then the iron', why: 'If the iron leaves first, the solder wire freezes into the joint.' },
   { key: 'trimmedLeads', name: 'Trim the leads', why: 'A long lead can bend and cause a short circuit.' },
   { key: 'checkedShorts', name: 'Check for shorts before power', why: 'A short circuit can destroy parts as soon as the power is on.' },
   { key: 'ironHome', name: 'Return the iron to its stand', why: 'A hot iron on the table can burn you or start a fire.' },
 ];
+
+const GROUND = /^(gnd|vss|0v|bat-)$/i;
+
+/** False when this board gives the player no chance to show the habit. */
+function canApply(key: keyof Habits, project: ProjectDef): boolean {
+  const { pads } = project.board;
+  if (key === 'trimmedLeads') return project.tools.includes('cutters') && pads.some((p) => p.kind === 'tht');
+  if (key === 'checkedShorts') return project.tools.includes('meter') && pads.some((p) => GROUND.test(p.net));
+  return true;
+}
 
 function star(on: boolean): SVGSVGElement {
   return s('svg', { viewBox: '0 0 24 24', class: on ? 'sbp-star sbp-on' : 'sbp-star', 'aria-hidden': 'true' },
@@ -48,6 +58,7 @@ export function createResult(root: HTMLElement, _dispatch: Dispatch, opts: Resul
             no: budget === undefined ? 'A part is damaged.' : 'You went over the budget, used the emergency drawer, or damaged a part.',
           },
         ];
+        const unseen = HABITS.filter(({ key }) => habits[key] === undefined && canApply(key, project));
         return [
           h('p', { class: 'sbp-kicker' }, `Project ${project.n}: ${project.title}`),
           h('h2', { class: 'sbp-title' }, score.works ? 'Project complete' : 'Project ended'),
@@ -58,13 +69,14 @@ export function createResult(root: HTMLElement, _dispatch: Dispatch, opts: Resul
             h('div', {}, h('dt', {}, 'Average joint score'), h('dd', {}, `${Math.round(score.jointAvg)} of 100`)),
             h('div', {}, h('dt', {}, 'Cost of parts'), h('dd', {}, budget === undefined ? 'Parts were supplied' : `${formatYuan(score.spentFen)} of ${formatYuan(budget)}`))),
           h('h3', {}, 'Bench habits'),
-          h('ul', { class: 'sbp-habits' }, HABITS.map(({ key, name, why }) => {
+          h('ul', { class: 'sbp-habits' }, HABITS.filter(({ key }) => habits[key] !== undefined).map(({ key, name, why }) => {
             const v = habits[key];
-            const word = v === true ? 'Done' : v === false ? 'Missed' : 'Not seen';
-            return h('li', { class: v === true ? 'sbp-done' : v === false ? 'sbp-miss' : 'sbp-unseen' },
-              h('span', { class: 'sbp-state' }, icon(v === true ? 'good' : v === false ? 'rework' : 'none'), word),
+            return h('li', { class: v ? 'sbp-done' : 'sbp-miss' },
+              h('span', { class: 'sbp-state' }, icon(v ? 'good' : 'rework'), v ? 'Done' : 'Missed'),
               h('div', {}, h('b', {}, name), h('p', {}, why)));
           })),
+          unseen.length ? h('details', { class: 'sbp-unseen' }, h('summary', {}, `Not seen in this project (${unseen.length})`),
+            h('ul', { class: 'sbp-habits' }, unseen.map(({ name, why }) => h('li', {}, h('div', {}, h('b', {}, name), h('p', {}, why)))))) : null,
           project.chapters.length ? h('h3', {}, 'Read more') : null,
           chapterLinks(project.chapters),
           h('div', { class: 'sbp-foot' },

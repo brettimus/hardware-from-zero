@@ -4,17 +4,20 @@
  *   focus=<pad id>   mag=<camera zoom>   heat=1   theme=dark
  *   solder=0 (bare board with parts)   parts=0   bad=padOnly|leadOnly|tipFeed|tooLong|tooShort|tooMuch with on=<pad id,pad id> (default: focus)
  *   tools=1 (iron on the focus joint, wire feeding)   tool=flux|braid|cutters|meter (that tool on the focus joint)   tip=conical|chisel
+ *   hover=1 (iron in the air above the place where pad and lead meet)   battery=1 (loads of the board, connected, with side=top)
  *   dab=<0..1> or snip=<0..1> (part of the motion)   wait=1 (iron down, wire not feeding)
  *   flip=<0..1> (pose of the board during a flip)   bw=, bh= (empty board of another size, for the holder)
  */
-import type { BoardDef, FeedState, IronState, PlacedPart, Side, SimEvent, TipKind, ToolId } from '../contract';
+import { BoxGeometry, Mesh } from 'three';
+import type { BoardDef, FeedState, IronState, PlacedPart, Side, SimEvent, Spot, TipKind, ToolId } from '../contract';
 import { getPart } from '../data/parts';
 import { getProject } from '../projects';
 import type { ViewId } from '../render/api';
 import { buildBoard } from '../render/board';
 import { createFx } from '../render/fx';
 import { createJointViews } from '../render/joints';
-import { buildPart, type PartView } from '../render/parts';
+import { batteryPose, buildLoad } from '../render/loads';
+import { buildPart, COIN_SEAT_Y, type PartView } from '../render/parts';
 import { createStage, type TurnableStage } from '../render/stage';
 import { createTools } from '../render/tools';
 import { badJoint, solderAll, wait, type BadKind } from '../sim/bots';
@@ -55,6 +58,18 @@ export async function mount(root: HTMLElement, q: URLSearchParams): Promise<void
   const joints = createJointViews(board, stage.mats), tools = createTools(stage, stage.mats), fx = createFx(stage);
   stage.boardRoot.add(joints.group);
 
+  if (on('battery')) for (const s of board.slots) {
+    if (s.package === 'wire-pair') {
+      const v = buildLoad('battery-9v', stage.mats), pose = batteryPose(stage, board, s.ref, num('gap', 0));
+      v.group.position.copy(pose.position); v.group.quaternion.copy(pose.quaternion); stage.scene.add(v.group);
+      const block = new Mesh(new BoxGeometry(16, pose.rest, 20), stage.mats.plastic(0x2a2c30, 0.7));
+      block.position.set(pose.centre.x, pose.rest / 2, pose.centre.z); block.castShadow = block.receiveShadow = true; stage.scene.add(block);
+    } else if (s.package === 'jst-ph-2') {
+      // The same place as in app/scene.ts for a connector at rot 180.
+      const v = buildLoad('lipo', stage.mats), p = stage.toWorld(s); v.group.position.set(p.x, p.y + 0.4, p.z + 38); stage.scene.add(v.group);
+    } else if (s.package === 'coin-holder') { const v = buildLoad('coin-cell', stage.mats); v.group.position.set(0, COIN_SEAT_Y, 0); parts[s.ref].group.add(v.group); }
+  }
+
   // Live work on the focus joint.
   const tool = (q.get('tool') ?? 'solder') as ToolId, tip = (q.get('tip') ?? (focus?.plane ? 'chisel' : 'conical')) as TipKind;
   let t = 0;
@@ -62,7 +77,7 @@ export async function mount(root: HTMLElement, q: URLSearchParams): Promise<void
   const events: SimEvent[] = [];
   const view = () => ({
     iron: world.iron as IronState, tip: world.tip, feed: world.feed as FeedState, tool, hand: tool === 'solder' && !world.feed.active ? 'iron' as const : 'tool' as const,
-    aim: on('tools') || q.get('tool') ? { x: focus.x, z: focus.z } : null, braidOn: world.braidOn, board, meter: tool === 'meter' ? { a: focus.id, b: null } : { a: null, b: null },
+    aim: on('hover') ? { x: world.iron.x, z: world.iron.z } : on('tools') || q.get('tool') ? { x: focus.x, z: focus.z } : null, braidOn: world.braidOn, board, meter: tool === 'meter' ? { a: focus.id, b: null } : { a: null, b: null },
   });
   const step = (dt: number) => {
     world.step(dt); t += dt;
@@ -70,7 +85,11 @@ export async function mount(root: HTMLElement, q: URLSearchParams): Promise<void
     joints.update(world, { heatView, t }); tools.update(view(), dt); fx.update(dt);
   };
   joints.update(world, { heatView, t });
-  if (on('tools') || tool === 'braid') {
+  if (on('hover')) {
+    world.setTip(tip); world.wipe(); world.tin();
+    const at = spotPoint(board, focus.id, (q.get('spot') ?? 'both') as Spot, tip);
+    for (let i = 0; i < 90; i++) { world.ironHover(at); step(1 / 60); }
+  } else if (on('tools') || tool === 'braid') {
     if (tool !== 'braid') world.resetJoint(focus.id);
     world.setTip(tip); world.wipe(); world.tin();
     for (let i = 0; i < 90; i++) step(1 / 60);

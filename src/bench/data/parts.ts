@@ -148,12 +148,13 @@ const reg = (volts: string, code: string, model: string): PartType => ({
   marking: { text: code }, priceFen: 25, minQty: 2,
   blurb: `A regulator turns a higher supply voltage into a steady ${volts} V.`,
 });
-const mosfet = (type: string, vgsOn: number, maxMa: number, priceFen: number): PartType => ({
+/** `vgsOn` is the lowest gate voltage at which the data sheet specifies the on-resistance. It is not a voltage for 'fully on'. */
+const mosfet = (type: string, vgsOn: number, maxMa: number, priceFen: number, blurb: string): PartType => ({
   id: `mos-${type.toLowerCase()}-to220`, kind: 'mosfet', package: 'to-220', pins: 3,
   name: `MOSFET ${type}, TO-220`, short: type, polarized: true,
   props: { model: 'nmos', vgsOn, maxMa, pinNames: ['G', 'D', 'S'], leadMass: 1.8, ...IC_HEAT },
   marking: { text: type }, priceFen, minQty: 1,
-  blurb: 'A MOSFET is a switch for large currents that a small voltage on its gate pin controls.',
+  blurb,
 });
 const diode = (type: string, voltsMax: number, maxMa: number, vf: number, priceFen: number, minQty: number, blurb: string): PartType => ({
   id: `dio-${type.toLowerCase()}-axial`, kind: 'diode', package: 'axial', pins: 2,
@@ -176,8 +177,8 @@ list.push(
     'A socket is soldered to the board so that the IC can be pushed in later without heat.', { color: 'black' }),
   diode('1N5819', 40, 1000, 0.45, 12, 5, 'This diode lets current flow one way only, with a low voltage loss, at up to 1 A.'),
   diode('1N4148', 100, 200, 0.7, 4, 10, 'This small diode lets current flow one way only, at up to 0.2 A.'),
-  mosfet('IRLZ44N', 2.5, 47000, 180),
-  mosfet('IRF540N', 10, 33000, 160),
+  mosfet('IRLZ44N', 4, 47000, 180, 'This logic-level MOSFET is a switch that the voltage at its gate controls. Its on-resistance is specified at a gate voltage of 4 V and 5 V. At 3.3 V it is only partly on, which is enough for the 0.15 A fan of project 4. For a larger load at 3.3 V, choose a part that is specified at 2.5 V.'),
+  mosfet('IRF540N', 10, 33000, 160, 'This MOSFET is a switch that the voltage at its gate controls. Its on-resistance is specified only at a gate voltage of 10 V. At 3.3 V it passes little current or none.'),
   reg('3.3', 'A33', 'ldo-3v3'),
   reg('1.8', 'A18', 'ldo-1v8'),
   plain('ic-mcp73831-sot235', 'ic', 'sot-23-5', 5, 'Battery charger IC MCP73831, SOT-23-5', 'MCP73831', 120, 1,
@@ -191,8 +192,8 @@ list.push(
   plain('hold-cr2032', 'holder', 'coin-holder', 2, 'Coin cell holder, CR2032', 'CR2032 holder', 50, 1,
     'This holder connects a 3 V coin cell that you can take out and replace.',
     { pinNames: ['+', '-'], leadMass: 1.6 }, { polarized: true }),
-  plain('sw-slide', 'switch', 'slide-switch', 3, 'Slide switch, 3 pins', 'Slide switch', 30, 1,
-    'A slide switch connects its middle pin to one of the two outer pins.', { pinNames: ['A', 'COM', 'B'], leadMass: 1.2 }),
+  plain('sw-slide', 'switch', 'slide-switch', 3, 'Slide switch, 3 leads', 'Slide switch', 30, 1,
+    'A slide switch connects its middle lead to one of the two outer leads.', { pinNames: ['A', 'COM', 'B'], leadMass: 1.2 }),
   plain('term-2', 'terminal', 'terminal-2', 2, 'Screw terminal, 2-way, 5.08 mm', '2-way terminal', 40, 1,
     'A screw terminal holds two wires without solder.', { color: 'green', leadMass: 1.5 }),
   plain('wire-9v', 'wire', 'wire-pair', 2, '9 V battery snap with two wires', '9 V battery wires', 80, 1,

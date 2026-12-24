@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test';
 import {
-  buildWith, button, clickBoard, dispatch, feedWire, openProject, panel, powerOn, restIron, solderAll, state, step, stepUntil, toSolder, toTest,
+  buildWith, button, clickBoard, dispatch, feedWire, openProject, panel, powerOn, pushChips, restIron, solderAll, state, step, stepUntil, toSolder, toTest,
 } from './helpers';
+import { getPart } from '../src/bench/data/parts';
+import { getProject } from '../src/bench/projects';
 import { repairFaults } from '../src/bench/projects/repair';
 
 test('project 2, LED the wrong way round: it stays dark, and the hints name the cause in steps', async ({ page }) => {
@@ -32,23 +34,60 @@ test('project 2, LED the wrong way round: it stays dark, and the hints name the 
   await expect(p.getByRole('heading', { name: 'Project ended' })).toBeVisible();
 });
 
-test('project 2, a 22 Ω resistor burns the LED', async ({ page }) => {
+test('project 2, a 22 Ω resistor makes the LED too bright, and the LED still works with 220 Ω', async ({ page }) => {
   await openProject(page, 'light');
   await buildWith(page, 'light', { R1: 'res-22r-axial' });
   await solderAll(page);
   await toTest(page);
   const result = await powerOn(page);
   expect(result.works).toBe(false);
-  expect(result.outputs).toEqual([expect.objectContaining({ kind: 'led', ref: 'D1', on: false, burnt: true })]);
+  expect(result.outputs).toEqual([{ kind: 'led', ref: 'D1', on: true, brightness: 1 }]);
   expect(result.supply.ma).toBeGreaterThan(20);
-  expect(result.symptoms[0]).toMatchObject({ refs: ['R1', 'D1'], cause: expect.stringContaining('R1 is 22 Ω') });
-  await expect(panel(page)).toContainText('burnt out');
+  expect(result.symptoms[0]).toMatchObject({ text: 'The LED is too bright.', refs: ['R1'], cause: expect.stringContaining('R1 is 22 Ω') });
+  await expect(panel(page)).toContainText('The LED is too bright.');
+
+  await dispatch(page, { type: 'phase', phase: 'shop' }, { type: 'buy', partId: 'res-220r-axial', qty: 10 }, { type: 'phase', phase: 'place' },
+    { type: 'unplace', ref: 'R1' }, { type: 'place', ref: 'R1', partId: 'res-220r-axial' });
+  await toSolder(page);
+  await solderAll(page);
+  await toTest(page);
+  expect(await powerOn(page)).toMatchObject({ works: true });
+});
+
+test('project 3, a capacitor that smoked stays damaged until a new one is fitted', async ({ page }) => {
+  await openProject(page, 'blinker');
+  await buildWith(page, 'blinker', {}, ['C1']);
+  await solderAll(page);
+  await pushChips(page);
+  await toTest(page);
+  expect((await powerOn(page)).works).toBe(false);
+
+  // Only a turn is not enough.
+  await dispatch(page, { type: 'phase', phase: 'place' }, { type: 'turn', ref: 'C1' });
+  await toSolder(page);
+  await solderAll(page);
+  await toTest(page);
+  const turned = await powerOn(page);
+  expect(turned.works).toBe(false);
+  expect(turned.symptoms.some((x) => x.refs.includes('C1') && /new capacitor|new part/.test(x.cause))).toBe(true);
+
+  await dispatch(page, { type: 'phase', phase: 'place' }, { type: 'unplace', ref: 'C1' });
+  const answer = getProject('blinker')!.board.slots.find((x) => x.ref === 'C1')!.answer;
+  if (!((await state(page)).inventory[answer] > 0)) {
+    await dispatch(page, { type: 'phase', phase: 'shop' }, { type: 'buy', partId: answer, qty: getPart(answer).minQty }, { type: 'phase', phase: 'place' });
+  }
+  await dispatch(page, { type: 'place', ref: 'C1', partId: answer, flipped: false });
+  await toSolder(page);
+  await solderAll(page);
+  await toTest(page);
+  expect(await powerOn(page)).toMatchObject({ works: true, symptoms: [] });
 });
 
 test('project 3, a 1 µF capacitor gives the wrong rate', async ({ page }) => {
   await openProject(page, 'blinker');
   await buildWith(page, 'blinker', { C1: 'cap-1u-radial' });
   await solderAll(page);
+  await pushChips(page);
   await toTest(page);
   const result = await powerOn(page);
   expect(result.works).toBe(false);
@@ -80,7 +119,7 @@ test('project 7, a 2 kΩ resistor sets a charge current that is not safe', async
   await toTest(page);
   const result = await powerOn(page);
   expect(result.works).toBe(false);
-  expect(result.outputs).toContainEqual(expect.objectContaining({ label: 'Charge current', value: '500 mA', ok: false }));
+  expect(result.outputs).toContainEqual(expect.objectContaining({ label: 'Charge current setting', value: '500 mA (limit of this cell: 40 mA)', ok: false }));
   expect(result.symptoms).toHaveLength(1);
   expect(result.symptoms[0]).toMatchObject({ text: expect.stringContaining('The charge current is set to 500 mA'), refs: ['R1'] });
   await expect(panel(page)).toContainText('Do not connect the battery');
@@ -120,7 +159,7 @@ test('project 7, braid removes a bridge between 3.3 V and ground', async ({ page
   await openProject(page, 'ring');
   await buildWith(page, 'ring');
   await solderAll(page);
-  await page.evaluate(() => { for (const id of ['M1.1', 'M1.2']) window.__bench.bot.badJoint(id, 'tooMuch'); });
+  await page.evaluate(() => { window.__bench.bot.badJoint('M1.1', 'tooMuch'); });
   expect((await state(page)).bridges).toHaveLength(1);
   await toTest(page);
   await dispatch(page, { type: 'probe', a: 'M1.1', b: 'M1.2' });
@@ -173,7 +212,9 @@ test('project 5: find the three faults and repair them', async ({ page }) => {
   for (const s of first.symptoms) expect(s.cause).toContain('wrong way round');
 
   await dispatch(page, { type: 'power', on: false }, { type: 'phase', phase: 'place' });
-  for (const ref of ['C1', 'D1']) await panel(page).getByRole('button', { name: `Turn ${ref} by 180 degrees` }).click();
+  await panel(page).getByRole('button', { name: 'Turn D1 by 180 degrees' }).click();
+  // C1 smoked, so it goes in the bin. The kit gives a new one.
+  await dispatch(page, { type: 'unplace', ref: 'C1' }, { type: 'place', ref: 'C1', partId: getProject('repair')!.board.slots.find((s) => s.ref === 'C1')!.answer, flipped: false });
   await toSolder(page);
   await page.evaluate(() => { for (const id of ['C1.1', 'C1.2', 'D1.1', 'D1.2']) window.__bench.bot.goodJoint(id); });
 

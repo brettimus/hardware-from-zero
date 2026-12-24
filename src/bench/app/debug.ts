@@ -99,7 +99,7 @@ export function createDebug(host: DebugHost) {
         }
         g.draw();
       },
-      /** Put the correct part in each place, in the correct direction. */
+      /** Put the correct part in each place, in the correct direction. A chip waits in the bag until its socket is soldered: call this again then. */
       placeAnswers() {
         const g = game(), { slots } = g.project.board;
         if (g.view().phase !== 'place') g.dispatch({ type: 'phase', phase: 'place' });
@@ -108,7 +108,7 @@ export function createDebug(host: DebugHost) {
           if (have && have.partId !== s.answer) g.dispatch({ type: 'unplace', ref: s.ref });
           else if (have) { if (have.flipped) g.dispatch({ type: 'turn', ref: s.ref }); continue; }
           g.dispatch({ type: 'place', ref: s.ref, partId: s.answer });
-          if (!g.view().placed[s.ref]) throw new Error(`Cannot place ${s.ref}: ${g.view().prompt}`);
+          if (!g.view().placed[s.ref] && s.mount !== 'plug') throw new Error(`Cannot place ${s.ref}: ${g.view().prompt}`);
         }
         g.draw();
       },

@@ -1,7 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
-import { button, clickBoard, openProject, panel, powerOn, solderAll, state, step, watchErrors } from './helpers';
+import { button, clickBoard, dispatch, openProject, panel, powerOn, solderAll, state, step, watchErrors } from './helpers';
 import { needList } from '../src/bench/game/market';
-import { PROJECTS } from '../src/bench/projects';
+import type { Action } from '../src/bench/contract';
+import { getProject, PROJECTS } from '../src/bench/projects';
 
 const phase = async (page: Page) => (await state(page)).phase;
 
@@ -12,7 +13,14 @@ async function testAndFinish(page: Page, title: string): Promise<void> {
   const { reports } = await state(page);
   expect(reports!.filter((r) => r.grade !== 'good'), 'joints that are not good').toEqual([]);
 
-  await button(page, 'Test the board').click();
+  const { project } = await state(page);
+  const chips = getProject(project)!.board.slots.filter((x) => x.mount === 'plug');
+  if (chips.length > 0 && !(await state(page)).placed[chips[0].ref]) {
+    // A chip goes into its socket after the socket is soldered.
+    await dispatch(page, { type: 'phase', phase: 'place' });
+    await placeAll(page);
+    await panel(page).getByRole('button', { name: 'Go to the test' }).click();
+  } else await button(page, 'Test the board').click();
   expect(await phase(page)).toBe('test');
   const result = await powerOn(page);
   expect(result.symptoms).toEqual([]);
@@ -30,6 +38,21 @@ async function testAndFinish(page: Page, title: string): Promise<void> {
   await expect(panel(page)).toContainText('Every joint is good.');
 }
 
+/** Place the correct part in each place that can take one now. Then turn the parts that landed the wrong way round, as a player does. */
+async function placeAll(page: Page): Promise<void> {
+  const def = getProject((await state(page)).project)!;
+  const soldered = Object.values((await state(page)).joints).some((j) => j.solder > 0);
+  const open = def.board.slots.filter((x) => soldered || x.mount === 'solder');
+  const before = (await state(page)).placed;
+  await dispatch(page, ...open.filter((x) => !before[x.ref]).map((x): Action => ({ type: 'place', ref: x.ref, partId: x.answer })));
+  const { placed } = await state(page);
+  for (const x of open) {
+    expect(placed[x.ref], x.ref).toMatchObject({ partId: x.answer });
+    if (placed[x.ref].flipped) await panel(page).getByRole('button', { name: `Turn ${x.ref} by 180 degrees` }).click();
+  }
+  expect(Object.values((await state(page)).placed).filter((p) => p.flipped)).toEqual([]);
+}
+
 for (const def of PROJECTS) {
   test(`project ${def.n}, ${def.id}: from the brief to three stars`, async ({ page }) => {
     test.setTimeout(60_000);
@@ -38,7 +61,7 @@ for (const def of PROJECTS) {
     expect(await phase(page)).toBe('brief');
     await expect(panel(page).getByRole('heading', { name: def.title })).toBeVisible();
 
-    await panel(page).getByRole('button', { name: def.shop ? /^Go to the shop/ : /^(Place the parts|Start the repair)$/ }).click();
+    await panel(page).getByRole('button', { name: def.shop ? /^Go to the shop/ : /^(Go to the board|Start the repair)$/ }).click();
     if (def.shop) {
       expect(await phase(page)).toBe('shop');
       await page.evaluate(() => window.__bench.bot.buyAnswers());
@@ -47,8 +70,7 @@ for (const def of PROJECTS) {
       await button(page, 'Go to the board').click();
     }
     expect(await phase(page)).toBe('place');
-    await page.evaluate(() => window.__bench.bot.placeAnswers());
-    expect(Object.keys((await state(page)).placed)).toHaveLength(def.board.slots.length);
+    await placeAll(page);
 
     if (def.board.solderSide === 'bottom') {
       await button(page, 'Flip board to solder').click();
@@ -94,7 +116,11 @@ test('project 2: buy in the drawers and place in the tray', async ({ page }) => 
     expect((await state(page)).placed[ref]).toBeTruthy();
   }
   await panel(page).locator('.sbp-part', { hasText: /LED/i }).click();
+  // The view moves to the place that fits.
+  await step(page, 0);
   await clickBoard(page, 'D1');
+  // A polarized part lands in a direction that depends on the seed. The player compares it with the board.
+  if ((await state(page)).placed.D1?.flipped) await panel(page).getByRole('button', { name: 'Turn D1 by 180 degrees' }).click();
   s = await state(page);
   expect(s.placed).toMatchObject({ R1: { partId: 'res-220r-axial' }, BT1: { partId: 'hold-cr2032' }, D1: { partId: 'led-red-5mm', flipped: false } });
   await expect(panel(page)).toContainText('3 of 3 filled');

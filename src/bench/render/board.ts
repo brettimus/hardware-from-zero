@@ -139,10 +139,56 @@ function clearRefs(board: BoardDef): SilkDef[] {
   });
 }
 
+/**
+ * Reference texts for the solder side of a through-hole board, for the parts that have no text there. Each text stands
+ * beside the pads of its part. The leads point up on this side and hide the board behind them.
+ */
+export function solderSideRefs(board: BoardDef): SilkDef[] {
+  if (board.solderSide !== 'bottom') return [];
+  type Label = Extract<SilkDef, { kind: 'text' }>;
+  const size = 1.2, below = board.silk.filter((s) => s.side === 'bottom'), texts = below.filter((s): s is Label => s.kind === 'text');
+  // Work in the picture of the side, as the player sees it: v grows toward the player.
+  const wide = board.w >= board.h, U = (x: number) => (wide ? x : -x), V = (z: number) => (wide ? -z : z);
+  const wOf = (t: string, s: number) => t.length * s * 0.72;
+  const busy: Box[] = [], back: Box[] = [], copper: Box[] = [];
+  for (const p of board.pads) { busy.push(boxAt(U(p.x), V(p.z), p.w + 0.3, p.h + 0.3)); back.push(boxAt(U(p.x), V(p.z) - p.h / 2 - 1.2, 1, 2.4)); }
+  for (const s of below) {
+    if (s.kind === 'text') { const turned = !!s.rot && s.rot % 180 !== 0, w = wOf(s.text, s.size); busy.push(boxAt(U(s.x), V(s.z), turned ? s.size : w, turned ? w : s.size)); }
+    else if (s.kind === 'circle') busy.push(boxAt(U(s.x), V(s.z), 2 * s.r + 0.3, 2 * s.r + 0.3));
+  }
+  for (const t of board.traces) if (t.side === 'bottom') for (let i = 1; i < t.pts.length; i++) {
+    const a = t.pts[i - 1], b = t.pts[i];
+    copper.push(boxAt(U((a.x + b.x) / 2), V((a.z + b.z) / 2), Math.abs(a.x - b.x) + t.width, Math.abs(a.z - b.z) + t.width));
+  }
+  const edge = boxAt(0, 0, board.w - (wide ? 5 : 1.6), board.h - (wide ? 1.6 : 5)), sum = (list: Box[], t: Box) => list.reduce((n, b) => n + shared(t, b), 0);
+  const out: SilkDef[] = [];
+  for (const s of board.slots) {
+    // The joints of an IC in a socket belong to the socket, so a text for the IC does not name them.
+    if (s.mount !== 'solder' || texts.some((t) => t.text === s.ref)) continue;
+    const pads = board.pads.filter((p) => p.slot === s.ref);
+    if (!pads.length) continue;
+    const x0 = Math.min(...pads.map((p) => U(p.x) - p.w / 2)), x1 = Math.max(...pads.map((p) => U(p.x) + p.w / 2)), y0 = Math.min(...pads.map((p) => V(p.z) - p.h / 2)), y1 = Math.max(...pads.map((p) => V(p.z) + p.h / 2));
+    const w = wOf(s.ref, size), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    let best = { u: cx, v: y1 + size }, least = Infinity;
+    for (let gap = 0.35; gap < 3; gap += 0.3) for (const [u, v, k] of [
+      [x0 - w / 2 - gap, cy, 0], [x1 + w / 2 + gap, cy, 0.1], [cx, y1 + size / 2 + gap, 0.05], [cx, cy, 0.05], [cx, y0 - size / 2 - gap, 0.2],
+      [x0 + w / 2, y1 + size / 2 + gap, 0.15], [x1 - w / 2, y1 + size / 2 + gap, 0.15], [x0 + w / 2, y0 - size / 2 - gap, 0.3], [x1 - w / 2, y0 - size / 2 - gap, 0.3],
+    ]) {
+      const t = boxAt(u, v, w, size), cost = 10 * (w * size - shared(t, edge)) + 6 * sum(busy, t) + 1.5 * sum(back, t) + 0.15 * sum(copper, t) + k + gap * 0.3;
+      if (cost < least - 1e-6) { least = cost; best = { u, v }; }
+    }
+    busy.push(boxAt(best.u, best.v, w + 0.4, size + 0.3));
+    out.push({ kind: 'text', side: 'bottom', x: wide ? best.u : -best.u, z: wide ? -best.v : best.v, text: s.ref, size });
+  }
+  return out;
+}
+
 export function buildBoard(board: BoardDef, mats: Mats): { group: Group; dispose(): void } {
   const { w, h, thickness: T } = board;
   const group = new Group();
   group.name = 'board';
+  // The stage reads this to choose a camera angle for a joint.
+  group.userData.board = board;
   const trash: { dispose(): void }[] = [];
   const put = (geo: BufferGeometry, mat: Material, cast = false, order = 0): Mesh => {
     const m = new Mesh(geo, mat);
@@ -333,7 +379,7 @@ export function buildBoard(board: BoardDef, mats: Mats): { group: Group; dispose
 
   // Silkscreen: one picture for each side that has any.
   for (const side of ['top', 'bottom'] as Side[]) {
-    const silk = side === 'top' ? clearRefs(board) : board.silk.filter((s) => s.side === side);
+    const silk = side === 'top' ? clearRefs(board) : [...board.silk.filter((s) => s.side === side), ...solderSideRefs(board)];
     if (!silk.length) continue;
     const map = canvasTex(w, h, 32, (c) => {
       c.fillStyle = c.strokeStyle = '#fff';

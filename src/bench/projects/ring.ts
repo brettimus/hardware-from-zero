@@ -24,12 +24,12 @@ const NETS = ['VBUS', 'GND', 'VBAT', '3V3', 'SDA', 'SCL', 'PROG', 'STAT', ...UNU
 
 const board = boardBuilder({ w: 46, h: 30, color: 'black', solderSide: 'top' })
   .slot('U1', 'sot-23-5', 5, { x: -13, z: -8.5, nets: ['STAT', 'GND', 'VBAT', 'VBUS', 'PROG'], want: 'Charger IC for one lithium cell, MCP73831 type', answer: 'ic-mcp73831-sot235' })
-  .slot('R1', '0805', 2, { x: -7.6, z: -9.5, rot: 90, nets: ['GND', 'PROG'], want: 'Resistor that sets the charge current to 20 mA to 40 mA, for a 40 mAh cell', answer: 'res-33k-0805' })
+  .slot('R1', '0805', 2, { x: -7.6, z: -9.5, rot: 90, nets: ['GND', 'PROG'], want: 'Resistor that sets the charge current. Charge current in mA = 1000 / R1 in kΩ. The 40 mAh cell needs 20 mA to 40 mA, and more than 40 mA is not safe', answer: 'res-33k-0805' })
   .slot('C1', '0805', 2, { x: -7.6, z: -4, rot: 90, nets: ['GND', 'VBUS'], want: 'Capacitor 4.7 µF, at the 5 V input', answer: 'cap-4u7-0805' })
   .slot('C2', '0805', 2, { x: -19.5, z: -3.5, rot: 90, nets: ['VBAT', 'GND'], want: 'Capacitor 4.7 µF, at the charger output', answer: 'cap-4u7-0805' })
   .slot('U2', 'sot-23', 3, { x: -9.5, z: 4, nets: ['GND', '3V3', 'VBAT'], want: 'Regulator with a 3.3 V output, SOT-23 package', answer: 'reg-3v3-sot23' })
   .slot('C3', '0805', 2, { x: -9.5, z: 8.5, nets: ['GND', '3V3'], want: 'Capacitor 1 µF, at the regulator output', answer: 'cap-1u-0805' })
-  .slot('J1', 'jst-ph-2', 2, { x: -18.2, z: 5.6, rot: 180, nets: ['VBAT', 'GND'], want: 'Battery connector, surface mount. The battery is never soldered.', answer: 'conn-jst-ph2' })
+  .slot('J1', 'jst-ph-2', 2, { x: -18.2, z: 5.6, rot: 180, nets: ['VBAT', 'GND'], label: { x: -18.2, z: 1.2 }, want: 'Battery connector, surface mount. The battery is never soldered.', answer: 'conn-jst-ph2' })
   .slot('M1', 'module-edge', 16, {
     x: 3, z: -5.5, nets: ['3V3', 'GND', 'SDA', 'SCL', ...UNUSED, 'GND'], want: 'Bluetooth radio module with 16 edge pads, 1.27 mm apart', answer: 'mod-ble-edge16',
   })
@@ -66,7 +66,7 @@ const schematic = new Sheet()
   .terminal(16, 50).label(10, 30, '5V IN').wire('M20 50H96').dot(40, 50).wire('M40 50V62').capacitor(40, 62).ground(40, 92).label(54, 76, 'C1', ['4.7 µF'])
   .box(96, 32, 92, 70).text(142, 25, 'U1  charger', { anchor: 'middle', bold: true }).text(102, 54, 'VDD').text(182, 54, 'VBAT', { anchor: 'end' }).text(182, 88, 'PROG', { anchor: 'end' }).text(134, 97, 'VSS', { anchor: 'middle' })
   .wire('M134 102V108').ground(134, 108)
-  .wire('M188 84H206V94').resistor(206, 94, 'v').wire('M206 134V138').ground(206, 138).question(184, 118).label(220, 126, 'R1', ['charge current', '20 to 40 mA'])
+  .wire('M188 84H206V94').resistor(206, 94, 'v').wire('M206 134V138').ground(206, 138).question(184, 118).label(220, 126, 'R1', ['charge current', '20 to 40 mA,', 'mA = 1000 / kΩ'])
   // battery
   .wire('M188 50H356').dot(236, 50).wire('M236 50V62').capacitor(236, 62).ground(236, 92).label(250, 76, 'C2', ['4.7 µF']).net(356, 50, 'VBAT', 'right')
   .dot(328, 50).wire('M328 50V88').terminal(332, 92).terminal(332, 120).wire('M328 120H316V126').ground(316, 126).text(342, 96, '+').text(342, 124, '−').label(354, 92, 'J1', ['battery', 'plugs in', 'last'])
@@ -83,7 +83,7 @@ const schematic = new Sheet()
   .box(262, 292, 110, 96).text(317, 285, 'S1  pulse sensor', { anchor: 'middle', bold: true }).text(366, 316, 'VIN', { anchor: 'end' }).text(366, 376, 'GND', { anchor: 'end' }).text(268, 336, 'SDA').text(268, 356, 'SCL')
   .rail(396, 306, '3V3').wire('M396 306V312H372').wire('M372 372H396V378').ground(396, 378)
   .wire('M166 332H262').wire('M166 352H262').text(214, 326, 'SDA', { anchor: 'middle' }).text(214, 367, 'SCL', { anchor: 'middle' })
-  .svg(416, 404, 'Schematic of the ring development board', 'The charger U1 takes 5 V and supplies the battery net VBAT. R1 at its PROG pin sets the charge current. J1 connects the battery to VBAT. The regulator U2 makes 3.3 V from VBAT for the radio module M1 and the pulse sensor S1. SDA and SCL connect M1 and S1, and R2 and R3 connect these two wires to 3.3 V.');
+  .svg(416, 404, 'Schematic of the ring development board', 'The charger U1 takes 5 V and supplies the battery net VBAT. R1 at its PROG pin sets the charge current: the current in mA is 1000 divided by R1 in kΩ. It must be 20 mA to 40 mA. J1 connects the battery to VBAT. The regulator U2 makes 3.3 V from VBAT for the radio module M1 and the pulse sensor S1. SDA and SCL connect M1 and S1, and R2 and R3 connect these two wires to 3.3 V.');
 
 // ---------------------------------------------------------------- evaluation
 
@@ -109,7 +109,7 @@ function chargeCurrent(ctx: CircuitCtx): Charge {
     symptom: { text: 'The board is dead. The battery voltage pad shows 0 V, although 5 V is present.', area: 'Look at R1 and at pad 5 of U1, the PROG pin.', cause, refs },
   });
   const tooHigh = (ma: number, cause: string, value = `${Math.round(ma)} mA`): Charge => ({
-    ma, value, ok: false, runs: true,
+    ma, value: `${value} (limit of this cell: ${CELL_MAX_MA} mA)`, ok: false, runs: true,
     symptom: {
       text: `The charge current is set to ${value}. The cell would be charged at ${timesOver(ma)} its limit of ${CELL_MAX_MA} mA. Do not connect the battery.`,
       area: 'Look at R1, the resistor at the PROG pin of U1.', cause, refs: ['R1'],
@@ -117,13 +117,13 @@ function chargeCurrent(ctx: CircuitCtx): Charge {
   });
 
   if (ctx.shorted('PROG', 'GND')) {
-    return tooHigh(CHIP_MAX_MA, 'Solder joins the PROG pin to ground, past R1. The charger then gives as much current as it can. Remove the bridge with braid.', `${CHIP_MAX_MA} mA or more`);
+    return tooHigh(CHIP_MAX_MA, 'Solder joins the PROG pin to ground, past R1. The charger then gives as much current as it can. Remove the bridge with flux and braid.', `${CHIP_MAX_MA} mA or more`);
   }
   if (ctx.shorted('PROG', 'STAT')) {
-    return tooHigh(CHIP_MAX_MA, 'Solder joins pads 1 and 5 of U1. Pad 1 is at 0 V while the charger works, so the current goes past R1. Remove the bridge with braid.', `${CHIP_MAX_MA} mA or more`);
+    return tooHigh(CHIP_MAX_MA, 'Solder joins pads 1 and 5 of U1. Pad 1 is at 0 V while the charger works, so the current goes past R1. Remove the bridge with flux and braid.', `${CHIP_MAX_MA} mA or more`);
   }
   for (const [net, word] of [['VBUS', '5 V'], ['VBAT', 'the battery voltage']]) {
-    if (ctx.shorted('PROG', net)) return off(`Solder joins the PROG pin of U1 to ${word}, so the charger switches itself off. Remove the bridge with braid.`, ['U1']);
+    if (ctx.shorted('PROG', net)) return off(`Solder joins the PROG pin of U1 to ${word}, so the charger switches itself off. Remove the bridge with flux and braid.`, ['U1']);
   }
   const fault = faultOf(ctx, 'U1', 'ic', ['PROG']) ?? faultOf(ctx, 'R1', 'resistor', [1, 2]);
   if (fault) return off(`The charger switches itself off when nothing connects PROG to ground. ${fault.cause}`, fault.refs);
@@ -136,19 +136,23 @@ function chargeCurrent(ctx: CircuitCtx): Charge {
     const k = Number((ohms / 1000).toPrecision(3));
     return tooHigh(ma, `R1 is ${k} kΩ. The current in mA is 1000 divided by R1 in kΩ, so R1 asks for ${Math.round(asked)} mA. Many charger boards use 2 kΩ, but they are made for much larger cells. Use 27 kΩ to 47 kΩ.`);
   }
-  return { ma, value: `${Math.round(ma)} mA`, ok: true, symptom: null, runs: true };
+  return { ma, value: `${Math.round(ma)} mA, safe for this cell`, ok: true, symptom: null, runs: true };
 }
+
+/** The charger is set for this current. No battery is connected in this test, so nobody measures it. */
+const CHARGE = 'Charge current setting';
 
 function evaluate(ctx: CircuitCtx): TestResult {
   const { ok, fail } = results(ctx);
   const text = (ref: string, label: string, value: string, good: boolean): OutputState => ({ kind: 'text', ref, label, value, ok: good });
   interface State { rail?: OutputState; charge?: OutputState; plug?: OutputState; address?: boolean; radio?: boolean; bpm?: number }
+  /** The results in the order of the stages: charger, battery connector, 3.3 V, radio, sensor. */
   const show = (s: State): OutputState[] => [
-    s.rail ?? text('U2', '3.3 V rail', '0 V', false),
-    s.charge ?? text('U1', 'Charge current', 'not measured', false),
+    s.charge ?? text('U1', CHARGE, 'not known', false),
     ...(s.plug ? [s.plug] : []),
-    text('S1', 'I2C address of the pulse sensor', s.address ? '0x57 found' : 'none found', !!s.address),
+    s.rail ?? text('U2', '3.3 V rail', '0 V', false),
     s.radio ? { kind: 'radio', ref: 'M1', advertising: true, name: 'ring-dev' } : { kind: 'radio', ref: 'M1', advertising: false },
+    text('S1', 'I2C address of the pulse sensor', s.address ? '0x57 found' : 'none found', !!s.address),
     s.bpm ? { kind: 'wave', ref: 'S1', ok: true, bpm: s.bpm } : { kind: 'wave', ref: 'S1', ok: false },
   ];
   const limit = (net: string, cause: string, refs: string[]) => fail([{
@@ -156,31 +160,31 @@ function evaluate(ctx: CircuitCtx): TestResult {
   }], show({}), 0, true);
 
   // Stage 1: the input and the charger.
-  if (ctx.shorted('VBUS', 'GND')) return limit('5 V', 'Solder joins the 5 V copper to ground. Look at C1 and U1, and remove the bridge with braid.', ['C1', 'U1']);
+  if (ctx.shorted('VBUS', 'GND')) return limit('5 V', 'Solder joins the 5 V copper to ground. Look at C1 and U1, and remove the bridge with flux and braid.', ['C1', 'U1']);
   const u1 = faultOf(ctx, 'U1', 'ic', ['VDD', 'VSS']);
   if (!u1 && ctx.part('U1')!.flipped) {
     return fail([{
       text: 'The supply goes into current limit, and U1 gets hot.', area: 'Look at the direction of U1.',
-      cause: 'U1 is the wrong way round, so 5 V is on its ground pin. The part is destroyed. Fit a new one with its dot at the dot on the board.', refs: ['U1'],
+      cause: 'U1 is the wrong way round, so 5 V is on its ground lead. The part is destroyed. Fit a new one with its dot at the dot on the board.', refs: ['U1'],
     }], [...show({}), { kind: 'smoke', ref: 'U1' }], 0, true);
   }
   if (ctx.shorted('VBUS', 'VBAT')) {
     return fail([{
       text: 'The battery voltage pad shows 5 V. A lithium cell must never get more than 4.2 V. Do not connect the battery.', area: 'Look at pads 3 and 4 of U1.',
-      cause: 'Solder joins the input and the output of the charger, so nothing controls the charge. Remove the bridge with braid.', refs: ['U1'],
-    }], show({ charge: text('U1', 'Charge current', 'not controlled', false) }), 8);
+      cause: 'Solder joins the input and the output of the charger, so nothing controls the charge. Remove the bridge with flux and braid.', refs: ['U1'],
+    }], show({ charge: text('U1', CHARGE, 'not controlled', false) }), 8);
   }
   const chargerFault = faultOf(ctx, 'U1', 'ic', ['VDD', 'VSS', 'VBAT']);
   if (chargerFault) {
     return fail([{ text: 'The board is dead. The battery voltage pad shows 0 V, although 5 V is present.', area: 'Look at the charger U1 and its joints.', ...chargerFault }],
-      show({ charge: text('U1', 'Charge current', '0 mA', false) }), 0);
+      show({ charge: text('U1', CHARGE, '0 mA', false) }), 0);
   }
-  if (ctx.shorted('VBAT', 'GND')) return limit('the battery voltage pad', 'Solder joins the battery copper to ground. Look at C2, J1 and U1, and remove the bridge with braid.', ['C2', 'J1', 'U1']);
+  if (ctx.shorted('VBAT', 'GND')) return limit('the battery voltage pad', 'Solder joins the battery copper to ground. Look at C2, J1 and U1, and remove the bridge with flux and braid.', ['C2', 'J1', 'U1']);
 
   const symptoms: Symptom[] = [];
   const charge = chargeCurrent(ctx);
   if (charge.symptom) symptoms.push(charge.symptom);
-  const chargeOut = text('U1', 'Charge current', charge.value, charge.ok);
+  const chargeOut = text('U1', CHARGE, charge.value, charge.ok);
 
   // The battery connector. The player checks it with the meter, because the battery is not connected yet.
   const j1 = faultOf(ctx, 'J1', 'connector', [1, 2]);
@@ -190,7 +194,7 @@ function evaluate(ctx: CircuitCtx): TestResult {
   if (crossed) {
     symptoms.push({
       text: 'The battery connector has plus and minus swapped. A battery would destroy the board. Do not connect it.', area: 'Look at the direction of J1.',
-      cause: 'J1 is the wrong way round. Remove it, and match its plus pin to the plus sign on the board.', refs: ['J1'],
+      cause: 'J1 is the wrong way round. Remove it, and match its plus lead to the plus sign on the board.', refs: ['J1'],
     });
   }
   if (!charge.runs) return fail(symptoms, show({ charge: chargeOut, plug }), 0);
@@ -221,7 +225,7 @@ function evaluate(ctx: CircuitCtx): TestResult {
   if (m1) silent(m1.cause, m1.refs);
   else if (ctx.part('M1')!.flipped) silent('M1 is the wrong way round, so its supply pads are on unused copper. Remove it, and put its dot at the dot on the board.', ['M1']);
   else if (noGround) silent('Neither of the two ground pads of M1 conducts. Add flux, and solder pads 2 and 16 again.', ['M1.2', 'M1.16']);
-  else if (ctx.shorted('RESET', 'GND')) silent('Solder joins the RESET pad of M1 to ground, so the module never starts. Remove the bridge with braid.', ['M1.8']);
+  else if (ctx.shorted('RESET', 'GND')) silent('Solder joins the RESET pad of M1 to ground, so the module never starts. Remove the bridge with flux and braid.', ['M1.8']);
   else radio = true;
 
   // Stage 4: the sensor. The radio module reads it, so a silent module hides the state of the bus.
@@ -234,7 +238,7 @@ function evaluate(ctx: CircuitCtx): TestResult {
   if (symptoms.length > 0) return fail(symptoms, outputs, ma);
 
   const slow = charge.ma < SLOW_MA ? ` The charge current of ${Math.round(charge.ma)} mA is safe but slow: a 40 mAh cell needs more than ${Math.floor(CELL_MAX_MA / charge.ma)} hours.` : '';
-  return ok(`The radio sends its name, and the sensor finds a pulse.${slow}${extraNotes(ctx, board.slots, NETS, 'C1')} The battery plugs into J1 last, after all these checks. Never solder a battery: the heat can set it on fire.`, outputs, ma);
+  return ok(`The radio sends its name, and the sensor finds a pulse.${slow}${extraNotes(ctx, board.slots, NETS, 'C1')} The battery plugs into J1 last, after all these checks and with the supply off. Never solder a battery: the heat can set it on fire.`, outputs, ma);
 }
 
 // ------------------------------------------------------------------- project
@@ -244,8 +248,8 @@ export const ringProject: ProjectDef = {
   title: 'Ring development board',
   tagline: 'The electronics of a smart ring, made large enough to solder by hand.',
   lessons: [
-    'Pads that are 1.27 mm apart need flux, little solder and a careful check.',
-    'One resistor sets the charge current. The wrong one is a danger for the battery.',
+    'Pads that are 1.27 mm apart (from centre to centre) need flux, little solder and a careful check.',
+    'One resistor sets the charge current. A wrong value can make the battery catch fire.',
     'Test a new board in stages: supply first, then the radio, then the sensor.',
     'The battery connects last, and it is never soldered.',
   ],
@@ -270,7 +274,7 @@ export const ringProject: ProjectDef = {
       {
         id: 'charge', name: 'Charge and Regulate', blurb: 'Parts for small batteries. The seller packs the same resistor with every charger.',
         items: [
-          { partId: 'ic-mcp73831-sot235', label: 'Charger IC with 5 legs' }, { partId: 'reg-1v8-sot23', label: 'Regulator with 3 legs' }, { partId: 'reg-3v3-sot23', label: 'Regulator with 3 legs' },
+          { partId: 'ic-mcp73831-sot235', label: 'Charger IC with 5 leads' }, { partId: 'reg-1v8-sot23', label: 'Regulator with 3 leads' }, { partId: 'reg-3v3-sot23', label: 'Regulator with 3 leads' },
           { partId: 'conn-jst-ph2' }, { partId: 'term-2' }, { partId: 'res-2k-0805', label: 'Usual resistor for chargers' },
         ],
       },
@@ -287,14 +291,14 @@ export const ringProject: ProjectDef = {
   tips: ['conical', 'chisel'],
   help: { heatView: 'replay', freeRetry: false },
   coach: [
-    { id: 'start', when: 'start-solder', text: 'Solder the small parts first and the connector last. Put flux on the pads of each part before you heat them.' },
-    { id: 'close', when: 'close-pads', text: 'These pads are only 1.27 mm apart. Use the conical tip, fresh flux and very little solder on each pad.' },
-    { id: 'bad', when: 'first-bad-joint', text: 'If solder joins two pads, add flux and touch the bridge with a clean tip. If it stays, use braid.' },
+    { id: 'start', when: 'start-solder', text: 'Solder the small parts first and the connector last. Put flux on the pads of each part before you heat them. Heat the pad and the lead (the metal end of the part) together.' },
+    { id: 'close', when: 'close-pads', text: 'These pads are close together. Use fresh flux and the conical tip. From centre to centre, the pads of U1 are 0.95 mm apart: feed for only about half a second. The pads of M1 are 1.27 mm apart: feed for a little less than 1 second.' },
+    { id: 'bad', when: 'first-bad-joint', text: 'Press Inspect joints to read the cause. If solder joins two pads, add flux, lay braid on the joint, and rest the iron on the braid. Then lift the braid and the iron together.' },
     { id: 'placed', when: 'placed-all', text: 'Read the code on R1 again. Divide 1000 by its value in kΩ. The result is the charge current in mA, and it must be 20 to 40.' },
     { id: 'inspect', when: 'first-inspect', text: 'Check the edge pads of M1 one by one. Look for solder between pads 1 and 2, and between pads 3 and 4.' },
-    { id: 'power', when: 'before-power', text: 'Measure 5 V, battery voltage and 3.3 V, each to ground. The meter must not beep. Keep the battery unplugged.' },
+    { id: 'power', when: 'before-power', text: 'Measure 5 V, battery voltage and 3.3 V, each to ground. The meter must not keep beeping. On a real board, one short beep can be a capacitor that charges. Keep the battery unplugged.' },
     { id: 'fail', when: 'power-fail', text: 'Follow the power in order: 5 V, then the battery voltage pad, then 3.3 V, then the radio, then the sensor. The first wrong result shows the area.' },
-    { id: 'works', when: 'power-ok', text: 'All stages pass on the bench supply. Only now is it safe to plug a battery into J1. Check its plus and minus with the meter first.' },
+    { id: 'works', when: 'power-ok', text: 'All stages pass on the bench supply. Switch the supply off. Check the plus and minus of the battery plug with the meter. Then plug the battery into J1.' },
   ],
   evaluate,
 };

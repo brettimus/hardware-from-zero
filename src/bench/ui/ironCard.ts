@@ -58,6 +58,11 @@ export function createIronCard(root: HTMLElement, dispatch: (a: Action) => void,
   const tips = el('div', { class: 'sb-seg sb-tips', role: 'group', 'aria-label': 'Tip shape' }, ...tipBtns.map((t) => t[1]));
 
   const pic = el('span', { class: 'sb-tip-pic' });
+  /** Compact layout, in projects with two tips: the picture of the tip is a button that changes the tip. */
+  const swapPic = el('span', { class: 'sb-tip-pic' });
+  const swapName = el('span', { class: 'sb-tip-short', 'aria-hidden': 'true' });
+  let kind: TipKind = 'conical';
+  const swap = gameButton({ class: 'sb-swap' }, () => dispatch({ type: 'tip', kind: kind === 'conical' ? 'chisel' : 'conical' }), swapPic, swapName);
   const condName = el('strong', { class: 'sb-tip-name' });
   const condShort = el('span', { class: 'sb-tip-short', 'aria-hidden': 'true' });
   const condAdvice = el('span', { class: 'sb-tip-advice' });
@@ -75,9 +80,9 @@ export function createIronCard(root: HTMLElement, dispatch: (a: Action) => void,
   const card = el('section', { class: 'sb-card sb-iron', 'aria-label': 'Soldering iron', hidden: true },
     el('p', { class: 'sb-card-title' }, 'Iron', where),
     el('div', { class: 'sb-temp', role: 'group', 'aria-label': 'Temperature' }, minus, value, plus),
-    now, tips, cond,
+    now, tips, cond, swap,
     el('div', { class: 'sb-acts' }, wipe, tin, lift),
-    el('p', { class: 'sb-wire' }, 'Solder used ', wire),
+    el('p', { class: 'sb-wire' }, 'Solder wire used ', wire),
   );
 
   const bar = (name: string) => {
@@ -127,13 +132,20 @@ export function createIronCard(root: HTMLElement, dispatch: (a: Action) => void,
       enable(minus, set > TEMP_MIN, `${TEMP_MIN} °C is the lowest setting.`);
       enable(plus, set < TEMP_MAX, `${TEMP_MAX} °C is the highest setting.`);
 
-      setHidden(tips, view.project.tips.length < 2);
+      const two = view.project.tips.length > 1;
+      setHidden(tips, !two);
+      setHidden(swap, !two);
+      setAttr(card, 'data-tips', two ? '2' : '1');
+      kind = tip.kind;
       for (const [k, b] of tipBtns) setAttr(b, 'aria-pressed', String(tip.kind === k));
 
       const c = tipCondition(tip);
       if (drawn !== tip.kind + c) {
         drawn = tip.kind + c;
         pic.innerHTML = tipDrawing(tip.kind, c);
+        swapPic.innerHTML = pic.innerHTML;
+        swapName.textContent = tip.kind === 'conical' ? 'Conical' : 'Chisel';
+        swap.setAttribute('aria-label', `${tip.kind === 'conical' ? 'Conical' : 'Chisel'} tip, ${CONDITION[c].name.toLowerCase()}. Change to the ${tip.kind === 'conical' ? 'chisel' : 'conical'} tip.`);
         condName.textContent = CONDITION[c].name;
         condShort.textContent = CONDITION[c].short;
         condAdvice.textContent = CONDITION[c].advice;
@@ -151,7 +163,7 @@ export function createIronCard(root: HTMLElement, dispatch: (a: Action) => void,
         heat.style.setProperty('--sb-liq', String(liq / HEAT_MAX));
         pad.set(joint.padC, liq);
         lead.set(joint.leadC, liq);
-        setText(mark, `The line marks ${liq} °C. This solder melts there.`);
+        setText(mark, `The line marks ${liq} °C. This solder melts there. The lead is the metal leg of the part.`);
       }
     },
     destroy() { card.remove(); heat.remove(); },

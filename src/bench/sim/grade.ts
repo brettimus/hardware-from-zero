@@ -1,5 +1,5 @@
 /** Joint grading: from the physical state of a joint to a grade, a cause and a fix. */
-import { LIQUIDUS, type Alloy, type Defect, type Electrical, type JointReport, type JointState } from '../contract';
+import { LIQUIDUS, type Alloy, type Defect, type Electrical, type JointReport, type JointState, type ToolId, type WorldInit } from '../contract';
 
 /** Limits of the grades. Volumes are fractions of the joint target. */
 export const GRADE = {
@@ -35,11 +35,19 @@ export interface JointRecord extends JointState {
   /** Total time of iron contact, s, and the highest pad temperature of all heatings. */
   contactS?: number;
   maxPadC?: number;
+  /** Live flux from the flux pen, 0..1. The flux in the wire is not part of it. */
+  pen?: number;
+  /** Highest pad temperature and contact time of the heating that charred the flux most. */
+  burntPadC?: number;
+  burntS?: number;
+  /** Highest pad temperature and total contact time at the moment when the pad came off. */
+  liftedPadC?: number;
+  liftedS?: number;
 }
 
 export interface GradeContext {
   alloy: Alloy;
-  /** Through-hole joint: the text says "lead". Otherwise it says "terminal". */
+  /** Through-hole joint. */
   tht: boolean;
   plane: boolean;
   /** True when the part has long leads that must be cut. */
@@ -50,6 +58,10 @@ export interface GradeContext {
   label?: string;
   /** Labels of the pads that a bridge joins to this one. */
   bridgedTo: string[];
+  /** True when flux and a clean tip can clear the bridge without braid. */
+  smallBridge?: boolean;
+  /** What the player has in this project. Without it the sentences assume all tools and no free retry. */
+  help?: WorldInit['help'];
 }
 
 export function electricalState(j: JointRecord): Electrical {
@@ -110,83 +122,123 @@ export function gradeJoint(j: JointRecord, ctx: GradeContext): JointReport {
   return { id: j.id, grade, score, defect, defects, electrical, cause: text[0], fix: text[1] };
 }
 
+const RETRY = 'Press "Try again" on this joint.';
+const lower = (s: string) => s[0].toLowerCase() + s.slice(1);
+
 function sentences(defect: Defect | null, j: JointRecord, ctx: GradeContext, r: number): [cause: string, fix: string] {
   const melt = LIQUIDUS[ctx.alloy];
-  const lead = ctx.tht ? 'lead' : 'terminal';
   const pct = Math.max(1, Math.round(r * 100));
   const tipFed = (j.tipFed ?? 0) >= GRADE.tipFed * j.solder;
+  const here = ctx.label ?? 'this pad';
+  const retry = ctx.help?.freeRetry === true;
+  const has = (tool: ToolId) => !ctx.help || ctx.help.tools.includes(tool);
+  /** First step of a repair: solder does not bond again without new flux. */
+  const reflux = has('flux') ? 'Add flux' : 'Feed a little new solder wire for its flux';
+  const together = 'heat the pad and the lead together';
+  /** A repair for a project with a free retry, and one for a project without it. */
+  const fix = (again: string, repair: string) => (retry ? `${RETRY} ${again}` : repair);
+
   const cold = (what: string, peak: number, wet: number): string => {
     if (wet >= GRADE.wetGood) {
       return peak > 0 && peak < melt
-        ? `The pad and the ${lead} were not hot together. In the last heating the ${what} reached ${deg(Math.min(peak, melt - 1))}. This solder melts at ${melt} °C.`
-        : `The pad and the ${lead} were not above ${melt} °C together for long enough, so the solder does not join them.`;
+        ? `The pad and the lead were not hot together. In the last heating the ${what} reached ${deg(Math.min(peak, melt - 1))}. This solder melts at ${melt} °C.`
+        : `The pad and the lead were not above ${melt} °C together for long enough, so the solder does not join them.`;
     }
     if (peak >= melt && tipFed) return `The solder was fed to the tip, so most of its flux was used up before it reached the joint. It covers ${Math.round(wet * 100)}% of the ${what}.`;
     if (peak > 0 && peak < melt) return `The ${what} reached ${deg(Math.min(peak, melt - 1))}. This solder melts at ${melt} °C.`;
     if (peak > 0) return `The ${what} reached ${deg(peak)}, but the solder had too little live flux or time to bond. It covers ${Math.round(wet * 100)}% of the ${what}.`;
     return `The solder covers only ${Math.round(wet * 100)}% of the ${what}.`;
   };
-  const amount = ` Add wire only if the joint needs more solder. It holds ${pct}% of the amount that it needs.`;
+  const planeTip = 'This pad joins a large copper area, so use the chisel tip.';
   /** Repair of a cold joint. Flux does not survive the freeze, so a frozen joint needs new flux first. */
   const coldFix = (peak: number): string => {
-    if (j.phase !== 'solid') {
-      if (peak >= melt) return `Add flux, heat the pad and the ${lead} together, and feed the wire into the joint, not onto the tip.`;
-      return ctx.plane ? `This pad joins a large copper area. Use the chisel tip and rest it on the pad and the ${lead} together.` : `Rest the tip where the pad and the ${lead} meet.`;
-    }
-    const heat = ctx.plane
-      ? `This pad joins a large copper area, so use the chisel tip. Heat the pad and the ${lead} together.`
-      : `Then rest the tip where the pad and the ${lead} meet, and heat both together.`;
-    return `Add flux first. ${heat}${amount}${tipFed ? ' Feed wire into the joint, not onto the tip.' : ''}`;
+    const place = ctx.plane ? `${planeTip} Rest it on the pad and the lead together.` : 'Rest the tip where the pad and the lead meet.';
+    const feed = peak >= melt ? ' Feed the wire into the joint, not onto the tip.' : '';
+    if (retry) return `${RETRY} ${ctx.plane ? place : `Then ${lower(place)}`}${feed}`;
+    if (j.phase !== 'solid') return peak >= melt ? `${reflux}, ${together}, and feed the wire into the joint, not onto the tip.` : place;
+    const heat = ctx.plane ? `${planeTip} Heat the pad and the lead together.` : 'Then rest the tip where the pad and the lead meet, and heat both together.';
+    const amount = ` Add wire only if the joint needs more solder. It holds ${pct}% of the amount that it needs.`;
+    return `${reflux} first. ${heat}${amount}${tipFed ? ' Feed wire into the joint, not onto the tip.' : ''}`;
   };
+  const braid = `${has('flux') ? `Add flux to ${here}, lay` : 'Lay'} braid on ${has('flux') ? 'it' : here}, and heat ${here} through the braid${ctx.plane ? ' with the chisel tip' : ''}.`;
+  const offTogether = 'lift the braid and the iron together while the solder is liquid.';
+
   switch (defect) {
     case null:
       return j.peakPadC > 0 && j.peakLeadC > 0
-        ? [`The pad reached ${deg(j.peakPadC)} and the ${lead} reached ${deg(j.peakLeadC)}. The solder bonded to both.`, 'No repair is needed.']
-        : [`The solder covers the pad and the ${lead}.`, 'No repair is needed.'];
-    case 'lifted-pad':
-      return [j.peakPadC > 0 ? `The pad came off the board. It reached ${deg(j.peakPadC)} and was hot for too long.` : 'The pad came off the board because it was hot for too long.',
-        'Lift the iron after 2 to 4 seconds, and let the pad cool before you try again.'];
+        ? [`The pad reached ${deg(j.peakPadC)} and the lead reached ${deg(j.peakLeadC)}. The solder bonded to both.`, '']
+        : ['The solder covers the pad and the lead.', ''];
+    case 'lifted-pad': {
+      const time = j.liftedS || j.contactS;
+      const peak = j.liftedPadC || j.maxPadC || j.peakPadC;
+      const how = [time ? `The iron heated this joint for ${seconds(time)} in total` : '', peak ? `${time ? 'the' : 'The'} pad reached ${deg(peak)}` : ''].filter(Boolean).join(', and ');
+      return [`Too much heat lifted this pad off the board.${how ? ` ${how}.` : ''}`,
+        `A lifted pad cannot be repaired in this game. On a real board, a small wire from the lead to the copper trace repairs it.${retry ? ' Press "Try again" on this joint to get a new pad.' : ''} Next time, lift the iron after 2 to 4 seconds.`];
+    }
     case 'part-damaged':
-      return [`Part ${ctx.damagedPart} was hot for too long${j.peakLeadC > 0 ? `. This ${lead} reached ${deg(j.peakLeadC)}` : ''}.`,
-        'Replace the part. Next time, lift the iron sooner and let the part cool between joints.'];
-    case 'bridge':
-      return [`Solder joins this pad to ${ctx.bridgedTo.join(' and ')}. ${r > 0.01 ? `This joint holds ${pct}% of the solder that it needs.` : 'This pad has no solder of its own.'}`,
-        `Add flux to ${ctx.label ?? 'this pad'}, lay braid on it, and heat ${ctx.label ?? 'this pad'} through the braid${ctx.plane ? ' with the chisel tip' : ''}. Lift the iron when the bridge is gone, and after 5 seconds at most. Let the joint cool for 10 seconds before you try again.`];
-    case 'no-solder':
+      return [`Part ${ctx.damagedPart} was hot for too long${j.peakLeadC > 0 ? `. This lead reached ${deg(j.peakLeadC)}` : ''}.`,
+        fix('Then solder it again. Lift the iron sooner, and let the part cool between joints.', 'Replace the part. Next time, lift the iron sooner and let the part cool between joints.')];
+    case 'bridge': {
+      const cause = `Solder joins this pad to ${ctx.bridgedTo.join(' and ')}. This is a bridge. ${r > 0.01 ? `This joint holds ${pct}% of the solder that it needs.` : 'This pad has no solder of its own.'}`;
+      const drain = `${braid} When the bridge is gone, or after 5 seconds at most, ${offTogether} Let the joint cool for 10 seconds before you try again.`;
+      const touch = `Add flux to ${here}, and rest a clean tinned tip on it for about 2 seconds.`;
+      const small = ctx.smallBridge === true && has('flux');
+      const repair = small
+        ? `${touch}${has('braid') ? ` If the bridge stays, lay braid on ${here} and heat it through the braid. Then ${offTogether}` : ''}`
+        : has('braid') ? drain : 'Remove the solder between the pads. Next time, use less solder.';
+      return [cause, fix('This removes the bridge. Then solder it again with less solder.', repair)];
+    }
+    case 'no-solder': {
+      const steps = 'Heat the pad and the lead together, then feed solder into the joint.';
       return [r > 0.01 ? `This joint holds only ${pct}% of the solder that it needs.` : 'There is no solder on this joint.',
-        `Heat the pad and the ${lead} together, then feed solder into the joint.`];
+        // A pad that the player did not touch yet has nothing to try again.
+        r > 0.01 || j.contactS ? fix(`Then ${lower(steps)}`, steps) : steps];
+    }
     case 'cold-pad':
       return [cold('pad', j.peakPadC, j.wetPad), coldFix(j.peakPadC)];
     case 'cold-lead':
-      if (!j.hasLead) return [`There is no part here, so the solder joins nothing.`, 'Remove the solder with braid, then place the part.'];
-      return [cold(lead, j.peakLeadC, j.wetLead), coldFix(j.peakLeadC)];
+      if (!j.hasLead) {
+        return ['There is no part here, so the solder joins nothing.',
+          fix('This removes the solder. Then place the part.', has('braid') ? `Lay braid on ${here} and heat it through the braid. Then ${offTogether} After that, place the part.` : 'Place the part before you solder.')];
+      }
+      return [cold('lead', j.peakLeadC, j.wetLead), coldFix(j.peakLeadC)];
     case 'disturbed':
       if (!j.disturbed) {
         return [`Some wire melted into the joint after the iron left: ${Math.max(1, Math.round((100 * (j.lateFed ?? 0)) / j.solder))}% of the solder. The surface is rough.`,
-          `Add flux, and heat the pad and the ${lead} together for about 2 seconds. Next time, remove the wire first and then lift the iron.`];
+          fix('Then solder it again. Remove the wire first, and then lift the iron.', `${reflux}, and ${together} for about 2 seconds. Next time, remove the wire first and then lift the iron.`)];
       }
       return ['The joint moved while the solder froze, so the solder is cracked and rough.',
-        'Add flux and heat the joint until the solder flows. Then remove the wire, lift the iron, and keep the board still for 3 seconds.'];
+        fix('Then solder it again. Remove the wire, lift the iron, and keep the board still for 3 seconds.', `${reflux}, and heat the joint until the solder flows. Then remove the wire, lift the iron, and keep the board still for 3 seconds.`)];
     case 'starved':
-      return [`This joint holds ${pct}% of the solder that it needs.`, 'Heat the joint again and feed a little more solder.'];
+      return [`This joint holds ${pct}% of the solder that it needs.`,
+        fix('Then solder it again, and feed the wire for a little longer.', 'Heat the joint again and feed a little more solder.')];
     case 'excess':
-      return [`This joint holds ${pct}% of the solder that it needs.`, 'Remove some solder with braid. Next time, stop the wire sooner.'];
+      return [`This joint holds ${pct}% of the solder that it needs.`,
+        fix('Then solder it again, and stop the wire sooner.', has('braid') ? `${braid} After about 2 seconds, ${offTogether} Next time, stop the wire sooner.` : 'Next time, stop the wire sooner.')];
     case 'burnt':
       if (j.damage > GRADE.damage) {
         const time = j.contactS ? `The iron heated this joint for ${seconds(j.contactS)} in total` : 'This pad was hot for too long';
         return [`${time}${j.maxPadC ? `, and the pad reached ${deg(j.maxPadC)}` : ''}. The bond between the pad and the board is now weak.`,
-          'Do not heat this pad again without need. Next time, work faster and lift the iron after 2 to 4 seconds, or set a lower temperature.'];
+          fix('Then solder it again. Lift the iron after 2 to 4 seconds, or set a lower temperature.', 'Do not heat this pad again without need. Next time, work faster and lift the iron after 2 to 4 seconds, or set a lower temperature.')];
       }
       if (j.burnt <= GRADE.burnt) {
+        const clean = `${reflux}, and ${together} for about 2 seconds.`;
         return tipFed
           ? ['The solder was fed to the tip, so most of its flux was used up before it reached the joint. The surface is rough.',
-            `Add flux, and heat the pad and the ${lead} together for about 2 seconds. Next time, feed the wire into the joint, not onto the tip.`]
+            fix('Then solder it again. Feed the wire into the joint, not onto the tip.', `${clean} Next time, feed the wire into the joint, not onto the tip.`)]
           : ['The flux was used up while the solder was liquid, so the surface is rough.',
-            `Add flux, and heat the pad and the ${lead} together for about 2 seconds. Next time, lift the iron sooner.`];
+            fix('Then solder it again, and lift the iron sooner.', `${clean} Next time, lift the iron sooner.`)];
       }
-      return [`The flux burned. ${j.peakPadC > 0 ? `The pad reached ${deg(j.peakPadC)} and the iron stayed too long.` : 'The joint was hot for too long.'}`,
-        'Add flux and heat the joint for about 2 seconds. Next time, lift the iron sooner.'];
+      {
+        // Not the latest heating: a short second heating did not burn the flux.
+        const peak = j.burntPadC || j.peakPadC;
+        const cause = peak > 0
+          ? `The flux burned. The pad reached ${deg(peak)}, and the iron ${j.burntS ? `stayed on this joint for ${seconds(j.burntS)}` : 'stayed too long'}.`
+          : 'The flux burned. The joint was hot for too long.';
+        return [cause, fix('Then solder it again, and lift the iron after 2 to 4 seconds.', `${reflux}, and heat the joint for about 2 seconds. Next time, lift the iron sooner.`)];
+      }
     case 'untrimmed':
-      return ['The solder is good, but the lead is still long. A long lead can touch another lead.', 'Cut the lead just above the solder.'];
+      return ['The solder is good, but the lead is still long. A long lead can touch another lead.',
+        has('cutters') ? 'Cut the lead just above the solder.' : 'On a real board, make the lead short. It must end just above the solder.'];
   }
 }

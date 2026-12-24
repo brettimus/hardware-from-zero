@@ -31,8 +31,25 @@ export function setAttr(n: Element, name: string, value: string | null): void {
   if (value === null) { if (n.hasAttribute(name)) n.removeAttribute(name); }
   else if (n.getAttribute(name) !== value) n.setAttribute(name, value);
 }
+/** Hide or show an element. When the focus is inside it, the focus goes to a control near it, so that it does not get lost. */
 export function setHidden(n: HTMLElement, hidden: boolean): void {
-  if (n.hidden !== hidden) n.hidden = hidden;
+  if (n.hidden === hidden) return;
+  const had = hidden && n.contains(document.activeElement);
+  n.hidden = hidden;
+  if (had) focusNear(n);
+}
+
+/** Focus the main button beside an element that went away, or another button of the same region, or the board. */
+function focusNear(n: HTMLElement): void {
+  for (const area of [n.parentElement, n.closest('.sb-bottom, .sb-left, .sb-right, .sb-panel')]) {
+    const list = [...(area?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])].filter((b) => b.getClientRects().length > 0);
+    const next = list.find((b) => b.classList.contains('sb-main')) ?? list[0];
+    if (next) return next.focus({ preventScroll: true });
+  }
+  focusBoard(n);
+}
+export function focusBoard(from: HTMLElement): void {
+  from.closest('.sb-shell')?.querySelector<HTMLElement>('.sb-canvas')?.focus({ preventScroll: true });
 }
 
 /**
@@ -40,10 +57,10 @@ export function setHidden(n: HTMLElement, hidden: boolean): void {
  * Space or Enter goes to the game and does not press the same button again. Keyboard users keep the focus.
  * A button with aria-disabled="true" stays focusable and does nothing.
  */
-export function gameButton(attrs: Attrs, onPress: () => void, ...kids: Child[]): HTMLButtonElement {
+export function gameButton(attrs: Attrs, onPress: (e: MouseEvent) => void, ...kids: Child[]): HTMLButtonElement {
   const b = el('button', { type: 'button', ...attrs }, ...kids);
   b.addEventListener('click', (e) => {
-    if (b.getAttribute('aria-disabled') !== 'true') onPress();
+    if (b.getAttribute('aria-disabled') !== 'true') onPress(e);
     if (e.detail > 0) b.blur();
   });
   return b;
@@ -55,18 +72,32 @@ export function announce(live: HTMLElement, text: string): void {
   else live.textContent = text;
 }
 
+/**
+ * The compact layout: one slim top bar, and rows of controls with no titles. bench.css has the same limits in its
+ * container queries.
+ */
+export const COMPACT = { width: 720, height: 480 };
+
+/** Open the sheet that holds this element, when the player had closed it to its handle. */
+export function openSheet(inside: HTMLElement): void {
+  inside.dispatchEvent(new CustomEvent('sb-open-sheet', { bubbles: true }));
+}
+
 export interface Shell {
   canvas: HTMLCanvasElement;
   top: HTMLElement;
   left: HTMLElement;
   right: HTMLElement;
   bottom: HTMLElement;
-  /** Side sheet (desktop) or bottom sheet (phone). Scrolls. */
+  /** Side panel, or a sheet with a handle in the compact layout. Scrolls. */
   panel: HTMLElement;
   /** aria-live="polite". */
   live: HTMLElement;
   setPanelOpen(open: boolean): void;
-  /** Width in px of the overlays along each edge of the canvas. Use it to centre the joint in the free part. Side cards on desktop are not counted. */
+  /**
+   * Width in px of the overlays along each edge of the canvas. Use it to centre the joint in the free part.
+   * The tool tray and the iron card beside the board are not counted. In the compact layout they are rows, and they are counted.
+   */
   insets(): { top: number; right: number; bottom: number; left: number };
   destroy(): void;
 }
@@ -77,7 +108,10 @@ export function createShell(root: HTMLElement): Shell {
   const left = el('div', { class: 'sb-left' });
   const right = el('div', { class: 'sb-right' });
   const bottom = el('div', { class: 'sb-bottom' });
-  const panel = el('section', { class: 'sb-panel', 'aria-label': 'Project panel', tabindex: -1, hidden: true });
+  const handleText = el('span', {}, 'Hide the panel');
+  const handle = gameButton({ class: 'sb-handle', 'aria-expanded': 'true' }, () => setDown(!shell.hasAttribute('data-sheet-down')),
+    handleText, el('span', { class: 'sb-handle-icon', html: ICON.down }));
+  const panel = el('section', { class: 'sb-panel', 'aria-label': 'Project panel', tabindex: -1, hidden: true }, handle);
   const live = el('div', { class: 'sb-hush', 'aria-live': 'polite', role: 'status' });
   const shell = el('div', { class: 'sb-shell' },
     canvas,
@@ -86,9 +120,23 @@ export function createShell(root: HTMLElement): Shell {
   );
   root.append(shell);
 
+  /** Close the sheet to its handle, or open it. Only the compact layout shows the handle. */
+  function setDown(down: boolean): void {
+    if (down === shell.hasAttribute('data-sheet-down')) return;
+    shell.toggleAttribute('data-sheet-down', down);
+    handle.setAttribute('aria-expanded', String(!down));
+    handleText.textContent = down ? 'Show the panel' : 'Hide the panel';
+  }
+  panel.addEventListener('sb-open-sheet', () => setDown(false));
+  // A key that stays down must not press a button many times.
+  panel.addEventListener('keydown', (e) => {
+    if (e.repeat && (e.key === 'Enter' || e.key === ' ') && (e.target as Element).closest('button')) e.preventDefault();
+  });
+
   return {
     canvas, top, left, right, bottom, panel, live,
     setPanelOpen(open) {
+      setDown(false);
       if (open === !panel.hidden) return;
       const hadFocus = panel.contains(document.activeElement);
       panel.hidden = !open;
@@ -98,14 +146,17 @@ export function createShell(root: HTMLElement): Shell {
     },
     insets() {
       const box = shell.getBoundingClientRect();
-      const phone = box.width <= 720;
+      const compact = box.width <= COMPACT.width || box.height < COMPACT.height;
       const rect = (n: Element | null) => { const r = n?.getBoundingClientRect(); return r?.height ? r : null; };
-      const above = [top, phone && shell.querySelector('.sb-heat')].map((n) => (n && rect(n)?.bottom) || box.top);
-      const below = [shell.querySelector('.sb-action'), ...(phone ? [panel, shell.querySelector('.sb-iron'), shell.querySelector('.sb-tray')] : [])]
+      const sheet = rect(panel);
+      // On a phone on its side the sheet stands at the right.
+      const beside = !!sheet && (!compact || sheet.width < box.width * 0.8);
+      const above = [top, compact && shell.querySelector('.sb-heat')].map((n) => (n && rect(n)?.bottom) || box.top);
+      const below = [shell.querySelector('.sb-action'), ...(compact ? ['.sb-coach', '.sb-iron', '.sb-tray'].map((s) => shell.querySelector(s)) : []), beside ? null : panel]
         .map((n) => rect(n)?.top ?? box.bottom);
       return {
         top: Math.max(...above) - box.top,
-        right: phone ? 0 : box.right - (rect(panel)?.left ?? box.right),
+        right: beside ? box.right - sheet.left : 0,
         bottom: box.bottom - Math.min(...below),
         left: 0,
       };
@@ -154,6 +205,8 @@ export const ICON = {
   soundOff: svg('<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/>'),
   help: svg('<path d="M8.8 9.2a3.3 3.3 0 1 1 4.9 2.9c-1.1.6-1.7 1.2-1.7 2.4"/><path d="M12 18v.1"/>'),
   iron: svg('<path d="M4 20l3.2-4.6 1.4 1.4z"/><path d="M7.6 15.2l5-5 1.3 1.3-5 5"/><path d="M12 9.4l2.6 2.6L20.5 6.2 17.8 3.5z"/>'),
+  menu: svg('<path d="M4 7h16M4 12h16M4 17h16"/>'),
+  down: svg('<path d="M6 9.5l6 6 6-6"/>'),
   check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
   lock: svg('<path d="M6 11h12v9H6z"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/>'),
 };

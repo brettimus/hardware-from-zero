@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { buildWith, button, dispatch, gotoBench, openProject, point, ready, solderAll, state, step, toTest, watchErrors } from './helpers';
+import { buildWith, button, dispatch, gotoBench, openProject, point, pushChips, ready, solderAll, state, step, toTest, watchErrors } from './helpers';
 
 test('without WebGL 2 the page shows a message and the projects', async ({ page }) => {
   await page.addInitScript(() => {
@@ -41,6 +41,7 @@ test('a project that closes gives back its graphics memory', async ({ page }) =>
     await ready(page);
     await buildWith(page, id);
     await solderAll(page);
+    if (id === 'blinker') await pushChips(page);
     await toTest(page);
     await dispatch(page, { type: 'power', on: true });
     await step(page, 0.2);

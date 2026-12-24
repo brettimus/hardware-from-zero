@@ -88,7 +88,7 @@ export const panel = (page: Page): Locator => page.getByRole('region', { name: '
 
 // ------------------------------------------------------------------ phases
 
-/** Buy and place the correct parts, with other parts in some places. Then go to the solder phase. */
+/** Buy and place the correct parts, with other parts in some places. Then go to the solder phase. A chip for a socket stays in the bag: see pushChips(). */
 export async function buildWith(page: Page, project: string, swap: Record<string, string> = {}, turned: string[] = []): Promise<void> {
   const def = getProject(project)!;
   const buy = needList(def).map((s) => swap[s.ref] ?? s.answer);
@@ -98,16 +98,26 @@ export async function buildWith(page: Page, project: string, swap: Record<string
     actions.push({ type: 'buy', partId: id, qty: Math.max(min, buy.filter((x) => x === id).length) });
   }
   actions.push({ type: 'phase', phase: 'place' });
-  // A socket comes before the chip that pushes into it.
-  for (const s of [...def.board.slots].sort((a, b) => +(a.mount === 'plug') - +(b.mount === 'plug'))) {
+  // Without `flipped`, a polarized part lands in a random direction.
+  const soldered = def.board.slots.filter((s) => s.mount === 'solder');
+  for (const s of soldered) {
     actions.push({ type: 'place', ref: s.ref, partId: swap[s.ref] ?? s.answer, flipped: turned.includes(s.ref) });
   }
   await dispatch(page, ...actions);
   const s = await state(page);
-  expect(Object.keys(s.placed).sort(), 'every place has a part').toEqual(def.board.slots.map((x) => x.ref).sort());
+  expect(Object.keys(s.placed).sort(), 'every place has a part').toEqual(soldered.map((x) => x.ref).sort());
   await toSolder(page);
 }
-/** Go to the solder phase with the solder side up. All places must be full. */
+/** Push the chips into their sockets, after the sockets are soldered. Returns to the solder phase. */
+export async function pushChips(page: Page, turned: string[] = []): Promise<void> {
+  const def = getProject((await state(page)).project)!;
+  const chips = def.board.slots.filter((s) => s.mount === 'plug');
+  await dispatch(page, { type: 'phase', phase: 'place' },
+    ...chips.map((s): Action => ({ type: 'place', ref: s.ref, partId: s.answer, flipped: turned.includes(s.ref) })));
+  expect(Object.keys((await state(page)).placed)).toHaveLength(def.board.slots.length);
+  await toSolder(page);
+}
+/** Go to the solder phase with the solder side up. All places for soldered parts must be full. */
 export async function toSolder(page: Page): Promise<void> {
   await dispatch(page, { type: 'phase', phase: 'solder' });
   const s = await state(page);
@@ -199,20 +209,31 @@ export class Touchscreen {
   /** Move two fingers in one event. */
   async moveBoth(a: XY, b: XY): Promise<void> { this.down.set(0, a).set(1, b); await this.send('touchMove'); }
   /** Lift one finger. The others stay down. */
-  async end(id = 0): Promise<void> {
+  async end(id = 0, timestamp?: number): Promise<void> {
     const p = this.down.get(id)!;
     this.down.delete(id);
-    await this.session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: this.down.size ? [{ ...p, id }] : [] });
+    await this.session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: this.down.size ? [{ ...p, id }] : [], timestamp });
   }
-  async tap(p: XY, id = 0): Promise<void> { await this.start(p, id); await this.end(id); }
-  private send(type: 'touchStart' | 'touchMove') {
-    return this.session.send('Input.dispatchTouchEvent', { type, touchPoints: [...this.down].map(([id, p]) => ({ ...p, id })) });
+  /** A quick tap of 60 ms. The answer to the first message can take longer than a tap may last in the game, so both events get a time. */
+  async tap(p: XY, id = 0): Promise<void> {
+    const t = Date.now() / 1000;
+    this.down.set(id, p);
+    await this.send('touchStart', t);
+    await this.end(id, t + 0.06);
+  }
+  private send(type: 'touchStart' | 'touchMove', timestamp?: number) {
+    return this.session.send('Input.dispatchTouchEvent', { type, touchPoints: [...this.down].map(([id, p]) => ({ ...p, id })), timestamp });
   }
 }
 export async function centreOf(l: Locator): Promise<XY> {
   const b = await l.boundingBox();
   if (!b) throw new Error(`Not visible: ${l}`);
   return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+}
+/** Wait until the view has moved to its place. The size of the controls changes at the start of a step, and the view follows. */
+export async function settled(page: Page, at: string): Promise<void> {
+  let last = '';
+  await expect.poll(async () => { const now = JSON.stringify(await point(page, at)); const same = now === last; last = now; return same; }, { intervals: [150] }).toBe(true);
 }
 /** Where the finger must be so that the tool is at p. The tool is drawn above the finger. */
 export async function fingerFor(page: Page, p: XY): Promise<XY> {

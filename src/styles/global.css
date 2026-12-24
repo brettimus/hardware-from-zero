@@ -59,6 +59,10 @@ button { cursor: pointer; }
   .top .wrap { gap: 0.4rem 0.5rem; }
   .top nav { order: 3; width: 100%; }
 }
+/* Touch targets, and any narrow window. */
+@media (max-width: 60rem), (pointer: coarse) { .icon-btn { min-height: 44px; } }
+/* A phone needs the height for the board of the game. The Levels button of the game leads back to the site. */
+@media (max-width: 30rem), (max-height: 30rem) { body.bench-playing > header.top { display: none; } }
 .foot { border-top: 1px solid var(--line); margin-top: 5rem; padding-block: 2rem 3rem; }
 
 /* page intro */

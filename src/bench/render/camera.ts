@@ -1,6 +1,10 @@
 /** Camera presets and eased moves. A pose is a target point, two angles, a distance and a field of view. */
 import { MathUtils, PerspectiveCamera, Vector3 } from 'three';
+import type { BoardDef } from '../contract';
+import { footprint, rotate } from '../sim/footprints';
 import type { ViewId } from './api';
+import { surfacePad } from './focus';
+import { CHIP, EDGE, EDGE_AT } from './parts/leads';
 
 export interface Pose {
   target: Vector3;
@@ -28,11 +32,77 @@ export interface Subject {
 
 /** Camera angles to try for the near views, best first. */
 export const NEAR_ANGLES: Record<'close' | 'inspect', { yaw: number; pitch: number }[]> = {
-  close: [[0, 47], [0, 58], [0, 70], [180, 50], [90, 50], [-90, 50]].map(([yaw, pitch]) => ({ yaw, pitch })),
+  close: [[0, 47], [0, 58], [0, 70], [0, 80], [180, 50], [90, 50], [-90, 50]].map(([yaw, pitch]) => ({ yaw, pitch })),
   inspect: [[16, 27], [-16, 27], [16, 42], [60, 27], [-60, 27], [100, 27], [-100, 27], [164, 27]].map(([yaw, pitch]) => ({ yaw, pitch })),
 };
 
 const deg = MathUtils.degToRad;
+
+/** A box on the board that can hide a joint. h is its height above the board. */
+interface Block { x0: number; x1: number; z0: number; z1: number; h: number }
+
+/** Boxes round the bodies of the surface-mount parts of a board. */
+function blocks(board: BoardDef): Block[] {
+  const out: Block[] = [];
+  for (const s of board.slots) {
+    if (s.mount !== 'solder') continue;
+    const add = (w: number, d: number, h: number, dx = 0, dz = 0) => {
+      const c = rotate({ x: dx, z: dz }, s.rot), turned = s.rot % 180 !== 0, hx = (turned ? d : w) / 2, hz = (turned ? w : d) / 2;
+      out.push({ x0: s.x + c.x - hx, x1: s.x + c.x + hx, z0: s.z + c.z - hz, z1: s.z + c.z + hz, h });
+    };
+    const { pads, body } = footprint(s.package, s.pins), id = s.given ?? s.answer;
+    if (s.package === '0805') add(CHIP.L, CHIP.W, (id.startsWith('cap') ? CHIP.capacitor : id.startsWith('led') ? 0.9 : CHIP.resistor) + 0.05);
+    else if (s.package === 'module-edge') {
+      // The small board reaches the middle of the pads. The metal can stands 1.35 mm inside its edge.
+      const w = 2 * (Math.abs(pads[0].dx) + pads[0].w * EDGE_AT), { T } = EDGE['module-edge'];
+      add(w, body.h, T + 0.05); add(w - 2.7, body.h - 1, T + 1.95);
+    } else if (s.package === 'breakout-4') {
+      const edge = pads[0].h * EDGE_AT, { T } = EDGE['breakout-4'];
+      add(body.w, 10.6, T + 0.05, 0, edge - 5.3); add(6.2, 3.6, T + 1.6, 0, edge - 6.2);
+    } else add(body.w, body.h, s.package === 'jst-ph-2' ? 5.5 : 1.15, body.dx ?? 0, body.dz ?? 0);
+  }
+  return out;
+}
+
+/** True when a line from (x, y, z) in direction d goes through the box. */
+function blocked(b: Block, x: number, y: number, z: number, d: Vector3): boolean {
+  let t0 = 0, t1 = Infinity;
+  for (const [o, v, lo, hi] of [[x, d.x, b.x0, b.x1], [y, d.y, 0, b.h], [z, d.z, b.z0, b.z1]] as const) {
+    if (Math.abs(v) < 1e-9) { if (o < lo || o > hi) return false; continue; }
+    const p = (lo - o) / v, q = (hi - o) / v;
+    t0 = Math.max(t0, Math.min(p, q)); t1 = Math.min(t1, Math.max(p, q));
+  }
+  return t1 - t0 > 1e-6;
+}
+
+/** Direction from the subject to the camera. Angles in degrees. */
+function toCamera(a: { yaw: number; pitch: number }, out = new Vector3()): Vector3 {
+  const y = deg(a.yaw), p = deg(a.pitch);
+  return out.set(Math.sin(y) * Math.cos(p), Math.sin(p), Math.cos(y) * Math.cos(p));
+}
+
+/**
+ * Camera angles for a near view of a joint, in degrees: the first of NEAR_ANGLES from which no part body hides the
+ * joint. The test uses nine places on the bare part of the pad, and one of them can be hidden.
+ * The bodies of through-hole parts are on the other side of the board, so these joints use the first angle.
+ */
+export function bestAngle(board: BoardDef, padId: string, view: 'close' | 'inspect' = 'close'): { yaw: number; pitch: number } {
+  const pad = board.pads.find((p) => p.id === padId), angles = NEAR_ANGLES[view];
+  if (!pad || pad.kind === 'tht') return angles[0];
+  const { u, half, wide, faceAt } = surfacePad(board, pad), list = blocks(board), d = new Vector3();
+  let best = angles[0], least = Infinity;
+  for (const a of angles) {
+    toCamera(a, d);
+    let hits = 0;
+    for (const k of [0.25, 0.55, 0.85]) for (const s of [-0.7, 0, 0.7]) {
+      const v = faceAt + (half - faceAt) * k, w = s * wide;
+      if (list.some((b) => blocked(b, pad.x + u.x * v - u.z * w, 0.12, pad.z + u.z * v + u.x * w, d))) hits++;
+    }
+    if (hits < least) { least = hits; best = a; }
+    if (hits <= 1) break;
+  }
+  return best;
+}
 
 /**
  * Pose that shows all `points` inside the given fraction of the frame, centred.

@@ -2,9 +2,13 @@
  * Things that sit beside the board: a 5 V fan, a 9 V battery, a coin cell and a small lithium pouch cell.
  * Each group stands on y = 0 with its middle at the origin. The front faces +z.
  */
-import { BufferGeometry, CatmullRomCurve3, CircleGeometry, Float32BufferAttribute, Group, Mesh, Shape, TubeGeometry, Vector3 } from 'three';
-import type { Mats } from './api';
+import {
+  BufferGeometry, CatmullRomCurve3, CircleGeometry, Float32BufferAttribute, Group, Matrix4, Mesh, Quaternion, Shape, TubeGeometry, Vector3,
+} from 'three';
+import type { BoardDef } from '../contract';
+import type { Mats, Stage } from './api';
 import { Bag, at, box, can, circleHole, decal, lathe, rbox, rectShape, slab, text, type P3 } from './parts/geo';
+import { SNAP_9V } from './parts/leads';
 
 export type LoadKind = 'fan' | 'battery-9v' | 'coin-cell' | 'lipo';
 export interface LoadView { group: Group; setOn(on: boolean): void; tick(t: number): void; dispose(): void }
@@ -69,9 +73,38 @@ function blade(P: number[], I: number[]): BufferGeometry {
   return g;
 }
 
+/** Size of the 9 V battery, without its contacts: width, depth and height, mm. */
+export const BATTERY_9V = { W: 26.5, D: 17.5, H: 46.4 };
+
+export interface BatteryPose {
+  /** World position and rotation for the group of the 'battery-9v' load. The battery lies with its label up and its contacts in the snap. */
+  position: Vector3;
+  quaternion: Quaternion;
+  /** Middle of the battery, and the height of its lower face above the bench: a block of this height supports it. */
+  centre: Vector3;
+  rest: number;
+}
+
+/**
+ * Pose of a 9 V battery whose contacts meet the snap of the wire pair in slot `ref`. The top side of the board must be up.
+ * gap: distance between the battery and its place on the snap, mm. 0 is connected.
+ */
+export function batteryPose(stage: Pick<Stage, 'toWorld'>, board: BoardDef, ref: string, gap = 0): BatteryPose {
+  const slot = board.slots.find((s) => s.ref === ref), [a, b] = (slot?.pads ?? []).map((id) => board.pads.find((p) => p.id === id));
+  if (!a || !b) throw new Error(`Slot ${ref} has no wire pair`);
+  // Frame of the wire part: x along the pads from pad 1, y up, z away from the board.
+  const x = stage.toWorld(b).sub(stage.toWorld(a)).normalize(), y = new Vector3(0, 1, 0), z = x.clone().cross(y);
+  const snap = stage.toWorld({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }, SNAP_9V.up).addScaledVector(x, SNAP_9V.side).addScaledVector(z, SNAP_9V.out);
+  // Battery frame: y is the direction of the contacts, z is the label.
+  const up = x.clone().negate(), quaternion = new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(y.clone().cross(x), up, y));
+  const position = snap.addScaledVector(x, SNAP_9V.face + SNAP_9V.seat + gap + BATTERY_9V.H);
+  const centre = position.clone().addScaledVector(up, BATTERY_9V.H / 2);
+  return { position, quaternion, centre, rest: centre.y - BATTERY_9V.D / 2 };
+}
+
 function battery9v(mats: Mats, bag: Bag): void {
-  // 26.5 x 17.5 x 46.5 mm, standing, with both snap contacts on top.
-  const W = 26.5, D = 17.5, H = 46.4;
+  // Standing, with both snap contacts on top.
+  const { W, D, H } = BATTERY_9V;
   bag.add(mats.paint(0x1b1d22), 'body', rbox(W, H - 12, D, 1.6, 0, (H - 12) / 2, 0, 3));
   bag.add(mats.paint(0xd98a2b), 'body', rbox(W, 13.4, D, 1.6, 0, H - 6.7, 0, 3));
   bag.add(mats.tin, 'lead', slab(rectShape(W - 1.6, D - 1.6, 1.6), 0.4, H - 0.15, 0.1, 6));
@@ -101,6 +134,12 @@ function coinCell(mats: Mats, bag: Bag): void {
   }, (g) => g.translate(0, 3.205, 0), { px: 44, metal: 0.4, rough: 0.45 });
 }
 
+/**
+ * Places of the two wires in the plug of the pouch cell, along local x. The plug points to local -z. The connector on
+ * the board opens toward it, so a cell in front of a connector at rot 180 is not turned, and the red wire meets pad 1 (+).
+ */
+export const LIPO_WIRE_X = { red: 1, black: -1 };
+
 function lipo(mats: Mats, bag: Bag): void {
   // 40 mAh pouch: 12 x 20 x 4 mm, with its protection board under yellow tape and a PH plug on the wires.
   const W = 12, L = 20, T = 4;
@@ -111,8 +150,8 @@ function lipo(mats: Mats, bag: Bag): void {
     text(c, 'Li-Po 3.7 V', w / 2, 1.8, 1.3, w * 0.95, 700); text(c, '40 mAh', w / 2, 4.3, 1.6, w * 0.9, 700); text(c, '401220', w / 2, 6.8, 1.0, w * 0.7, 500);
   }, (g) => g.translate(0, T + 0.02, 4.4));
   const z0 = -L / 2 - 0.1, zp = z0 - 19;
-  bag.add(mats.plastic(0xcf1f1c, 0.5), 'body', wire([[-1.4, 2, z0 + 0.4], [-1.6, 1.6, z0 - 4], [-2.4, 0.6, z0 - 9], [-1.2, 1.8, z0 - 15], [-1, 2.6, zp + 1]], 0.5));
-  bag.add(mats.plastic(0x1a1b1d, 0.5), 'body', wire([[1.4, 2, z0 + 0.4], [1.5, 1.4, z0 - 4], [0.6, 0.6, z0 - 9], [1.0, 1.8, z0 - 15], [1, 2.6, zp + 1]], 0.5));
+  bag.add(mats.plastic(0xcf1f1c, 0.5), 'body', wire([[1.4, 2, z0 + 0.4], [1.5, 1.4, z0 - 4], [0.6, 0.6, z0 - 9], [1.0, 1.8, z0 - 15], [LIPO_WIRE_X.red, 2.6, zp + 1]], 0.5));
+  bag.add(mats.plastic(0x1a1b1d, 0.5), 'body', wire([[-1.4, 2, z0 + 0.4], [-1.6, 1.6, z0 - 4], [-2.4, 0.6, z0 - 9], [-1.2, 1.8, z0 - 15], [LIPO_WIRE_X.black, 2.6, zp + 1]], 0.5));
   // PH plug: 5.8 mm wide, with a rib on top and the two contact windows.
   const iv = mats.plastic(0xe9e3d0, 0.5), dk = mats.plastic(0x3b382f, 0.1);
   bag.add(iv, 'body', rbox(5.8, 4.4, 6, 0.2, 0, 2.6, zp - 2.4, 1), box(1.4, 0.5, 5, 0, 5, zp - 2.4));

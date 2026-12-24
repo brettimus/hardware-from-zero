@@ -42,19 +42,19 @@ export function regulatorCheck(ctx: CircuitCtx, ref: string, input: string, inpu
   if (part?.flipped && !faultOf(ctx, ref, 'regulator', ['IN', 'GND'])) {
     return rail(0, '0 V', {
       text: `The supply goes into current limit, and ${ref} gets hot.`, area: `Look at the direction of ${ref}.`,
-      cause: `${ref} is the wrong way round. Its input is at ground and its ground pin is at the supply. The part is destroyed. Fit a new one with its dot at the dot on the board.`, refs: [ref],
+      cause: `${ref} is the wrong way round. Its input is at ground and its ground lead is at the supply. The part is destroyed. Fit a new one with its dot at the dot on the board.`, refs: [ref],
     }, { limited: true, smoke: true });
   }
   if (ctx.shorted(input, '3V3')) {
     return rail(inputVolts, `${inputVolts.toFixed(1)} V`, {
-      text: `The 3.3 V rail shows ${inputVolts.toFixed(1)} V.`, area: `Look at the pads of ${ref}.`,
+      text: `The 3.3 V rail (the copper that supplies 3.3 V to the parts) shows ${inputVolts.toFixed(1)} V.`, area: `Look at the pads of ${ref}.`,
       cause: `Solder joins the input and the output of ${ref}, so nothing lowers the voltage. This can destroy 3.3 V parts. Remove the bridge with braid.`, refs: [ref],
     });
   }
   const fault = faultOf(ctx, ref, 'regulator', ['GND', 'OUT', 'IN']);
   if (ctx.shorted('3V3', 'GND')) {
     return rail(0, '0 V', {
-      text: 'The 3.3 V rail shows 0 V, and the supply is in current limit.', area: 'Switch the power off. Measure between 3.3 V and ground at each part.',
+      text: 'The 3.3 V rail (the copper that supplies 3.3 V to the parts) shows 0 V, and the supply is in current limit.', area: 'Switch the power off. Measure between 3.3 V and ground at each part.',
       cause: `Solder joins the 3.3 V copper to ground. These pads are close to each other: ${closePads}. Add flux, and remove the bridge with braid.`, refs: [ref],
     }, { limited: !fault });
   }
@@ -116,7 +116,7 @@ export function busFault(ctx: CircuitCtx, bus: BusParts): Symptom | null {
   const sensor = faultOf(ctx, bus.sensor, 'sensor', ['VIN', 'GND', 'SDA', 'SCL']);
   if (sensor) return say(`Look at ${bus.sensor} and its four joints.`, sensor.cause, sensor.refs);
   if (ctx.part(bus.sensor)!.flipped) {
-    return say(`Look at the direction of ${bus.sensor}.`, `${bus.sensor} is the wrong way round, so its supply pins are on the signal wires. Remove it, and match its pin names to the names on the board.`, [bus.sensor]);
+    return say(`Look at the direction of ${bus.sensor}.`, `${bus.sensor} is the wrong way round, so its supply leads are on the signal wires. Remove it, and match the names on it to the names on the board.`, [bus.sensor]);
   }
   if (bus.controller) {
     const c = faultOf(ctx, bus.controller, 'module', ['SDA', 'SCL']);
@@ -228,11 +228,14 @@ function evaluate(ctx: CircuitCtx): TestResult {
   if (rail.volts > vf) {
     const area = 'Look at R3 and D1.';
     if (burnt) {
-      symptoms.push({ text: 'The LED flashed once and went dark.', area, cause: 'Solder joins 3.3 V to the LED, so nothing limited the current. Remove the bridge, and replace D1.', refs: ['R3', 'D1'] });
+      symptoms.push({ text: 'The LED flashed once and went dark.', area, cause: 'Solder joins 3.3 V to the LED, so nothing limited the current. In the game the LED fails at once. Remove the bridge, and fit a new LED of the same kind.', refs: ['R3', 'D1'] });
     } else if (ctx.shorted('LED', 'GND')) {
       symptoms.push({ text: 'The LED stays dark.', area, cause: 'Solder joins the two pads of D1, so the current goes past the LED. Remove the bridge with braid.', refs: ['D1'] });
     } else if (d1 ?? r3) {
-      symptoms.push({ text: 'The LED stays dark.', area, ...(d1 ?? r3)! });
+      const f = (d1 ?? r3)!;
+      // The bridge that destroyed the LED can still be there.
+      const again = led?.damaged && ctx.shorted('3V3', 'LED') ? ' First remove the solder that joins 3.3 V to the LED, or the new LED fails too.' : '';
+      symptoms.push({ text: 'The LED stays dark.', area, cause: f.cause + again, refs: again ? ['D1', 'R3'] : f.refs });
     } else if (reversed) {
       symptoms.push({ text: 'The LED stays dark.', area, cause: 'D1 is the wrong way round. Turn it so that its mark, the cathode, is at the thick line on the board.', refs: ['D1'] });
     } else if (ledMa < LED_MIN_MA) {
@@ -259,12 +262,13 @@ export const sensorProject: ProjectDef = {
   title: 'Temperature sensor board',
   tagline: 'Your first board with parts that lie flat on the copper.',
   lessons: [
-    'Small pads need little heat and very little solder.',
+    'Small pads need little heat and a very short feed of solder wire.',
     'Flux helps the solder flow to the metal and stay off the board.',
-    'Check for shorts with the meter before you connect the power.',
+    'Check for short circuits with the meter before you connect the power.',
     'Two parts can look the same and do different jobs. Read the code.',
   ],
-  story: 'A greenhouse owner wants to log the temperature. The board makes 3.3 V from a 5 V supply and reads a sensor over I2C, a bus with two signal wires. For the test, the 5 V supply and a test computer connect to the round test pads with clips.',
+  story: 'A greenhouse owner wants to log the temperature. The board makes 3.3 V from a 5 V supply and reads a sensor over I2C, a bus with two signal wires. For the test, the 5 V supply and a test computer connect to the round test pads with clips. '
+    + 'In this game each part stays in place. On a real bench, melt a little solder on one pad, hold the part with tweezers, and heat that solder again to fix the part. Then solder the other pads.',
   chapters: [
     { slug: 'buses-and-datasheets', label: 'Buses, schematics and datasheets' },
     { slug: 'power-and-batteries', label: 'Power: regulators, lithium cells and the power budget' },
@@ -281,12 +285,12 @@ export const sensorProject: ProjectDef = {
         id: 'grains', name: 'Rice Grain Parts', blurb: 'Chip parts on cut tape. Resistors have a printed code. Capacitors have no print, so the drawer label is all you get.',
         items: [
           { partId: 'res-330r-0805' }, { partId: 'res-4k7-0805' }, { partId: 'res-47k-0805' }, { partId: 'res-10k-0805' }, { partId: 'res-100r-0805' },
-          { partId: 'cap-100n-0805' }, { partId: 'cap-1u-0805' }, { partId: 'res-4k7-axial', label: 'Resistor with wires' },
+          { partId: 'cap-100n-0805' }, { partId: 'cap-1u-0805' }, { partId: 'res-4k7-axial', label: 'Resistor with long leads' },
         ],
       },
       {
         id: 'codes', name: 'Three Letter Chips', blurb: 'Tiny regulators. All of them look the same, so look closely at the printed code.',
-        items: [{ partId: 'reg-1v8-sot23', label: 'Regulator with 3 legs' }, { partId: 'reg-3v3-sot23', label: 'Regulator with 3 legs' }, { partId: 'ic-mcp73831-sot235', label: 'Small IC with 5 legs' }],
+        items: [{ partId: 'reg-1v8-sot23', label: 'Regulator with 3 leads' }, { partId: 'reg-3v3-sot23', label: 'Regulator with 3 leads' }, { partId: 'ic-mcp73831-sot235', label: 'Small IC with 5 leads' }],
       },
       {
         id: 'senses', name: 'Light and Sense', blurb: 'LEDs and small sensor boards.',
@@ -298,13 +302,13 @@ export const sensorProject: ProjectDef = {
   tips: ['conical', 'chisel'],
   help: { heatView: 'replay', freeRetry: false },
   coach: [
-    { id: 'start', when: 'start-solder', text: 'These parts lie flat on their pads. Put flux on the pads first. Rest the tip where the bare pad meets the metal end of the part.' },
-    { id: 'feed', when: 'first-feed', text: 'A pad of this size needs less than 1 mm³ of solder. Feed for about 1 second, and then take the wire away.' },
-    { id: 'close', when: 'close-pads', text: 'The pads of U1 are close together. Use the conical tip and little solder, so that no solder joins two pads.' },
-    { id: 'bad', when: 'first-bad-joint', text: 'With too much solder, lay braid on the joint and press the iron on the braid. With too little, add flux and feed a little more.' },
+    { id: 'start', when: 'start-solder', text: 'These parts lie flat on their pads. Put flux on the pads first. Rest the tip where the bare pad meets the lead (the metal end of the part).' },
+    { id: 'feed', when: 'first-feed', text: 'A pad of this size needs less than 1 mm³ of solder. Feed for about 1 second at a chip part, and for about half a second at U1. Then take the solder wire away.' },
+    { id: 'close', when: 'close-pads', text: 'The pads of U1 are close together. Use the conical tip or a narrow chisel tip. The chisel tip on this bench is wide. Feed for only about half a second, so that no solder joins two pads.' },
+    { id: 'bad', when: 'first-bad-joint', text: 'Press Inspect joints to read the cause. For too much solder, lay braid on the joint, rest the iron on the braid, and lift both together. For too little, add flux and feed a little more.' },
     { id: 'placed', when: 'placed-all', text: 'Check the directions of U1, U2 and D1 now. The mark on D1 is at its cathode, and the thick line on the board shows where the cathode goes.' },
-    { id: 'power', when: 'before-power', text: 'Measure 5 V to ground, and then 3.3 V to ground. The meter must not beep. A beep means a short circuit.' },
-    { id: 'fail', when: 'power-fail', text: 'Test in order. First the 3.3 V rail, then the LED, then the sensor. A later step cannot work before the earlier one is correct.' },
+    { id: 'power', when: 'before-power', text: 'Measure 5 V to ground, and then 3.3 V to ground. The meter must not keep beeping. A beep that continues means a short circuit. On a real board, one short beep can be a capacitor that charges.' },
+    { id: 'fail', when: 'power-fail', text: 'Test in order. First the 3.3 V rail (the copper that supplies 3.3 V to the parts), then the LED, then the sensor. A later step cannot work before the earlier one is correct.' },
     { id: 'works', when: 'power-ok', text: 'The sensor has the address 0x48. A scan of all addresses is a good first test for each new I2C board.' },
   ],
   evaluate,

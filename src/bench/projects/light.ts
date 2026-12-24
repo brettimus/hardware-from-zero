@@ -54,7 +54,7 @@ export const missingPart = (refs: string[]): Symptom => ({
 });
 
 export const openJoint = (ctx: CircuitCtx, p: PinRef, text = 'The LED stays dark.', slot = p[0]): Symptom => ({
-  text, area: `Measure from each pin of ${slot} to the copper of its net. A good joint beeps.`,
+  text, area: `Measure from each lead of ${slot} to the copper track of the same joint. No beep means that the joint is open. A beep does not prove that the joint is good, so read the resistance too.`,
   cause: `The joint at ${padName(ctx, p, slot)} does not conduct. Heat the pad and the lead together, and then add solder.`, refs: [slot],
 });
 
@@ -63,6 +63,7 @@ export interface LedCircuit { feed: string; mid: string; r: string; d: string; v
 export interface LedCheck {
   /** Current while the feed is on. */
   ma: number;
+  /** On and easy to see. An LED that is too bright is lit and has a symptom. */
   lit: boolean;
   /** On, but too weak to see. */
   dim: boolean;
@@ -73,6 +74,11 @@ export interface LedCheck {
 
 /** With less current than this the light is too weak to see in a lit room. */
 const MIN_LED_MA = 0.6;
+/**
+ * Game rule: an LED fails at once above this many times its continuous rating. Below it, the LED is too bright and
+ * ages fast. A real LED has no fixed limit, and it can last longer.
+ */
+const BURN_FACTOR = 3;
 
 /** What the LED does while its feed is on. */
 export function checkLed(ctx: CircuitCtx, { feed, mid, r, d, volts, fit }: LedCircuit): LedCheck {
@@ -104,18 +110,31 @@ export function checkLed(ctx: CircuitCtx, { feed, mid, r, d, volts, fit }: LedCi
   const p = ([[d, 'A'], [d, 'K']] as PinRef[]).find((q) => ctx.joint(...q) === 'open');
   if (p) return none(openJoint(ctx, p));
   if (D.type.kind !== 'led') return bad(DARK, `Look at the part at ${d}.`, `The part at ${d} is not an LED.`, [d]);
-  if (ctx.on([d, 'A'], 'GND')) {
-    return bad(DARK, `Look at the direction of the parts between the supply and GND. Start with ${d}.`,
-      `${d} is the wrong way round. The long leg (anode) goes to the resistor, and the flat side (cathode) goes to GND. Remove it, turn it and solder it again.`, [d]);
-  }
-  if (D.damaged) return bad(DARK, `Look at ${d}.`, `${d} was hot for too long and is damaged. Fit a new LED, and heat each joint for a shorter time.`, [d]);
-
   const { vf = 2, maxMa = 20 } = D.type.props ?? {};
   const ma = ledCurrentMa(volts, vf, ohms);
+  const reversed = ctx.on([d, 'A'], 'GND');
+  if (D.damaged) {
+    // The cause of the damage can still be there. A new LED would fail too.
+    const first = bypass ? ` First remove the solder that joins the two sides of ${r}, or the new LED fails too.`
+      : ma > maxMa ? ` First fit ${fit} at ${r}, or the new LED can fail too.` : '';
+    return bad(DARK, `Look at ${d}.`,
+      `${d} is damaged and gives no light. Too much heat or too much current does this. Fit a new LED of the same kind${reversed ? ', and turn it: the long lead (anode) goes to the resistor' : ''}.${first}`,
+      first ? [d, r] : [d]);
+  }
+  if (reversed) {
+    return bad(DARK, `Look at the direction of the parts between the supply and GND. Start with ${d}.`,
+      `${d} is the wrong way round. The long lead (anode) goes to the resistor, and the flat side (cathode) goes to GND. Remove it, turn it and solder it again.`, [d]);
+  }
   if (ma > maxMa) {
+    const area = `Look at the part that limits the LED current: ${r}.`;
     const why = bypass ? `Solder joins the two sides of ${r}, so nothing limits the current` : `${r} is ${formatValue(R.type)}, so about ${Math.round(ma)} mA flows`;
-    return bad(FLASH, `Look at the part that limits the LED current: ${r}.`,
-      `${why}. This LED takes at most ${maxMa} mA and it burned out. ${bypass ? 'Remove the bridge' : `Fit ${fit}`}, and fit a new LED.`, [r, d], ma, { burnt: true });
+    if (ma <= BURN_FACTOR * maxMa) {
+      return bad('The LED is too bright.', area, `${why}. This LED is made for at most ${maxMa} mA all the time, so it ages fast. Fit ${fit}.`, [r], ma, { lit: true });
+    }
+    // A failed LED is open, so no current flows after the flash.
+    return bad(FLASH, area,
+      `${why}. This LED is made for at most ${maxMa} mA all the time. In the game it fails at once. A real LED can last longer. ${bypass ? 'Remove the bridge' : `Fit ${fit}`}, and fit a new LED of the same kind.`,
+      [r, d], 0, { burnt: true });
   }
   if (ma === 0) {
     return bad(DARK, `Compare the supply voltage with the voltage that ${d} needs.`,
@@ -192,7 +211,7 @@ function run(ctx: CircuitCtx): TestResult {
   }
   const d1 = checkLed(ctx, { feed: 'VCC', mid: 'LED_A', r: 'R1', d: 'D1', volts, fit: '220 Ω' });
   if (d1.symptom) {
-    return fail([d1.symptom], [{ ...dark, ...(d1.burnt ? { burnt: true } : {}), ...(d1.dim ? { on: true, brightness: ledBrightness(d1.ma) } : {}) }], d1.ma);
+    return fail([d1.symptom], [{ ...dark, ...(d1.burnt ? { burnt: true } : {}), ...(d1.dim || d1.lit ? { on: true, brightness: ledBrightness(d1.ma) } : {}) }], d1.ma);
   }
   const how = d1.ma < 2 ? 'The LED gives a dim light' : 'The LED gives a steady light';
   return ok(`${how}. The current is ${d1.ma.toFixed(1)} mA with ${formatOhms(ctx.part('R1')!.type.value!)} at R1.`,
@@ -216,7 +235,8 @@ export const lightProject: ProjectDef = {
     'A resistor sets the LED current. You can calculate its value.',
     'Colour bands show the value of a resistor.',
   ],
-  story: 'A neighbour wants a small red light for a model house. It must run from one coin cell (CR2032). Buy the parts, solder them and test the light.',
+  story: 'A neighbour wants a small red light for a model house. It must run from one coin cell (CR2032). Buy the parts, solder them and test the light. '
+    + 'The iron starts with a conical tip, as many irons do. The chapter about your bench recommends a chisel tip, and project 4 shows why. Both tips are on the bench.',
   chapters: [
     { slug: 'voltage-current-power', label: 'Voltage, current and power' },
     { slug: 'bench-and-safety', label: 'Your bench and safety' },
@@ -249,15 +269,15 @@ export const lightProject: ProjectDef = {
     ],
   },
   tools: ['solder', 'flux', 'braid', 'cutters', 'meter'],
-  tips: ['conical'],
+  tips: ['conical', 'chisel'],
   help: { heatView: 'replay', freeRetry: false },
   coach: [
-    { id: 'light-start', when: 'start-solder', text: 'Check the direction of D1 before you solder it. The flat side goes to the flat side of the print.' },
-    { id: 'light-placed', when: 'placed-all', text: 'All parts are in place. Turn the board over and solder the leads on the other side.' },
+    { id: 'light-start', when: 'start-solder', text: 'Check the direction of D1 before you solder it. The flat side of the LED goes to the flat side of the print.' },
+    { id: 'light-placed', when: 'placed-all', text: 'All parts are in place. Turn the board over and solder the leads (the metal legs of the parts) on the other side.' },
     { id: 'light-dirty', when: 'tip-dirty', text: 'The tip is dark with oxide and passes little heat. Wipe it, and then tin it.' },
     { id: 'light-tip', when: 'fed-tip', text: 'The solder melted on the tip. Its flux burns off there. Touch the wire to the pad and the lead.' },
-    { id: 'light-bad', when: 'first-bad-joint', text: 'This joint needs work. Read the cause, add flux and heat it again.' },
-    { id: 'light-inspect', when: 'first-inspect', text: 'Cut the long leads just above the solder. A long lead can touch another lead.' },
+    { id: 'light-bad', when: 'first-bad-joint', text: 'This joint needs work. Press Inspect joints and read the cause before you heat it again.' },
+    { id: 'light-inspect', when: 'first-inspect', text: 'Hold each long lead and cut it just above the solder, because the cut end flies off. A long lead can touch another lead.' },
     { id: 'light-before', when: 'before-power', text: 'Measure from VCC to GND before you switch the power on. The meter must not beep.' },
     { id: 'light-fail', when: 'power-fail', text: 'Switch the power off. Check the direction of D1, then the bands of R1, then each joint.' },
     { id: 'light-ok', when: 'power-ok', text: 'The light works. Tap the board to find joints that are weak.' },

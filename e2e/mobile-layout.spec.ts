@@ -81,7 +81,10 @@ for (const id of ['practice', 'switch', 'ring']) {
       expect((await state(page)).iron).toMatchObject({ where: 'down', joint: pad.id });
       await step(page, 0.1);
       const { over, seen } = await coversOf(page, await point(page, pad.id));
-      expect(seen).toEqual(expect.arrayContaining(['.sb-top', '.sb-tray', '.sb-iron', '.sb-action', ...(id === 'practice' ? ['.sb-heat'] : [])]));
+      expect(seen).toEqual(expect.arrayContaining(['.sb-top', '.sb-tray', '.sb-iron', '.sb-action']));
+      // An upright phone shows the temperatures beside the joint, and not in a card.
+      expect(seen).not.toContain('.sb-heat');
+      if (id === 'practice') await expect(page.locator('.sba-temp')).toContainText(/\d+ °C/);
       covered.push(...over.map((sel) => `${pad.id} by ${sel}`));
       // The finger is below the joint while it feeds, so that place must be free too.
       const finger = await point(page, pad.id, 'feed').then((f) => fingerFor(page, f)).catch(() => null);

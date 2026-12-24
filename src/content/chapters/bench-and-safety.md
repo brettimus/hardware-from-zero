@@ -335,7 +335,7 @@ To remove solder, use **desoldering braid**, a flat copper wire mesh. Add flux, 
 
 <div class="note try">
 
-**Practise the order of steps first.** Solder Bench is the 3D soldering game on this site. In [Six practice joints](/bench?level=practice) you heat a pad and a pin together, feed the solder into the joint, and see both temperatures while you work. In [Repair a blinker](/bench?level=repair) you find faults with a meter and remove solder with flux and braid.
+**Practise the order of steps first.** Solder Bench is the 3D soldering game on this site. In [Six practice joints](/bench?level=practice) you heat a pad and a lead (the metal leg of a part) together, feed the solder into the joint, and see both temperatures while you work. In [Repair a blinker](/bench?level=repair) you find faults with a meter and remove solder with flux and braid.
 
 </div>
 

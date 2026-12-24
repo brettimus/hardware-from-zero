@@ -8,7 +8,7 @@ import type { BoardDef, Pt } from '../contract';
 import type { Stage, ViewId } from '../render/api';
 import { BOARD_CLEARANCE } from '../render/benchProps';
 import { framePose } from '../render/camera';
-import type { Shell } from '../ui/shell';
+import { COMPACT, type Shell } from '../ui/shell';
 
 /** Free part of the canvas, in canvas pixels. */
 export interface FreeRect { x: number; y: number; w: number; h: number }
@@ -19,11 +19,18 @@ export interface Framing {
   readonly free: FreeRect;
   /** Pixels per millimetre at the focus, after the last frame. */
   readonly scale: number;
-  set(view: ViewId, focus?: Pt | null): void;
+  /** True when the picture shows single joints or one part, and not the whole board. */
+  readonly near: boolean;
+  /** `area`: world points that the board view shows in place of the whole board. */
+  set(view: ViewId, focus?: Pt | null, area?: Vector3[] | null): void;
+  /** Size in pixels of an area of w x h mm on the board. The camera can stand on any side of the board. */
+  box(w: number, h: number): { w: number; h: number };
   /** More things to show in the board view, as world points. */
   include(points: Vector3[]): void;
   /** Read the overlays again. Call it after a change of the interface. */
   measure(): void;
+  /** Follow the motion setting. */
+  setStill(on: boolean): void;
   /** Move by a distance in canvas pixels. Only for the close view. */
   pan(dx: number, dy: number): void;
   /** Advance the shift and the zoom. Returns true while they still move. */
@@ -34,15 +41,24 @@ export interface Framing {
 const NEAR = { close: { w: 12.5, h: 8.2 }, inspect: { w: 8.5, h: 6.4 } };
 /** The near views never show less than this many pixels per millimetre, so that a finger can aim. */
 const MIN_NEAR_SCALE = 30;
-/** Room for the temperature bars on a phone. It is kept free all the time, so that they do not move the view when they appear. */
-const PHONE_HEAT = 58;
+/**
+ * Room for the advice bubble and the result card, px. It is free all the time, so that the view does not move when one of them
+ * appears.
+ */
+const MESSAGE = { compact: 46, desk: 70 };
+/** Most zoom for one part in the board view. */
+const MAX_PART_ZOOM = 7;
 /** Smaller changes of the free area do not move the camera, px. */
 const SLACK = 28;
 
-export function createFraming(stage: Stage, shell: Shell, board: BoardDef, opts: { still: boolean; liveHeat: boolean; frozen(): boolean }): Framing {
+export function createFraming(stage: Stage, shell: Shell, board: BoardDef, opts: { still: boolean; frozen(): boolean }): Framing {
   let view: ViewId = 'bench';
   let focus: Pt = { x: 0, z: 0 };
   let extra: Vector3[] = [];
+  let area: Vector3[] | null = null;
+  let still = opts.still;
+  /** Calls of measure() that can still move the close view. After them, only a change of the window size or of the view moves it. */
+  let grace = 0;
   let free: FreeRect = { x: 0, y: 0, w: 1, h: 1 };
   /** Free area that the camera uses now. */
   let used: FreeRect = free;
@@ -55,30 +71,33 @@ export function createFraming(stage: Stage, shell: Shell, board: BoardDef, opts:
   const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
   const xs = board.pads.map((p) => p.x), zs = board.pads.map((p) => p.z);
   /** The close view stays over the pads. */
-  const area = { x0: Math.min(...xs) - 1, x1: Math.max(...xs) + 1, z0: Math.min(...zs) - 1, z1: Math.max(...zs) + 1 };
+  const range = { x0: Math.min(...xs) - 1, x1: Math.max(...xs) + 1, z0: Math.min(...zs) - 1, z1: Math.max(...zs) + 1 };
 
   function measure(): void {
     const c = canvas.getBoundingClientRect();
     if (!c.width || !c.height) return;
     const inset = shell.insets();
-    let left = inset.left, right = inset.right, top = inset.top;
-    const phone = c.width <= 720;
-    if (!phone) {
+    let left = inset.left, right = inset.right;
+    const { top } = inset;
+    const compact = c.width <= COMPACT.width || c.height < COMPACT.height;
+    if (!compact) {
       // The tool tray and the iron card stand beside the free area.
       const edge = (n: HTMLElement) => { const r = n.getBoundingClientRect(); return r.width ? r : null; };
       const a = edge(shell.left), b = edge(shell.right);
       if (a) left = Math.max(left, a.right - c.left);
       if (b) right = Math.max(right, c.right - b.left);
-    } else if (view === 'close' && opts.liveHeat) {
-      const bar = shell.top.getBoundingClientRect().bottom - c.top;
-      top = Math.max(top, bar + PHONE_HEAT);
     }
-    free = { x: left, y: top, w: Math.max(40, c.width - left - right), h: Math.max(40, c.height - top - inset.bottom) };
+    let bottom = inset.bottom;
+    // The compact insets count the advice while it shows.
+    if (compact) bottom -= shell.bottom.querySelector('.sb-coach')?.getBoundingClientRect().height ?? 0;
+    if (view !== 'bench') bottom += compact ? MESSAGE.compact : MESSAGE.desk;
+    free = { x: left, y: top, w: Math.max(40, c.width - left - right), h: Math.max(40, c.height - top - bottom) };
     const key = `${c.width}x${c.height}`;
     const resized = key !== size;
     size = key;
     const moved = Math.max(Math.abs(free.x - used.x), Math.abs(free.y - used.y), Math.abs(free.w - used.w), Math.abs(free.h - used.h));
-    if (resized || (!opts.frozen() && moved > SLACK)) { used = free; aim(); }
+    if (resized || (!opts.frozen() && moved > SLACK && (view !== 'close' || grace > 0))) { used = free; aim(); }
+    if (grace > 0) grace--;
   }
 
   /** Work out the shift and the zoom for the present view. The stage pose is computed again here, because the camera can still be on its way. */
@@ -97,12 +116,12 @@ export function createFraming(stage: Stage, shell: Shell, board: BoardDef, opts:
       const k = H / 2 / Math.tan((fov * Math.PI) / 360);
       let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
       const corners = [-1, 1].flatMap((sx) => [-1, 1].map((sz) => new Vector3((sx * board.w) / 2, y, (sz * board.h) / 2)));
-      for (const p of [...corners, ...extra]) {
+      for (const p of area ?? [...corners, ...extra]) {
         const q = p.clone().sub(target), d = dist - q.dot(back);
         const px = W / 2 + (q.dot(side) / d) * k, py = H / 2 - (q.dot(up) / d) * k;
         x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py);
       }
-      zoom = Math.min((used.w * 0.88) / (x1 - x0), (used.h * 0.82) / (y1 - y0), 1.3);
+      zoom = Math.min((used.w * 0.88) / (x1 - x0), (used.h * 0.82) / (y1 - y0), area ? MAX_PART_ZOOM : 1.3);
       bx = (x0 + x1) / 2; by = (y0 + y1) / 2;
     } else if (view !== 'bench') {
       const near = NEAR[view];
@@ -112,6 +131,8 @@ export function createFraming(stage: Stage, shell: Shell, board: BoardDef, opts:
     goal.zoom = zoom;
     goal.x = W / 2 + (bx - W / 2) * zoom - cx;
     goal.y = H / 2 + (by - H / 2) * zoom - cy;
+    // Without motion the picture is correct at once, also for a click before the next frame.
+    if (still) { Object.assign(now, goal); apply(); }
     stage.invalidate();
   }
 
@@ -124,20 +145,35 @@ export function createFraming(stage: Stage, shell: Shell, board: BoardDef, opts:
     cam.setViewOffset(W, H, now.x, now.y, W, H);
   }
 
+  /** Movement in pixels for 1 mm along board x and along board z, at the focus. */
+  function axes(): [ax: number, ay: number, bx: number, by: number] {
+    const o = stage.project(focus), a = stage.project({ x: focus.x + 1, z: focus.z }), b = stage.project({ x: focus.x, z: focus.z + 1 });
+    return [a.x - o.x, a.y - o.y, b.x - o.x, b.y - o.y];
+  }
+
   return {
     get view() { return view; },
     get focus() { return focus; },
     get free() { return free; },
     get scale() {
-      const a = stage.project(focus), b = stage.project({ x: focus.x + 1, z: focus.z });
-      return Math.hypot(a.x - b.x, a.y - b.y) || 1;
+      const [ax, ay, bx, by] = axes();
+      return Math.max(Math.hypot(ax, ay), Math.hypot(bx, by)) || 1;
     },
-    set(next, at) {
-      const same = next === view && (at === undefined || (at !== null && at.x === focus.x && at.z === focus.z));
+    get near() { return view !== 'board' || !!area; },
+    box(w, h) {
+      const [ax, ay, bx, by] = axes();
+      return { w: Math.abs(ax) * w + Math.abs(bx) * h, h: Math.abs(ay) * w + Math.abs(by) * h };
+    },
+    setStill(on) { still = on; },
+    set(next, at, part = null) {
+      const key = (l: Vector3[] | null) => (l ? l.map((p) => `${p.x},${p.y},${p.z}`).join(' ') : '');
+      const same = next === view && (at === undefined || (at !== null && at.x === focus.x && at.z === focus.z)) && key(part) === key(area);
       view = next;
+      area = part;
       if (at !== undefined) focus = at ? { x: at.x, z: at.z } : { x: 0, z: 0 };
       if (same) return;
-      stage.setView(view, focus);
+      stage.setView(view, focus, still);
+      grace = 6;
       measure();
       used = free;
       aim();
@@ -146,14 +182,18 @@ export function createFraming(stage: Stage, shell: Shell, board: BoardDef, opts:
     measure,
     pan(dx, dy) {
       if (view !== 'close') return;
-      // From the scale, not from the present picture: the camera can still be on its way to the last focus.
-      const k = this.scale;
-      focus = { x: clamp(focus.x + dx / k, area.x0, area.x1), z: clamp(focus.z + dy / (k * 0.78), area.z0, area.z1) };
-      stage.setView(view, focus);
+      const [ax, ay, bx, by] = axes(), det = ax * by - ay * bx;
+      if (Math.abs(det) < 1) return;
+      focus = {
+        x: clamp(focus.x + (dx * by - dy * bx) / det, range.x0, range.x1),
+        z: clamp(focus.z + (dy * ax - dx * ay) / det, range.z0, range.z1),
+      };
+      // The camera stays on its side of the board while the view moves. (Stage.setView takes this fourth argument when it can.)
+      (stage.setView as (view: ViewId, focus: Pt, immediate: boolean, keepSide: boolean) => void)(view, focus, still, true);
     },
     step(dt) {
       // The same speed as the camera moves of the stage.
-      const k = opts.still || fresh ? 1 : 1 - Math.exp(-dt * 7);
+      const k = still || fresh ? 1 : 1 - Math.exp(-dt * 7);
       fresh = false;
       let moving = false;
       for (const a of ['x', 'y', 'zoom'] as const) {

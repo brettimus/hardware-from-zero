@@ -1,7 +1,7 @@
 /** Models of the through-hole packages. Every builder draws in the part frame (see common.ts). */
 import { BufferGeometry, CatmullRomCurve3, CylinderGeometry, Float32BufferAttribute, Matrix4, MeshStandardMaterial, Path, Shape, TubeGeometry, Vector2, Vector3 } from 'three';
 import { BAND, COLORS, GLOW, OUT, cathode, pinLead, positive, wireLead, type Ctx } from './common';
-import { LEAD, isGlassDiode } from './leads';
+import { LEAD, SNAP_9V, isGlassDiode } from './leads';
 import { at, bend, box, can, canvasTex, circleHole, decal, lathe, rbox, rectShape, slab, sweep, text, type P3 } from './geo';
 
 const X = new Matrix4().makeRotationZ(-Math.PI / 2); // turns the Y axis to the X axis
@@ -280,11 +280,17 @@ export function dipSocket(c: Ctx): void {
 export function header(c: Ctx): void {
   const { bag, mats, lp, type } = c;
   const black = mats.plastic(type.props?.color ? COLORS[type.props.color] : 0x1b1c1e, 0.4);
+  // One outline for the whole strip, with a notch between two pins. Separate cells would have walls inside the strip. A wall
+  // that the camera sees exactly edge-on gets a wrong depth, and then it shows as a thin line through the board.
+  const k = 0.55, a = 1.27, row = [...lp].sort((p, q) => p.x - q.x), s = new Shape(), side = (z: number, list: typeof row) => list.forEach((p, i) => {
+    const d = z < 0 ? a : -a;
+    if (i === 0 && z < 0) s.moveTo(p.x - d, z + k); else s.lineTo(p.x - d, z - Math.sign(z) * k);
+    s.lineTo(p.x - d + Math.sign(d) * k, z).lineTo(p.x + d - Math.sign(d) * k, z);
+    if (i === list.length - 1) s.lineTo(p.x + d, z - Math.sign(z) * k);
+  });
+  side(-a, row); side(a, row.slice().reverse()); s.closePath();
+  bag.add(black, 'body', at(slab(s, 2.54, 0.05, 0.08), 0, 0, lp[0].z));
   lp.forEach((p, i) => {
-    const k = 0.55, a = 1.27, s = new Shape();
-    // One eight-sided cell per pin, as on a break-away strip.
-    s.moveTo(-a + k, -a).lineTo(a - k, -a).lineTo(a, -a + k).lineTo(a, a - k).lineTo(a - k, a).lineTo(-a + k, a).lineTo(-a, a - k).lineTo(-a, -a + k).closePath();
-    bag.add(black, 'body', at(slab(s, 2.54, 0.05, 0.08), p.x, 0, p.z));
     const { w } = LEAD.header, h = 8.6;
     bag.add(mats.gold, 'lead', at(box(w, h - 0.5 + 0.1, w), p.x, (h - 0.5) / 2, p.z), at(new CylinderGeometry(0.2, w / Math.SQRT2, 0.5, 4, 1).rotateY(Math.PI / 4), p.x, h - 0.25, p.z));
     pinLead(c, i, 0.1, LEAD.header, mats.gold);
@@ -433,38 +439,28 @@ export function terminal2(c: Ctx): void {
   for (let i = 1; i < n; i++) bag.add(dark, 'body', box(0.14, 6.3, 0.02, -W / 2 + i * 5.08, 3.4, D / 2 + 0.005), box(0.14, 0.02, 5.3, -W / 2 + i * 5.08, H + 0.005, 0));
 }
 
-/**
- * Centre of the 9 V battery snap, from the middle of the wire pads: `out` along the front direction of the part
- * (away from the board), `side` along the pad row, `up` above the board.
- */
-export const SNAP_9V = { out: 29, side: -27, up: 3 };
-
 export function wirePair(c: Ctx): void {
   const { bag, mats, lp, type } = c;
   const red = mats.plastic(0xcf1f1c, 0.5), blk = mats.plastic(0x1a1b1d, 0.5);
-  const pos = positive(type) - 1, W = SNAP_9V;
+  const pos = positive(type) - 1, W = SNAP_9V, z0 = lp[0].z;
   for (let i = 0; i < 2; i++) {
-    const p = lp[i], s = Math.sign(p.x) || 1;
-    // Bare strands go through the hole. The insulation starts just above the board. The pair leaves the board and
-    // turns aside between the clamp and the post of the board holder, so that it touches neither of them.
-    wireLead(c, i, [[p.x, 1.6, p.z]], LEAD.wire);
-    const o = s * 0.75;
-    const pts: P3[] = [[p.x, 0.9, p.z], [p.x, 2.6, p.z], [p.x * 0.97, 5, p.z + 1.6], [p.x * 0.55 - 1, 5.8, p.z + 6], [-4 + o, 5.6, p.z + 11 + o], [-10, 4.6, p.z + 15.2 + o * 0.9],
-      [-17, 3.6, p.z + 16.5 + o], [-23, 3.1, p.z + 18.2 + o], [W.side - o, 3, p.z + W.out - 9.5], [W.side - o, 3, p.z + W.out - 6]];
+    const p = lp[i], o = (Math.sign(p.x) || 1) * 0.75;
+    // Bare strands go through the hole. The insulation starts just above the board. The pair goes over the edge of the
+    // board beside the clamp of the holder, and down to the end of the snap, one wire above the other.
+    wireLead(c, i, [[p.x, 1.6, z0]], LEAD.wire);
+    const pts: P3[] = [[p.x, 0.9, z0], [p.x, 2.6, z0], [p.x * 0.9 + 1, 4.9, z0 + 1.7], [5.6 + o, 5.6, z0 + 4.6 - o * 0.6], [9.8 + o * 0.6, 3.6, z0 + 8.6 - o * 0.8],
+      [W.side - 0.6, W.up + 5.2 - o, z0 + 11.8 - o * 0.3], [W.side, W.up + 1 - o, z0 + W.out - 15.6], [W.side, W.up - o, z0 + W.out - 12]];
     const curve = new CatmullRomCurve3(pts.map((q) => new Vector3(...q)), false, 'centripetal');
-    bag.add(i === pos ? red : blk, i === pos ? 'red' : 'black', new TubeGeometry(curve, 56, 0.72, 10, false), can(0.72, 0.02, 0, p.x, 0.88, p.z, 10));
+    bag.add(i === pos ? red : blk, i === pos ? 'red' : 'black', new TubeGeometry(curve, 56, 0.72, 10, false), can(0.72, 0.02, 0, p.x, 0.88, z0, 10));
   }
-  const z = lp[0].z + W.out - 6;
-  if (!/9 ?v/i.test(type.id + type.name)) {
-    const shell = mats.plastic(0x222326, 0.4);
-    bag.add(shell, 'body', rbox(4.6, 3.6, 7, 0.35, W.side, 3.0, z + 3), rbox(1.6, 0.7, 4, 0.2, W.side, 5.1, z + 3.4, 1));
-    return;
-  }
-  // Snap for a 9 V battery: a soft cap with two press studs, 12.7 mm apart. The studs face up.
-  const cap = mats.plastic(0x1c1d20, 0.45), zs = z + 6, y = W.up;
-  bag.add(cap, 'body', slab(rectShape(25, 13, 5.5), 3, y - 1.5, 0.35, 8).translate(W.side, 0, zs), rbox(4.2, 2.6, 4, 0.5, W.side, y, z - 0.4));
+  // Snap for a 9 V battery: a soft cap with two press studs, 12.7 mm apart. It is drawn flat with its studs up, then
+  // turned so that the studs point along the board edge. The six-sided stud takes the plus contact of the battery.
+  const cap = mats.plastic(0x1c1d20, 0.45), F = W.face;
+  const turn = new Matrix4().set(0, 1, 0, W.side, 0, 0, 1, W.up, 1, 0, 0, z0 + W.out, 0, 0, 0, 1);
+  const put = (g: BufferGeometry) => g.applyMatrix4(turn);
+  bag.add(cap, 'body', put(slab(rectShape(25, 13, 5.5), 2 * F, -F, 0.35, 8)), put(rbox(3.4, 2.6, 4.4, 0.5, -12.4, 0, 0)));
   bag.add(mats.tin, 'lead',
     // Male stud, and the wider female stud with its open centre.
-    at(lathe([[2.9, 0], [2.9, 0.3], [2.35, 0.45], [2.5, 1.7], [2.2, 2.1], [0, 2.1]], 24), W.side - 6.35, y + 1.5, zs),
-    at(lathe([[3.6, 0], [3.6, 0.3], [3.05, 0.4], [3.55, 1.9], [3.35, 2.2], [2.75, 2.1], [2.55, 0.5], [0, 0.5]], 6), W.side + 6.35, y + 1.5, zs));
+    put(at(lathe([[2.9, 0], [2.9, 0.3], [2.35, 0.45], [2.5, 1.7], [2.2, 2.1], [0, 2.1]], 24), -6.35, F, 0)),
+    put(at(lathe([[3.6, 0], [3.6, 0.3], [3.05, 0.4], [3.55, 1.9], [3.35, 2.2], [2.75, 2.1], [2.55, 0.5], [0, 0.5]], 6), 6.35, F, 0)));
 }

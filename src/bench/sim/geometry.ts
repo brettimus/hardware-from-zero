@@ -126,6 +126,21 @@ export function contactAt(board: BoardDef, p: Pt, tip: TipKind): { joint: string
   return { joint: id, ...k };
 }
 
+/** Coupling from which a clean tip at 350 °C brings a normal pad or lead above 217 °C within about 2.5 s. The chisel tip has more area. */
+export const GOOD_CONTACT: Record<TipKind, number> = { conical: 0.4, chisel: 0.2 };
+
+/** What the tip would heat well if it rested at p. For the marker that the interface shows before a press. */
+export function contactPreview(board: BoardDef, p: Pt, tip: TipKind): { joint: string | null; pad: boolean; lead: boolean } {
+  const c = contactAt(board, p, tip);
+  return { joint: c.joint, pad: c.padK >= GOOD_CONTACT[tip], lead: c.leadK >= GOOD_CONTACT[tip] };
+}
+
+/** How well (0..1) the side of a tip at p touches the pad of a joint that is not its main contact. */
+export function sideContactAt(board: BoardDef, p: Pt, tip: TipKind, jointId: string): number {
+  const pad = padById(board, jointId);
+  return clamp01((TIP_RADIUS[tip] - padDistance(pad, p)) / (RAMP * TIP_RADIUS[tip]));
+}
+
 function clearance(board: BoardDef, pad: PadDef, p: Pt): number {
   let min = 5;
   for (const other of board.pads) if (other !== pad) min = Math.min(min, padDistance(other, p));

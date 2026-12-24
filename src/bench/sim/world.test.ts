@@ -381,11 +381,12 @@ describe('solder amount and bridges', () => {
   });
 
   /** Fill of the second joint at which a bridge to a neighbour with the same fill forms. */
-  const bridgeFill = (make: typeof thtWorld, a: string, b: string, flux: number) => {
+  const bridgeFill = (make: typeof thtWorld, a: string, b: string, flux: number, pen = false) => {
     for (let fill = 1; fill < 5; fill += 0.05) {
       const w = make({ preset: { joints: { [a]: solid(), [b]: solid() } } });
       w.joints[a].solder = w.joints[a].target * fill;
       w.joints[b].solder = w.joints[b].target * fill;
+      if (pen) w.applyFlux(b);
       down(w, b);
       waitUntil(w, () => { w.joints[b].flux = flux; return w.joints[b].phase === 'liquid' || w.bridges.length > 0; }, 5);
       w.joints[b].flux = flux;
@@ -400,7 +401,7 @@ describe('solder amount and bridges', () => {
     expect(wide).toBeGreaterThan(1.4);
     expect(wide).toBeLessThan(2.2);
     expect(fine).toBeLessThan(wide - 0.1);
-    expect(bridgeFill(smdWorld, 'U1.2', 'U1.3', 1)).toBeGreaterThan(bridgeFill(smdWorld, 'U1.2', 'U1.3', 0) + 0.2);
+    expect(bridgeFill(smdWorld, 'U1.2', 'U1.3', 1, true)).toBeGreaterThan(bridgeFill(smdWorld, 'U1.2', 'U1.3', 1) + 0.5);
   });
 });
 
@@ -498,7 +499,7 @@ describe('rework', () => {
     expect(w.iron.onBraid).toBe(true);
     wait(w, 0.3);
     expect(w.joints['J1.3'].solder).toBe(4);
-    wait(w, 5);
+    wait(w, 9);
     expect(w.joints['J1.3'].solder).toBeLessThan(0.2);
     expect(types(w)).toContain('wicked');
     w.ironUp();

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { IronState, PackageId, Spot, TipKind } from '../contract';
 import { footprint, rotate, type Rot } from './footprints';
-import { contactAt, feedPoint, feedTargetAt, nearestJoint, padById, padOutward, solderTarget, spotPoint } from './geometry';
+import { contactPreview, contactAt, feedPoint, feedTargetAt, nearestJoint, padById, padOutward, solderTarget, spotPoint } from './geometry';
 import { smdBoard, thtBoard } from './world-fixtures';
 
 const tht = thtBoard();
@@ -128,5 +128,17 @@ describe('solderTarget', () => {
   it('is smaller for surface pads than for through-hole pads', () => {
     for (const s of smd.pads) for (const t of tht.pads) expect(solderTarget(s, 1.6)).toBeLessThan(solderTarget(t, 1.6));
     expect(boards.flatMap((b) => b.pads).every((p) => solderTarget(p, 1.6) > 0)).toBe(true);
+  });
+});
+
+describe('contactPreview', () => {
+  it('shows which surfaces a tip at each place heats well', () => {
+    for (const board of [thtBoard(), smdBoard()]) for (const pad of board.pads) for (const tip of ['conical', 'chisel'] as const) {
+      const at = (spot: 'pad' | 'both' | 'lead') => contactPreview(board, spotPoint(board, pad.id, spot, tip), tip);
+      expect(at('both'), `${pad.id} ${tip}`).toEqual({ joint: pad.id, pad: true, lead: true });
+      expect(at('pad'), `${pad.id} ${tip}`).toEqual({ joint: pad.id, pad: true, lead: false });
+      expect(at('lead'), `${pad.id} ${tip}`).toEqual({ joint: pad.id, pad: false, lead: true });
+    }
+    expect(contactPreview(thtBoard(), { x: 25, z: 15 }, 'conical')).toEqual({ joint: null, pad: false, lead: false });
   });
 });

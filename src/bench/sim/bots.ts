@@ -4,6 +4,7 @@
 import { GRADE } from './grade';
 import { LIQUIDUS, type IWorld, type JointReport, type Pt, type TipKind } from '../contract';
 import { feedPoint, spotPoint } from './geometry';
+import { TUNE } from './thermal';
 
 export type BadKind = 'padOnly' | 'leadOnly' | 'tipFeed' | 'tooLong' | 'tooShort' | 'tooMuch';
 
@@ -41,6 +42,12 @@ const padOf = (world: IWorld, id: string) => {
 function chooseTip(world: IWorld, id: string, tip?: TipKind): void {
   if (tip) world.setTip(tip);
   else if (padOf(world, id).plane) world.setTip('chisel');
+}
+
+/** True for a surface-mount pad with a neighbour at 1.27 mm pitch or less. */
+function hasCloseNeighbour(world: IWorld, id: string): boolean {
+  const pad = padOf(world, id);
+  return pad.kind !== 'tht' && world.board.pads.some((p) => p !== pad && p.kind !== 'tht' && Math.hypot(p.x - pad.x, p.z - pad.z) <= TUNE.finePitch);
 }
 
 /** Wait until the tip is near its set point, as a careful player does. */
@@ -86,7 +93,8 @@ export function goodJoint(world: IWorld, jointId: string, opts: GoodOptions = {}
   chooseTip(world, jointId, opts.tip);
   if (bridgesOf(world, jointId).length || j.solder > j.target * 1.4) wickJoint(world, jointId);
   tipReady(world);
-  if (j.solder > 0) world.applyFlux(jointId);
+  // Old solder needs new flux. Close pads need it so that the solder does not join them.
+  if (j.solder > 0 || hasCloseNeighbour(world, jointId)) world.applyFlux(jointId);
   const at = spotPoint(world.board, jointId, 'both', world.tip.kind);
   world.ironDown(at);
   const hot = () => j.padC > melt + 8 && (!j.hasLead || j.leadC > melt + 8);

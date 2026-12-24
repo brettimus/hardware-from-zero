@@ -50,7 +50,7 @@ describe('catalogue', () => {
     expect(getPart('cap-10u-radial').props).toMatchObject({ heatLimitC: 350, heatLimitS: 3 });
     expect(getPart('ic-mcp73831-sot235').props).toMatchObject({ heatLimitC: 300, heatLimitS: 5, model: 'mcp73831' });
     expect(getPart('res-10k-axial').props?.heatLimitC).toBeUndefined();
-    expect(getPart('mos-irlz44n-to220').props?.vgsOn).toBe(2.5);
+    expect(getPart('mos-irlz44n-to220').props?.vgsOn).toBe(4);
     expect(getPart('mos-irf540n-to220').props?.vgsOn).toBe(10);
   });
   it('throws on an unknown id', () => {

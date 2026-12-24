@@ -16,7 +16,8 @@ import { isStiff } from './parts/leads';
 import * as tht from './parts/tht';
 import * as smd from './parts/smd';
 
-export { COIN_SEAT_Y, SNAP_9V, SOCKET_H } from './parts/tht';
+export { COIN_SEAT_Y, SOCKET_H } from './parts/tht';
+export { SNAP_9V } from './parts/leads';
 
 export interface PartView {
   /** In the board frame. */
@@ -82,6 +83,21 @@ function frameOf(slot: SlotDef, board: BoardDef): Frame {
 interface Shared { model: Model; refs: number }
 const shared = new WeakMap<Mats, Map<string, Shared>>();
 
+/**
+ * Materials of the parts. A wall that the camera sees almost edge-on covers less than one pixel, and its depth there is
+ * not exact. Parts below the board then show as thin dark lines on it. The slope factor moves only such walls back.
+ */
+const sunk = new WeakMap<Mats, Map<Material, Material>>();
+function sink(m: Material): Material { m.polygonOffset = true; m.polygonOffsetFactor = 0.75; m.polygonOffsetUnits = 0; return m; }
+function partMat(base: Material, own: { dispose(): void }[], mats: Mats): Material {
+  if (base.polygonOffset || own.includes(base)) return base.polygonOffset ? base : sink(base);
+  let map = sunk.get(mats);
+  if (!map) sunk.set(mats, (map = new Map()));
+  let m = map.get(base);
+  if (!m) map.set(base, (m = sink(base.clone())));
+  return m;
+}
+
 function acquire(type: PartType, slot: SlotDef, board: BoardDef, f: Frame, mats: Mats): { model: Model; release(): void } {
   let m = shared.get(mats);
   if (!m) shared.set(mats, (m = new Map()));
@@ -107,6 +123,7 @@ function acquire(type: PartType, slot: SlotDef, board: BoardDef, f: Frame, mats:
       ent.model.meshes.forEach((x) => x.geo.dispose());
       ent.model.tails.forEach((x) => x?.geo.dispose());
       ent.model.own.forEach((x) => x.dispose());
+      if (!map.size) { sunk.get(mats)?.forEach((x) => x.dispose()); sunk.delete(mats); }
     },
   };
 }
@@ -141,12 +158,12 @@ export function buildPart(type: PartType, slot: SlotDef, board: BoardDef, mats: 
   interface Item { mesh: Mesh; mat: Material; tag: Tag }
   const items: Item[] = [];
   const put = (m: { geo: Mesh['geometry']; mat: Material; tag: Tag }): Mesh => {
-    const mesh = new Mesh(m.geo, m.mat);
-    const clear = m.mat.transparent;
+    const mat = partMat(m.mat, model.own, mats), mesh = new Mesh(m.geo, mat);
+    const clear = mat.transparent;
     mesh.castShadow = !clear || m.tag === 'lens';
     mesh.receiveShadow = true;
     turn.add(mesh);
-    items.push({ mesh, mat: m.mat, tag: m.tag });
+    items.push({ mesh, mat, tag: m.tag });
     return mesh;
   };
   model.meshes.forEach(put);

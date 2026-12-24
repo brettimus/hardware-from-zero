@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test';
-import { buildWith, centreOf, fingerFor, inspect, onCanvas, openProject, point, state, step, stepUntil, Touchscreen } from './helpers';
+import { buildWith, centreOf, fingerFor, inspect, onCanvas, openProject, point, settled, state, step, stepUntil, Touchscreen } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await openProject(page, 'practice');
   await buildWith(page, 'practice');
+  await settled(page, 'J1.1');
 });
 
 test('a joint with real touches: aim, rest the iron, hold to feed, lift with the other thumb', async ({ page }) => {
@@ -37,7 +38,9 @@ test('a joint with real touches: aim, rest the iron, hold to feed, lift with the
 test('the Lift button works while the first finger is still on the board', async ({ page }) => {
   const J = 'J1.1';
   const touch = await Touchscreen.open(page);
-  await touch.tap(await fingerFor(page, await point(page, J, 'spot-both')));
+  // A quick tap acts at the finger, and the iron goes to the usual place on that joint.
+  await touch.tap(await onCanvas(page, await point(page, J)));
+  expect((await state(page)).iron).toMatchObject({ where: 'down', joint: J });
   await stepUntil(page, { joint: J, hot: 235 }, 4);
   await touch.start(await fingerFor(page, await point(page, J, 'feed')), 0);
   await stepUntil(page, { joint: J, solder: 0.8 }, 4);
@@ -52,7 +55,9 @@ test('the Lift button works while the first finger is still on the board', async
 test('a finger directly on the joint also feeds the joint', async ({ page }) => {
   const J = 'J1.1';
   const touch = await Touchscreen.open(page);
-  await touch.tap(await fingerFor(page, await point(page, J, 'spot-both')));
+  // A quick tap acts at the finger, and the iron goes to the usual place on that joint.
+  await touch.tap(await onCanvas(page, await point(page, J)));
+  expect((await state(page)).iron).toMatchObject({ where: 'down', joint: J });
   await stepUntil(page, { joint: J, hot: 235 }, 4);
   await touch.start(await onCanvas(page, await point(page, J)));
   await step(page, 0.3);

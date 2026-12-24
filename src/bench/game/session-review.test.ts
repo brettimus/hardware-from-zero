@@ -29,7 +29,7 @@ class Player {
   bench(): this {
     this.go('place');
     const { slots, solderSide } = this.project.board;
-    for (const s of slots) if (!this.v.placed[s.ref]) this.do({ type: 'place', ref: s.ref, partId: s.answer });
+    for (const s of slots) if (!this.v.placed[s.ref]) this.do({ type: 'place', ref: s.ref, partId: s.answer, flipped: false });
     this.go('solder');
     if (this.v.side !== solderSide) this.do({ type: 'flip' });
     expect(this.v).toMatchObject({ phase: 'solder', side: solderSide });
@@ -80,7 +80,8 @@ describe('finding 1: the result of the supply check', () => {
   it('a reading without a short leads to power-on, and stays valid when the power goes off', () => {
     const g = soldered().go('test').measure();
     g.power().power(false);
-    expect(g.prompt).toBe('Switch the power on when you are ready.');
+    expect(g.prompt).toBe('The board works. Finish the project.');
+    expect(g.go('solder').go('test').prompt).toBe('Switch the power on when you are ready.');
   });
   const good = () => soldered().measure();
   it.each<[string, (g: Player) => void]>([

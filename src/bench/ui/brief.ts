@@ -46,7 +46,7 @@ export const GRADE_WORD: Record<JointReport['grade'], string> = { good: 'Good', 
  * A part of a panel that is drawn again only when its key changes.
  * Panels receive update() on every frame, so an unchanged key must do no DOM work.
  * Keyboard focus moves to the element with the same data-f value, or to the
- * element marked data-next, or to the section itself.
+ * element marked data-next, or to the first button, or to the section itself.
  */
 export function section(el: HTMLElement): (key: string, draw: () => (Node | null)[]) => boolean {
   let last: string | null = null;
@@ -58,11 +58,61 @@ export function section(el: HTMLElement): (key: string, draw: () => (Node | null
     el.replaceChildren(...draw().filter((n): n is Node => n !== null));
     if (had) {
       const same = f ? el.querySelector<HTMLElement>(`[data-f="${CSS.escape(f)}"]:not(:disabled)`) : null;
-      const next = same ?? el.querySelector<HTMLElement>('[data-next]:not(:disabled)');
+      const next = same ?? el.querySelector<HTMLElement>('[data-next]:not(:disabled)') ?? el.querySelector<HTMLElement>('button:not(:disabled)');
       if (!next) el.tabIndex = -1;
       (next ?? el).focus({ preventScroll: true });
+      if (!same) reveal(next ?? el);
     }
     return true;
+  };
+}
+
+/** Scroll the panel so that this element shows. When it is taller than the panel, its top shows. */
+export function reveal(n: HTMLElement): void {
+  const box = n.closest<HTMLElement>('.sb-panel');
+  let room = Infinity;
+  if (box) {
+    const foot = box.querySelector<HTMLElement>('.sbp-foot');
+    if (foot) box.style.scrollPaddingBottom = `${foot.offsetHeight + 10}px`;
+    const css = getComputedStyle(box);
+    room = box.clientHeight - (parseFloat(css.scrollPaddingTop) || 0) - (parseFloat(css.scrollPaddingBottom) || 0);
+  }
+  n.scrollIntoView({ block: n.offsetHeight > room ? 'start' : 'nearest' });
+}
+
+/**
+ * One Tab stop for a list of many buttons. The arrow keys, Home and End move between the buttons.
+ * Call the returned function after each draw. `prefer` finds the first stop.
+ */
+export function roving(root: HTMLElement, item: string): (prefer?: string) => void {
+  let at: string | undefined;
+  const items = () => [...root.querySelectorAll<HTMLButtonElement>(item)].filter((b) => !b.disabled);
+  const mark = (n: HTMLElement | undefined) => { for (const b of items()) b.tabIndex = b === n ? 0 : -1; at = n?.dataset.f; };
+  root.addEventListener('focusin', (e) => {
+    const n = (e.target as Element).closest<HTMLElement>(item);
+    if (n) mark(n);
+  });
+  root.addEventListener('keydown', (e) => {
+    const list = items(), i = list.indexOf(e.target as HTMLButtonElement);
+    if (i < 0 || e.ctrlKey || e.metaKey || e.altKey) return;
+    let to: HTMLElement | undefined;
+    if (e.key === 'ArrowRight') to = list[i + 1];
+    else if (e.key === 'ArrowLeft') to = list[i - 1];
+    else if (e.key === 'Home') to = list[0];
+    else if (e.key === 'End') to = list[list.length - 1];
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const down = e.key === 'ArrowDown', a = list[i].getBoundingClientRect();
+      const far = (b: HTMLElement) => { const r = b.getBoundingClientRect(); return { y: down ? r.top - a.top : a.top - r.top, x: Math.abs(r.left - a.left) }; };
+      to = list.map((b) => ({ b, ...far(b) })).filter((q) => q.y > 4).sort((p, q) => p.y - q.y || p.x - q.x)[0]?.b;
+    } else return;
+    e.preventDefault();
+    if (!to) return;
+    to.focus({ preventScroll: true });
+    reveal(to);
+  });
+  return (prefer) => {
+    const list = items();
+    mark(list.find((b) => b === document.activeElement) ?? list.find((b) => prefer && b.matches(prefer)) ?? list.find((b) => b.dataset.f === at) ?? list[0]);
   };
 }
 
@@ -135,7 +185,7 @@ export function createBrief(root: HTMLElement, dispatch: Dispatch): Panel {
           chapterLinks(p.chapters),
           h('div', { class: 'sbp-foot' },
             h('button', { type: 'button', class: 'btn main', onclick: () => dispatch({ type: 'phase', phase: p.shop ? 'shop' : 'place' }) },
-              p.shop ? `Go to the shop (${plural(toBuy, 'part')} to buy)` : onBoard.size ? 'Start the repair' : 'Place the parts')),
+              p.shop ? `Go to the shop (${plural(toBuy, 'part')} to buy)` : onBoard.size ? 'Start the repair' : 'Go to the board')),
         ];
       });
     },

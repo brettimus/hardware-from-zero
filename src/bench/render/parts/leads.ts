@@ -85,3 +85,13 @@ export function terminal(pkg: PackageId, partId: string, padAt: number, padLen: 
     default: return { w: CHIP.W, h: partId.startsWith('cap') ? CHIP.capacitor : partId.startsWith('led') ? CHIP.led : CHIP.resistor, face: CHIP.L / 2 + 0.01 - padAt };
   }
 }
+
+// ---------------------------------------------------------------- 9 V snap
+
+/**
+ * Centre of the cap of the 9 V battery snap, from the middle of the wire pads, in the frame of the wire part: `side` along
+ * the pads from pad 1 to pad 2, `out` away from the board, `up` above the board. The press studs point along +`side`.
+ * `face`: from the centre of the cap to the face with the studs. `seat`: from that face to the top of the battery.
+ * batteryPose() in ../loads.ts gives the pose of the battery from these numbers.
+ */
+export const SNAP_9V = { out: 29.5, side: 13, up: -6.35, face: 1.5, seat: 2.7 };

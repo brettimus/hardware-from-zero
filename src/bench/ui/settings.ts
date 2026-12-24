@@ -40,7 +40,7 @@ export function createSettings(root: HTMLElement, opts: SettingsOptions) {
   };
 
   const sound = toggle('Sound', 'Clicks, the sound of melting solder and the meter beep.', s.sound, (sound) => change({ sound }));
-  const heat = toggle('Live heat view', 'Shows the pad and lead temperatures while you solder. Later projects show them only after you solder.', s.heatView, (heatView) => change({ heatView }));
+  const heat = toggle('Live heat view', 'Shows the temperatures of the pad and the lead (the metal leg of the part) while you solder. Later projects show them only after you solder.', s.heatView, (heatView) => change({ heatView }));
   const slow = toggle('Slow time', 'The game runs at half speed. Your score does not change.', s.slow, (slow) => change({ slow }));
   const unlock = toggle('Unlock all projects', 'Open every project now.', opts.unlockAll, (on) => opts.onUnlockAll(on));
 

@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { JointState } from '../contract';
-import { electricalState, gradeJoint, type GradeContext } from './grade';
+import type { JointState, ToolId } from '../contract';
+import { electricalState, gradeJoint, type GradeContext, type JointRecord } from './grade';
 
 const joint = (o: Partial<JointState> = {}): JointState => ({
   id: 'R1.1', hasLead: true, padC: 25, leadC: 25, solder: 1.4, target: 1.4, phase: 'solid', flux: 0, wetPad: 0.97, wetLead: 0.96,
   burnt: 0, grain: 0, disturbed: false, damage: 0, lifted: false, trimmed: true, peakPadC: 280, peakLeadC: 275, ...o,
 });
 const ctx = (o: Partial<GradeContext> = {}): GradeContext => ({ alloy: 'sac305', tht: true, plane: false, needsTrim: true, damagedPart: null, bridgedTo: [], ...o });
-const grade = (j: Partial<JointState>, c: Partial<GradeContext> = {}) => gradeJoint(joint(j), ctx(c));
+const grade = (j: Partial<JointRecord>, c: Partial<GradeContext> = {}) => gradeJoint(joint(j), ctx(c));
 
 describe('gradeJoint', () => {
   it('gives a good joint no defect and a high score', () => {
@@ -27,7 +27,7 @@ describe('gradeJoint', () => {
     // Flux does not survive the freeze (review finding 12).
     expect(r.fix).toBe('Add flux first. Then rest the tip where the pad and the lead meet, and heat both together. Add wire only if the joint needs more solder. It holds 100% of the amount that it needs.');
     expect(grade({ wetLead: 0, peakLeadC: 160, phase: 'liquid' }).fix).toBe('Rest the tip where the pad and the lead meet.');
-    expect(grade({ wetLead: 0, peakLeadC: 160 }, { alloy: 'sn63', tht: false }).cause).toBe('The terminal reached 160 °C. This solder melts at 183 °C.');
+    expect(grade({ wetLead: 0, peakLeadC: 160 }, { alloy: 'sn63', tht: false }).cause).toBe('The lead reached 160 °C. This solder melts at 183 °C.');
   });
 
   it('does not blame the temperature when the lead was hot enough', () => {
@@ -64,7 +64,8 @@ describe('gradeJoint', () => {
       expect(r.score).toBeGreaterThanOrEqual(lo);
       expect(r.score).toBeLessThanOrEqual(hi);
       expect(r.cause).toMatch(/\.$/);
-      expect(r.fix).toMatch(/\.$/);
+      if (r.grade === 'good') expect(r.fix).toBe('');
+      else expect(r.fix).toMatch(/\.$/);
     }
   });
 
@@ -72,6 +73,56 @@ describe('gradeJoint', () => {
     const r = grade({ hasLead: false, wetLead: 0 });
     expect(r).toMatchObject({ grade: 'usable', electrical: 'open' });
     expect(r.cause).toContain('no part here');
+  });
+});
+
+describe('advice that fits the project', () => {
+  const practice = { tools: ['solder', 'meter'] as ToolId[], freeRetry: true };
+  const all = { tools: ['solder', 'flux', 'braid', 'cutters', 'meter'] as ToolId[], freeRetry: false };
+  const bad: [string, Partial<JointRecord>, Partial<GradeContext>][] = [
+    ['lifted-pad', { lifted: true }, {}], ['part-damaged', {}, { damagedPart: 'J1' }], ['bridge', {}, { bridgedTo: ['J1 pad 4'] }],
+    ['no-solder', { solder: 0, contactS: 3 }, {}], ['cold-pad', { wetPad: 0, peakPadC: 90 }, {}], ['cold-pad', { wetPad: 0.1 }, { plane: true }],
+    ['cold-lead', { wetLead: 0, peakLeadC: 90 }, {}], ['cold-lead', { hasLead: false }, {}], ['cold-lead', { wetLead: 0.1, tipFed: 1.4 }, {}],
+    ['disturbed', { disturbed: true }, {}], ['disturbed', { grain: 0.8, lateFed: 0.5 }, {}], ['starved', { solder: 0.6 }, {}], ['excess', { solder: 3 }, {}],
+    ['burnt', { burnt: 0.8 }, {}], ['burnt', { damage: 0.8 }, {}], ['burnt', { grain: 0.8 }, {}], ['burnt', { grain: 0.8, tipFed: 1.4 }, {}],
+  ];
+
+  it('with a free retry says to try again, and names no tool that the project does not have', () => {
+    for (const [defect, j, c] of bad) for (const smallBridge of [false, true]) {
+      const r = grade(j, { ...c, smallBridge, help: practice });
+      expect(r.defect).toBe(defect);
+      expect(r.fix, defect).toContain('"Try again" on this joint');
+      expect(r.fix, defect).not.toMatch(/braid|flux|cutters/i);
+    }
+    expect(grade({ trimmed: false }, { help: practice }).fix).not.toMatch(/cut/i);
+    expect(grade({ solder: 0 }, { help: practice }).fix, 'a pad that nobody touched').not.toContain('Try again');
+  });
+
+  it('without a free retry never mentions it, and without tools names none', () => {
+    for (const [defect, j, c] of bad) {
+      expect(grade(j, { ...c, help: all }).fix, defect).not.toContain('Try again');
+      const r = grade(j, { ...c, help: { tools: ['solder'], freeRetry: false } });
+      expect(r.fix.replace('for its flux', ''), defect).not.toMatch(/braid|add flux|cutters/i);
+    }
+  });
+
+  it('says to lift braid and iron together', () => {
+    for (const [j, c] of [[{}, { bridgedTo: ['J1 pad 4'] }], [{}, { bridgedTo: ['J1 pad 4'], smallBridge: true }], [{ solder: 3 }, {}], [{ hasLead: false }, {}]] as const) {
+      expect(grade(j, { ...c, bridgedTo: 'bridgedTo' in c ? [...c.bridgedTo] : [], help: all }).fix).toContain('lift the braid and the iron together while the solder is liquid');
+    }
+  });
+
+  it('offers flux and a clean tip first for a small bridge', () => {
+    expect(grade({}, { bridgedTo: ['M1 pad 4'], label: 'M1 pad 3', smallBridge: true, help: all }).fix).toMatch(/^Add flux to M1 pad 3, and rest a clean tinned tip on it for about 2 seconds\. If the bridge stays, lay braid/);
+  });
+
+  it('states what lifted a pad, and that it stays lifted', () => {
+    const j = { lifted: true, liftedS: 9.8, liftedPadC: 431, contactS: 14, maxPadC: 440 };
+    const r = grade(j, { help: all });
+    expect(r.cause).toBe('Too much heat lifted this pad off the board. The iron heated this joint for 10 seconds in total, and the pad reached 431 °C.');
+    expect(r.fix).toContain('cannot be repaired in this game');
+    expect(r.fix).toContain('a small wire from the lead to the copper trace');
+    expect(grade(j, { help: practice }).fix).toContain('to get a new pad');
   });
 });
 

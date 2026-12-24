@@ -3,6 +3,7 @@
  * showed (true) or broke (false). A habit that did not come up stays undefined.
  */
 import type { BoardDef, Habits } from '../contract';
+import { needsTrim } from '../sim/world';
 
 /** Time that the wire can melt on the tip before the habit "feed the joint" is broken, s. */
 export const TIP_FEED_LIMIT_S = 0.3;
@@ -49,6 +50,8 @@ export function createHabits(board: BoardDef): HabitTracker {
   const habits: Habits = {};
   const nets = [...new Set(board.pads.map((p) => p.net))];
   const hasPair = nets.some((a) => nets.some((b) => isSupplyPair(a, b)));
+  /** A surface-mount part or a stiff pin has no long lead, so the habit cannot come up there. */
+  const canTrim = board.slots.some((s) => s.mount === 'solder' && needsTrim(s.package));
   const touched = new Set<string>();
   let touchedBoth = 0;
   /** No joint yet, or the tip became dirty after the last joint. Care of the tip counts then. */
@@ -101,6 +104,7 @@ export function createHabits(board: BoardDef): HabitTracker {
       if (hasPair && !checked) habits.checkedShorts = false;
     },
     leads(untrimmed, cut) {
+      if (!canTrim) return;
       if (untrimmed > 0) habits.trimmedLeads = false;
       else if (cut > 0) habits.trimmedLeads = true;
     },

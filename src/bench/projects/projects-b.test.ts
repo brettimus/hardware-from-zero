@@ -223,6 +223,9 @@ describe('project 4: fan switch', () => {
     expect(p.board.pads.filter((x) => x.plane).map((x) => x.id).sort()).toEqual(['J1.2', 'J3.2', 'Q1.3', 'R2.2']);
     expect(p.board.solderSide).toBe('bottom');
   });
+  it('says that the logic-level MOSFET is only partly on at 3.3 V', () => {
+    expect(go().summary).toMatch(/specifies its on-resistance at 4 V.*only partly on.*0\.15 A fan.*simplified rule.*specified at 2\.5 V/);
+  });
   it('a MOSFET that is not logic level only just moves the fan', () => {
     const r = go({ parts: { Q1: 'mos-irf540n-to220' } });
     broken(r, /IRF540N.*10 V.*3\.3 V/);
@@ -239,6 +242,10 @@ describe('project 4: fan switch', () => {
   });
   it('a reversed small diode smokes', () => {
     expect(out(go({ flip: ['D1'], parts: { D1: 'dio-1n4148-axial' } }), 'smoke')?.ref).toBe('D1');
+    // After that it is open, and the cause names both faults.
+    const r = go({ flip: ['D1'], parts: { D1: 'dio-1n4148-axial' }, damaged: ['D1'] });
+    broken(r, /D1 is damaged.*new part of the same kind.*wrong way round/);
+    expect(out(r, 'smoke')).toBeUndefined();
   });
   it('a missing diode gives a voltage peak', () => broken(go({ parts: { D1: null } }), /D1 is missing/));
   it('the small diode works with a note', () => {
@@ -277,7 +284,7 @@ describe('project 4: fan switch', () => {
   });
   it('bridges at S1 load the 3.3 V supply', () => {
     const high = go({ bridges: [['S1.1', 'S1.2']] });
-    broken(high, /middle pin of S1/);
+    broken(high, /middle lead of S1/);
     expect([text(high, 'S1 at OFF')?.ok, text(high, 'S1 between its positions')?.ok]).toEqual([true, false]);
     broken(go({ bridges: [['S1.2', 'S1.3']] }), /signal to ground/);
   });
@@ -362,6 +369,15 @@ describe('project 6: temperature sensor', () => {
     broken(go({ open: ['U2.2'] }), /U2 pad 2 does not conduct/);
     broken(go({ flip: ['U2'] }), /U2 is the wrong way round/);
   });
+  it('a burnt LED and a destroyed regulator stay broken until a new part comes', () => {
+    const r = go({ bridges: [['R3.1', 'R3.2']] });
+    broken(r, /new LED of the same kind/);
+    expect(out(r, 'led')).toMatchObject({ on: false, burnt: true });
+    broken(go({ bridges: [['R3.1', 'R3.2']], damaged: ['D1'] }), /D1 is damaged.*First remove the solder/);
+    const u = go({ damaged: ['U1'], flip: ['U1'] });
+    broken(u, /U1 is damaged.*wrong way round/);
+    expect(out(u, 'smoke')).toBeUndefined();
+  });
   it('two separate faults give two symptoms', () => expect(go({ flip: ['D1'], parts: { R1: null } }).symptoms).toHaveLength(2));
 });
 
@@ -372,15 +388,26 @@ describe('project 7: ring', () => {
     const r = go();
     expect(r.works).toBe(true);
     expect(text(r, '3.3 V rail')?.value).toBe('3.3 V');
-    expect(text(r, 'Charge current')).toMatchObject({ value: '30 mA', ok: true });
+    expect(text(r, 'Charge current setting')).toMatchObject({ value: '30 mA, safe for this cell', ok: true });
     expect(text(r, 'I2C address of the pulse sensor')?.value).toBe('0x57 found');
     expect(out(r, 'radio')).toMatchObject({ advertising: true, name: 'ring-dev' });
     const wave = out(r, 'wave')!;
     expect(wave.ok).toBe(true);
     expect(wave.bpm).toBeGreaterThanOrEqual(60);
     expect(wave.bpm).toBeLessThanOrEqual(80);
+    expect(r.outputs.map((o) => o.ref)).toEqual(['U1', 'J1', 'U2', 'M1', 'S1', 'S1']);
     expect(r.summary).toMatch(/plugs into J1 last/);
     expect(r.summary).toMatch(/Never solder a battery/);
+  });
+  it('the parts list and the schematic give the rule for the charge resistor', () => {
+    expect(p.board.slots.find((s) => s.ref === 'R1')!.want).toMatch(/mA = 1000 \/ R1 in kΩ.*20 mA to 40 mA.*more than 40 mA is not safe/);
+    expect(p.schematic).toMatch(/mA = 1000 \/ kΩ/);
+  });
+  it('the reference of the battery connector is nearer to its own pads than to other parts', () => {
+    const at = p.board.silk.find((s) => s.kind === 'text' && s.text === 'J1' && s.side === 'top') as { x: number; z: number };
+    const near = (ref: string) => Math.min(...p.board.pads.filter((q) => q.slot === ref)
+      .map((q) => Math.hypot(Math.max(0, Math.abs(q.x - at.x) - q.w / 2), Math.max(0, Math.abs(q.z - at.z) - q.h / 2))));
+    for (const s of p.board.slots) if (s.ref !== 'J1') expect(near(s.ref), s.ref).toBeGreaterThan(near('J1') - 0.2);
   });
   it('the board and the story say that a real ring is smaller', () => {
     const silk = p.board.silk.map((s) => (s.kind === 'text' ? s.text : '')).join(' ');
@@ -392,13 +419,13 @@ describe('project 7: ring', () => {
     const r = go({ parts: { R1: 'res-2k-0805' } });
     broken(r, /asks for 500 mA/);
     expect(seen(r)).toMatch(/more than ten times its limit of 40 mA\. Do not connect the battery/);
-    expect(text(r, 'Charge current')).toMatchObject({ value: '500 mA', ok: false });
+    expect(text(r, 'Charge current setting')).toMatchObject({ value: '500 mA (limit of this cell: 40 mA)', ok: false });
     expect(out(r, 'radio')?.advertising).toBe(true);
   });
-  it.each([['res-27k-0805', '37 mA'], ['res-33k-0805', '30 mA'], ['res-47k-0805', '21 mA']])('%s is a safe value: %s', (id, value) => {
+  it.each([['res-27k-0805', '37 mA, safe for this cell'], ['res-33k-0805', '30 mA, safe for this cell'], ['res-47k-0805', '21 mA, safe for this cell']])('%s is a safe value: %s', (id, value) => {
     const r = go({ parts: { R1: id } });
     expect(r.works).toBe(true);
-    expect(text(r, 'Charge current')?.value).toBe(value);
+    expect(text(r, 'Charge current setting')?.value).toBe(value);
   });
   it('10 kΩ is still too much current', () => {
     const r = go({ parts: { R1: 'res-10k-0805' } });
@@ -408,7 +435,7 @@ describe('project 7: ring', () => {
   it('100 kΩ works but charges slowly', () => {
     const r = go({ parts: { R1: 'res-100k-0805' } });
     expect(r.works).toBe(true);
-    expect(text(r, 'Charge current')?.value).toBe('10 mA');
+    expect(text(r, 'Charge current setting')?.value).toBe('10 mA, safe for this cell');
     expect(r.summary).toMatch(/slow.*more than 4 hours/);
   });
   it('an open PROG resistor switches the charger off, and the board is dead', () => {

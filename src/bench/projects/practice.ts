@@ -27,7 +27,7 @@ function makeBoard() {
   return b.build();
 }
 
-const drawing = schematic('Pin header J1. Each of its 6 pins connects to one test point.', 260, 170,
+const drawing = schematic('Pin header J1. Each of its 6 leads connects to one test point.', 260, 170,
   box(50, 18, 46, 138),
   ...NETS.flatMap((net, i) => {
     const y = 34 + i * 21;
@@ -37,7 +37,7 @@ const drawing = schematic('Pin header J1. Each of its 6 pins connects to one tes
 
 const PINS: PinRef[] = NETS.map((_, i) => ['J1', i + 1]);
 
-/** A small tester on the header sends 1 mA through each pin and looks for pins that are joined. */
+/** A small tester on the header sends 1 mA through each lead and looks for leads that are joined. */
 export function evaluatePractice(ctx: CircuitCtx): BenchResult {
   return withWeak(ctx, run(ctx), PINS);
 }
@@ -45,12 +45,12 @@ export function evaluatePractice(ctx: CircuitCtx): BenchResult {
 function run(ctx: CircuitCtx): TestResult {
   const { ok, fail } = results(ctx);
   const report = (n: number, shorts: string[]): OutputState[] => [
-    { kind: 'text', ref: 'J1', label: 'Pins that conduct', value: `${n} of 6`, ok: n === 6 },
-    { kind: 'text', ref: 'J1', label: 'Pins joined by solder', value: shorts.length ? shorts.join(', ') : 'none', ok: shorts.length === 0 },
+    { kind: 'text', ref: 'J1', label: 'Leads that conduct', value: `${n} of 6`, ok: n === 6 },
+    { kind: 'text', ref: 'J1', label: 'Leads joined by solder', value: shorts.length ? shorts.join(', ') : 'none', ok: shorts.length === 0 },
   ];
   const header = ctx.part('J1');
   if (!header) {
-    return fail([{ text: 'The tester finds no pins.', area: 'Look at J1.', cause: 'The pin header is not on the board. Place it and solder it.', refs: ['J1'] }], report(0, []), 0);
+    return fail([{ text: 'The tester finds no leads.', area: 'Look at J1.', cause: 'The pin header is not on the board. Place it and solder it.', refs: ['J1'] }], report(0, []), 0);
   }
   // The header has no direction, so count by pad and not by pin.
   const pinAt = (pad: number) => (header.flipped ? 7 - pad : pad);
@@ -66,60 +66,61 @@ function run(ctx: CircuitCtx): TestResult {
 
   if (short) {
     symptoms.push({
-      text: 'The supply is at its current limit.', area: 'Look between pin 1 (VCC) and pin 2 (GND).',
-      cause: 'Solder joins VCC to GND. This is a short circuit. Remove the solder from both joints and make them again.', refs: ['J1'],
+      text: 'The supply is at its current limit.', area: 'Look between lead 1 (VCC) and lead 2 (GND).',
+      cause: 'Solder joins VCC to GND. This is a short circuit. Press Retry this joint for both joints, and use less solder wire.', refs: ['J1'],
     });
   } else if (joined.length) {
     const [a, b] = joined[0];
     symptoms.push({
-      text: 'The tester finds two pins that are joined.', area: `Look between pins ${a} and ${b}.`,
-      cause: `Solder joins ${NETS[a - 1]} to ${NETS[b - 1]}. This is a bridge. Remove the solder from both joints and use less wire.`, refs: ['J1'],
+      text: 'The tester finds two leads that are joined.', area: `Look between leads ${a} and ${b}.`,
+      cause: `Solder joins ${NETS[a - 1]} to ${NETS[b - 1]}. This is a bridge. Press Retry this joint for both joints, and use less solder wire.`, refs: ['J1'],
     });
   }
   if (open.length) {
     const many = open.length > 1;
     symptoms.push({
-      text: `${many ? `${open.length} pins do` : 'One pin does'} not conduct.`, area: `Measure from each pin to its test point. Look at pin${many ? 's' : ''} ${open.join(', ')}.`,
-      cause: `The solder does not bond to both the pad and the pin at ${open.map((k) => `J1 pad ${k}`).join(', ')}. Heat both together, and then add solder.`, refs: ['J1'],
+      text: `${many ? `${open.length} leads do` : 'One lead does'} not conduct.`, area: `Measure from each lead to its test point. Look at lead${many ? 's' : ''} ${open.join(', ')}.`,
+      cause: `The solder does not bond to both the pad and the lead at ${open.map((k) => `J1 pad ${k}`).join(', ')}. Press Retry this joint, heat the pad and the lead together, and then feed the solder wire.`, refs: ['J1'],
     });
   }
   const powered = !open.includes(1) && !open.includes(2);
   const ma = short && powered ? Infinity : powered ? 6 - open.length : 0;
   if (symptoms.length) return fail(symptoms, outputs, ma);
-  return ok('All 6 pins conduct, and no two pins are joined.', outputs, ma);
+  return ok('All 6 leads conduct, and no two leads are joined.', outputs, ma);
 }
 
 export const practiceProject: ProjectDef = {
   id: 'practice', n: 1, title: 'Six practice joints',
-  tagline: 'Solder a pin header with 6 pins. You can try each joint again.',
+  tagline: 'Solder a pin header with 6 leads. You can try each joint again.',
   lessons: [
-    'Heat the pad and the pin together, and then add solder.',
+    'Heat the pad and the lead (the metal leg of a part) together, and then add solder.',
     'Touch the solder wire to the joint, not to the iron.',
-    'Keep the tip of the iron clean and covered with solder.',
+    'Keep the tip (the end of the iron) clean and covered with solder.',
   ],
-  story: 'This is a practice board. The header and the solder are supplied. The panel shows the temperature of the pad and of the pin while you work.',
+  story: 'This is a practice board. The pin header and the solder wire are supplied. The pins of the header are its leads. The panel shows the temperature of the pad and of the lead while you work. '
+    + 'The iron starts with a conical tip, because many irons come with a fine conical tip. The chapter about your bench recommends a chisel tip, and project 4 shows why. You can use both tips in every project.',
   chapters: [{ slug: 'bench-and-safety', label: 'Your bench and safety' }],
   board: makeBoard(), alloy: 'sac305',
   supply: { volts: 3.3, limitMa: 50, label: '3.3 V bench supply with a pin tester' },
   schematic: drawing, shop: null,
-  tools: ['solder', 'meter'], tips: ['conical'],
+  tools: ['solder', 'meter'], tips: ['conical', 'chisel'],
   help: { heatView: 'live', freeRetry: true },
   coach: [
     { id: 'practice-placed', when: 'placed-all', text: 'The header is in place. Turn the board over to reach the joints.' },
-    { id: 'practice-flipped', when: 'flipped', text: 'This is the solder side. Each pin comes through a ring of copper, which is called a pad.' },
-    { id: 'practice-start', when: 'start-solder', text: 'Rest the tip where the pad and the pin meet. The tip must touch both.' },
+    { id: 'practice-flipped', when: 'flipped', text: 'This is the solder side. Each lead (the metal leg of a part) comes through a ring of copper, which is called a pad.' },
+    { id: 'practice-start', when: 'start-solder', text: 'Rest the tip where the pad and the lead meet. The tip must touch both.' },
     { id: 'practice-contact', when: 'first-contact', text: 'Keep the iron still. Watch the two temperatures. This solder melts at 217 °C.' },
-    { id: 'practice-hot', when: 'both-hot', text: 'The pad and the pin are hot enough. Push the wire into the joint, next to the tip.' },
+    { id: 'practice-hot', when: 'both-hot', text: 'The pad and the lead are hot enough. Push the solder wire into the joint, next to the tip.' },
     { id: 'practice-feed', when: 'first-feed', text: 'Feed for about 1 second. Stop when the solder covers the pad.' },
-    { id: 'practice-tip', when: 'fed-tip', text: 'The solder melted on the tip. Its flux, which helps solder to bond, burns off there. Touch the wire to the pad and the pin.' },
+    { id: 'practice-tip', when: 'fed-tip', text: 'The solder melted on the tip. Its flux, which helps solder to bond, burns off there. Touch the wire to the pad and the lead.' },
     { id: 'practice-lift', when: 'first-lift', text: 'Keep the board still until the solder is solid. This takes 1 to 3 seconds.' },
-    { id: 'practice-freeze', when: 'first-freeze', text: 'The solder is solid. A good joint has smooth sides that rise from the pad to the pin.' },
-    { id: 'practice-bad', when: 'first-bad-joint', text: 'This joint is not good yet. Read the cause, remove the solder and try again.' },
+    { id: 'practice-freeze', when: 'first-freeze', text: 'The solder is solid. A good joint has smooth sides that rise from the pad to the lead.' },
+    { id: 'practice-bad', when: 'first-bad-joint', text: 'This joint is not good yet. Press Inspect joints and read the cause. Then press Retry this joint.' },
     { id: 'practice-dirty', when: 'tip-dirty', text: 'The tip is dark with oxide and passes little heat. Wipe it, and then melt a little solder on it. This is called tinning.' },
     { id: 'practice-inspect', when: 'first-inspect', text: 'Select a joint to see its temperatures and its grade. Judge the shape, not the shine.' },
-    { id: 'practice-before', when: 'before-power', text: 'Measure from VCC to GND first. The meter must not beep.' },
-    { id: 'practice-fail', when: 'power-fail', text: 'Switch the power off. The tester names the pins to look at.' },
-    { id: 'practice-ok', when: 'power-ok', text: 'Every pin conducts. Tap the board to find joints that are weak.' },
+    { id: 'practice-before', when: 'before-power', text: 'Measure from VCC to GND first. The meter must not beep on this board.' },
+    { id: 'practice-fail', when: 'power-fail', text: 'Switch the power off. The tester names the leads to look at.' },
+    { id: 'practice-ok', when: 'power-ok', text: 'Every lead conducts. Tap the board to find joints that are weak.' },
   ],
   evaluate: evaluatePractice,
 };

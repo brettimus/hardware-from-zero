@@ -5,10 +5,10 @@ import {
 } from 'three';
 import { Mesh, type Material, type WebGLRenderTarget } from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import type { Pt, Side } from '../contract';
+import type { BoardDef, Pt, Side } from '../contract';
 import type { Stage, StageOpts, ViewId } from './api';
 import { BOARD_CLEARANCE, createProps } from './benchProps';
-import { CameraRig, NEAR_ANGLES, framePose } from './camera';
+import { CameraRig, NEAR_ANGLES, bestAngle, framePose } from './camera';
 import { createMats } from './materials';
 
 const FLIP_S = 0.5;
@@ -135,11 +135,19 @@ export async function createStage(opts: StageOpts): Promise<Stage> {
   const AROUND = Array.from({ length: 8 }, (_, i) => [0.8 * Math.cos((i * Math.PI) / 4), 0.8 * Math.sin((i * Math.PI) / 4)]);
   /**
    * Choose the camera angles of a near view: the first ones from which the parts do not hide the focus.
+   * A focus that is not on a joint uses rays against the part models.
    * The test uses the final side of the board, so it also works at the start of a flip.
    */
   const findAngles = () => {
     angles = undefined;
     if (view !== 'close' && view !== 'inspect') return;
+    // A joint on the solder side: the board data gives the answer. buildBoard() stores the data on its group.
+    const board = boardRoot.children.find((g) => g.name === 'board')?.userData.board as BoardDef | undefined;
+    if (board && side === board.solderSide) {
+      let near: string | null = null, d0 = 1.8;
+      for (const p of board.pads) { const d = Math.hypot(p.x - focus.x, p.z - focus.z); if (d < d0) { d0 = d; near = p.id; } }
+      if (near) { angles = bestAngle(board, near, view); return; }
+    }
     const bodies: Mesh[] = [];
     for (const g of boardRoot.children) if (g.visible && g.name.startsWith('part-')) g.traverse((o) => {
       const m = o as Mesh;
@@ -247,10 +255,12 @@ export async function createStage(opts: StageOpts): Promise<Stage> {
       reframe(false);
       invalidate();
     },
-    setView(next, at, immediate = false) {
+    /** `keepSide`: the camera keeps its angles, for a view that moves with the pointer. */
+    setView(next: ViewId, at?: Pt | null, immediate = false, keepSide = false) {
+      const keep = keepSide && next === view;
       view = next;
       if (at !== undefined) focus = at ? { x: at.x, z: at.z } : { x: 0, z: 0 };
-      findAngles();
+      if (!keep) findAngles();
       reframe(immediate);
     },
     setSide(next, immediate = false) {

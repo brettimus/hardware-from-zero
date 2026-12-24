@@ -178,7 +178,7 @@ describe('practice', () => {
   it('works in both directions of the header', () => {
     expect(test(p).works).toBe(true);
     const r = test(p, { flip: ['J1'], open: ['J1.2'] });
-    expect(broken(r).symptoms[0].area).toContain('pin 2');
+    expect(broken(r).symptoms[0].area).toContain('lead 2');
   });
   it('names the open pins', () => {
     const r = broken(test(p, { open: ['J1.3', 'J1.5'] }));
@@ -212,10 +212,17 @@ describe('light', () => {
     expect(led(r)).toMatchObject({ on: false });
     expect(r.symptoms[0].cause).toContain('wrong way round');
   });
-  it('burns the LED with 22 Ω', () => {
+  it('is too bright with 22 Ω, and the LED still works', () => {
     const r = broken(test(p, { parts: { R1: 'res-22r-axial' } }));
-    expect(led(r)).toMatchObject({ on: false, burnt: true });
-    expect(r.symptoms[0].cause).toContain('22 Ω');
+    expect(led(r)).toEqual({ kind: 'led', ref: 'D1', on: true, brightness: 1 });
+    expect(r.symptoms[0]).toMatchObject({ text: 'The LED is too bright.', refs: ['R1'], cause: expect.stringMatching(/22 Ω, so about 45 mA.*20 mA all the time.*ages fast.*Fit 220 Ω/) });
+    expect(r.supply).toMatchObject({ ma: 45.5, limited: false });
+  });
+  it('names both faults when the bridge that burnt the LED is still there', () => {
+    const r = broken(test(p, { bridges: [['R1.1', 'R1.2']], damaged: ['D1'] }));
+    expect(led(r)).toEqual({ kind: 'led', ref: 'D1', on: false, brightness: 0 });
+    expect(r.symptoms[0].cause).toMatch(/new LED of the same kind.*First remove the solder.*R1/);
+    expect(broken(test(p, { damaged: ['D1'], flip: ['D1'] })).symptoms[0].cause).toMatch(/new LED.*turn it/);
   });
   it('is too dim with 22 kΩ, and dim but visible with 1 kΩ', () => {
     const r = broken(test(p, { parts: { R1: 'res-22k-axial' } }));
@@ -248,7 +255,11 @@ describe('light', () => {
     expect(broken(test(p, { bridges: [['BT1.1', 'BT1.2']] })).supply.limited).toBe(true);
   });
   it('burns the LED when a bridge goes past the resistor', () => {
-    expect(led(broken(test(p, { bridges: [['R1.1', 'R1.2']] })))).toMatchObject({ burnt: true });
+    const r = broken(test(p, { bridges: [['R1.1', 'R1.2']] }));
+    expect(led(r)).toMatchObject({ on: false, burnt: true });
+    expect(r.symptoms[0].cause).toContain('fit a new LED of the same kind');
+    // A burnt LED is open, so no current flows after the flash.
+    expect(r.supply).toMatchObject({ ma: 0, limited: false });
   });
   it('stays dark with a reversed holder, a missing part or a damaged LED', () => {
     expect(broken(test(p, { flip: ['BT1'] })).symptoms[0].refs).toEqual(['BT1']);
@@ -316,8 +327,30 @@ describe('blinker', () => {
     expect(both.symptoms.map((s) => s.refs[0])).toEqual(['C1', 'D1']);
     expect(led(both)).toMatchObject({ on: false });
   });
-  it('burns the LED with 100 Ω at R3 and is too dim with 68 kΩ', () => {
-    expect(led(broken(test(p, { parts: { R3: 'res-100r-axial' } })))).toMatchObject({ burnt: true, on: false });
+  it('has a failed capacitor that is open and makes no more smoke, and says which one to fit', () => {
+    for (const [c, cause] of [
+      [{ damaged: ['C1'] }, /bulged.*same kind\.$/],
+      [{ damaged: ['C1'], flip: ['C1'] }, /same kind\. Turn it/],
+      [{ damaged: ['C1'], parts: { C1: 'cap-10u-radial-6v3' } }, /higher voltage rating/],
+    ] as [Change, RegExp][]) {
+      const r = broken(test(p, c));
+      expect(smoke(r)).toBeUndefined();
+      expect(r.symptoms[0]).toMatchObject({ refs: ['C1'], text: expect.stringContaining('blinks too fast to see'), cause: expect.stringMatching(cause) });
+      expect(hz(r)).toBeUndefined();
+    }
+  });
+  it('stays dark with a damaged IC or a damaged LED', () => {
+    expect(broken(test(p, { damaged: ['U1'] })).symptoms[0].cause).toMatch(/new IC of the same kind/);
+    expect(broken(test(p, { damaged: ['D1'] })).symptoms[0].cause).toMatch(/new LED of the same kind/);
+  });
+  it('asks for the IC when only the socket is there', () => {
+    expect(broken(test(p, { parts: { U1: null } })).symptoms[0].cause).toMatch(/U1 is not in its socket.*push it in/);
+  });
+  it('is too bright with 100 Ω at R3, burns with 22 Ω, and is too dim with 68 kΩ', () => {
+    const bright = broken(test(p, { parts: { R3: 'res-100r-axial', C1: 'cap-1u-radial' } }));
+    expect(led(bright)).toMatchObject({ on: true });
+    expect(bright.symptoms.map((s) => s.refs)).toEqual([['R3'], ['C1']]);
+    expect(led(broken(test(p, { parts: { R3: 'res-22r-axial' } })))).toMatchObject({ burnt: true, on: false });
     expect(broken(test(p, { parts: { R3: 'res-68k-axial' } })).symptoms[0].text).toContain('dim');
   });
   it.each([
