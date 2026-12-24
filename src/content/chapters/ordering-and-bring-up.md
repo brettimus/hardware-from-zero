@@ -200,6 +200,12 @@ The peak is above the melting point because every joint must melt, including the
 
 </div>
 
+<div class="note try">
+
+**Practise on small pads.** In the Solder Bench project [Temperature sensor board](/bench?level=sensor) you solder surface-mount parts with an iron, not with a hot plate. You practise flux, small amounts of solder, and a check for shorts before you connect the power.
+
+</div>
+
 ## Bring up the board in eight steps
 
 A fault can destroy a new board in seconds. The order of these steps limits the damage. You first look for faults that need no power. Then you apply power that is too weak to do much damage. You run code only when the power is correct.
@@ -277,6 +283,12 @@ A low limit can also look like a fault. A radio needs more than 100 mA in short 
 Suppose that you load the complete firmware and nothing happens. The cause can be the power, the chip, the bus, a sensor or your code. If the LED program worked and the I2C scan finds no device, the search area is small: the bus wires, the pull-up resistors, and the power to that sensor.
 
 Your board must allow these tests. Add a test point on each rail and a removable link after the regulator, as the [PCB design](/learn/pcb-design) chapter describes.
+
+<div class="note try">
+
+**Practise a bring-up in stages.** In the Solder Bench project [Ring development board](/bench?level=ring) you solder a radio module, a charger and a sensor board. The test shows the supply first, then the radio, then the sensor, so you can find the first stage that fails. The battery stays disconnected.
+
+</div>
 
 ## Expect a revision 2
 

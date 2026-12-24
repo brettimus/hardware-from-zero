@@ -108,6 +108,12 @@ Try the calculator below. First, confirm the result above. Then change the suppl
 
 If the current comes from a microcontroller pin, the pin also has limits. Many loads, such as motors, need more current than a pin can supply. The chapter on [pins](/learn/digital-and-analog-pins) covers this. The chapter on [MOSFETs](/learn/capacitors-diodes-mosfets) shows how a pin can control a larger load.
 
+<div class="note try">
+
+**Use the calculation on a board.** In the Solder Bench project [Coin cell light](/bench?level=light) you work out the resistor for a red LED on a 3 V cell. Then you find it in a shop by its colour bands, solder it, and see if the LED lights.
+
+</div>
+
 ## Why an LED needs the resistor
 
 A resistor has a straight-line relation between voltage and current. Double the voltage and you get double the current. An LED does not behave like this. Below its forward voltage, almost no current flows. Near the forward voltage, the current rises very steeply. A change of 0.1 V can change the current several times over.

@@ -3,10 +3,11 @@ import Base from '../layouts/Base.astro';
 import { plan, chapter, chapters } from '../data';
 import widgets from '../data/widgets.json';
 
-// The plan text names chapters and interactives by id. Show their titles as links.
+// The plan text names chapters, interactives and the game by id. Show their titles as links.
 const links = new Map([
   ...chapters.map((c) => [c.slug, { href: `/learn/${c.slug}`, title: c.title }] as const),
   ...widgets.map((w) => [w.id, { href: `/lab#${w.id}`, title: w.title }] as const),
+  ['solder-bench', { href: '/bench', title: 'Solder Bench' }],
 ]);
 const ids = new RegExp(`(?<![\\w-])(${[...links.keys()].sort((a, b) => b.length - a.length).join('|')})(?![\\w-])`);
 const parts = (text: string) => text.replace(/ widgets?\b/g, '').split(ids).map((s) => links.get(s) ?? s);

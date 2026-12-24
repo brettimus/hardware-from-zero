@@ -2,17 +2,43 @@
 import Base from '../layouts/Base.astro';
 import widgets from '../data/widgets.json';
 import { chapters } from '../data';
+import { PROJECTS } from '../bench/projects';
 ---
 <Base title="Interactives">
   <div class="wrap" style="max-width: 56rem">
     <div class="intro">
       <h1>Interactives</h1>
-      <p>Change a value and watch what happens. Each one comes from a chapter.</p>
+      <p>Change a value and watch what happens. The game has its own page, and each of the others comes from a chapter.</p>
     </div>
+    <section class="game" id="solder-bench" aria-labelledby="game-title">
+      <header>
+        <h2 id="game-title">Solder Bench</h2>
+        <p>A 3D soldering game. It is the largest interactive on this site, and it has its own page.</p>
+      </header>
+      <div class="body">
+        <p>You hold a soldering iron in one hand and solder wire in the other. The game calculates the heat in the pad and in the part, so the joint shows what you did. You then test the board with a meter and a power supply.</p>
+        <ol>
+          {PROJECTS.map((p) => <li><a href={`/bench?level=${p.id}`}>{p.title}</a><span>{p.tagline}</span></li>)}
+        </ol>
+        <a class="btn main" href="/bench">Open Solder Bench</a>
+      </div>
+    </section>
     {widgets.map((w) => {
       const from = chapters.find((c) => c.widgets.includes(w.id));
       return <Fragment><hw-widget name={w.id} id={w.id}></hw-widget>{from && <p class="small soft">From <a href={`/learn/${from.slug}`}>{from.title}</a></p>}</Fragment>;
     })}
   </div>
 </Base>
+<style>
+  .game { border: 2px solid var(--ink); border-radius: 6px; margin-bottom: 2.6rem; }
+  header { background: var(--pink); padding: 1.3rem 1.4rem 1.1rem; border-bottom: 2px solid var(--ink); border-radius: 4px 4px 0 0; }
+  header h2 { font-size: 2rem; }
+  header p { margin-top: 0.4rem; }
+  .body { padding: 1.4rem; }
+  .body > p { max-width: 65ch; }
+  ol { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1rem 2.4rem; margin: 1.4rem 0 1.6rem; padding-left: 1.5rem; }
+  li::marker { font-family: var(--display); font-weight: 720; }
+  li a { font-weight: 650; }
+  li span { display: block; color: var(--soft); font-size: 0.97rem; line-height: 1.45; }
+</style>
 <script>import '../widgets/index.js';</script>

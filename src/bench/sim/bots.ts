@@ -1,6 +1,7 @@
 /**
  * Scripted players for tests. They use only IWorld commands and step(), like a person at the bench.
  */
+import { GRADE } from './grade';
 import { LIQUIDUS, type IWorld, type JointReport, type Pt, type TipKind } from '../contract';
 import { feedPoint, spotPoint } from './geometry';
 
@@ -91,7 +92,7 @@ export function goodJoint(world: IWorld, jointId: string, opts: GoodOptions = {}
   const hot = () => j.padC > melt + 8 && (!j.hasLead || j.leadC > melt + 8);
   if (!waitUntil(world, hot, 6)) return finish(world, jointId, trim);
   if (j.solder < j.target * fill) feedTo(world, jointId, feedPoint(world.board, jointId, at), fill, 6);
-  waitUntil(world, () => j.wetPad > 0.93 && (!j.hasLead || j.wetLead > 0.93) && j.burnt < 0.2, 1.5);
+  waitUntil(world, () => j.wetPad > 0.93 && (!j.hasLead || j.wetLead > 0.93) && j.burnt < 0.2 && !j.disturbed && j.grain < 0.25, 2.5);
   return finish(world, jointId, trim);
 }
 
@@ -145,7 +146,8 @@ export function solderAll(world: IWorld): JointReport[] {
         report = world.report(pad.id);
         continue;
       }
-      if (world.joints[pad.id].lifted) break;
+      // More heat cannot repair the bond of a pad.
+      if (world.joints[pad.id].damage > GRADE.damage) break;
       world.wipe();
       world.tin();
       world.setTip(pad.plane ? 'chisel' : 'conical');

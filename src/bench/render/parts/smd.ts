@@ -1,6 +1,7 @@
 /** Models of the surface-mount packages. Every builder draws in the part frame (see common.ts). */
 import { Shape, Vector2 } from 'three';
 import { COLORS, GLOW, SEAT, cathode, positive, type Ctx } from './common';
+import { CHIP, EDGE, EDGE_AT, GULL, SOT_W, jstFoot, sotFoot } from './leads';
 import { at, bend, box, can, decal, lathe, rbox, slab, sweep, text } from './geo';
 
 const sgn = (v: number, d = 1) => Math.sign(v) || d;
@@ -9,7 +10,7 @@ const sgn = (v: number, d = 1) => Math.sign(v) || d;
 
 export function chip0805(c: Ctx): void {
   const { bag, type, mats, lp } = c;
-  const L = 2.0, W = 1.25, y = SEAT;
+  const { L, W } = CHIP, y = SEAT;
   const term = (H: number, cap: number, mat = mats.tin) => {
     for (const s of [-1, 1]) bag.add(mat, 'lead', rbox(cap, H + 0.04, W + 0.04, 0.05, s * (L / 2 - cap / 2 + 0.01), y + H / 2, 0, 1));
   };
@@ -18,7 +19,7 @@ export function chip0805(c: Ctx): void {
     const name = type.props?.color ?? 'red';
     const ks = sgn(lp[cathode(type) - 1].x, -1);
     bag.add(mats.plastic(0xf0efe8, 0.4), 'body', box(L - 0.06, 0.36, W, 0, y + 0.2, 0));
-    for (const s of [-1, 1]) bag.add(mats.gold, 'lead', box(0.36, 0.42, W + 0.03, s * (L / 2 - 0.18), y + 0.21, 0));
+    for (const s of [-1, 1]) bag.add(mats.gold, 'lead', box(0.36, CHIP.led, W + 0.03, s * (L / 2 - 0.17), y + CHIP.led / 2, 0));
     const lens = new Shape([[-0.62, 0], [0.62, 0], [0.52, 0.42], [-0.52, 0.42]].map(([a, b]) => new Vector2(a, b)));
     const g = slab(lens, W - 0.02, -W / 2 + 0.01, 0.03).rotateX(-Math.PI / 2);
     bag.add(mats.lens(name === 'white' ? 0xf0e6b0 : COLORS[name]), 'lens', at(g, 0, y + 0.41, 0));
@@ -30,12 +31,12 @@ export function chip0805(c: Ctx): void {
   }
   if (type.kind === 'capacitor') {
     // Plain tan block. Ceramic chip capacitors have no print.
-    const H = 0.95;
+    const H = CHIP.capacitor;
     bag.add(mats.paint(0xa9835a), 'body', rbox(L - 0.1, H, W, 0.06, 0, y + H / 2, 0));
     term(H, 0.45);
     return;
   }
-  const H = 0.5;
+  const H = CHIP.resistor;
   bag.add(mats.plastic(0xf1efe9, 0.4), 'body', box(L - 0.1, H - 0.06, W, 0, y + (H - 0.06) / 2 + 0.01, 0));
   bag.add(mats.plastic(0x16171a, 0.55), 'body', rbox(L - 0.72, 0.08, W - 0.04, 0.03, 0, y + H - 0.03, 0, 1));
   term(H, 0.38);
@@ -45,9 +46,9 @@ export function chip0805(c: Ctx): void {
 
 // --------------------------------------------------------------------- sot
 
-function sot(c: Ctx, first: number): void {
+function sot(c: Ctx, pkg: 'sot-23' | 'sot-23-5'): void {
   const { bag, type, mats, lp } = c;
-  const L = 2.92, W = first === 3 ? 1.62 : 1.32, H = 1.0, y = SEAT + 0.08;
+  const L = 2.92, W = SOT_W[pkg], H = 1.0, y = SEAT + 0.08;
   // Body with sloped sides above and below the lead line.
   const half = (y1: number, h: number, up: boolean) => {
     const g = rbox(L, h, W, 0.05, 0, y1 + h / 2, 0, 1), p = g.attributes.position;
@@ -60,9 +61,8 @@ function sot(c: Ctx, first: number): void {
   };
   bag.add(mats.epoxy, 'body', half(y, H * 0.45, false), half(y + H * 0.45, H * 0.55, true));
   lp.forEach((p) => {
-    const s = sgn(p.z), toe = p.z + s * Math.min(0.28, p.h * 0.18), ym = y + H * 0.45;
-    const knee = s * Math.max(W / 2 + 0.22, Math.min(Math.abs(p.z) - 0.12, W / 2 + 0.4));
-    bag.add(mats.tin, 'lead', sweep(bend([[p.x, ym, s * (W / 2 - 0.15)], [p.x, ym, knee], [p.x, SEAT + 0.08, knee + s * 0.1], [p.x, SEAT + 0.08, toe]], 0.14, 2), [1, 0, 0], { w: first === 3 ? 0.4 : 0.44, t: 0.14 }));
+    const s = sgn(p.z), ym = y + H * 0.45, foot = sotFoot(pkg, Math.abs(p.z), p.h), knee = s * foot.knee;
+    bag.add(mats.tin, 'lead', sweep(bend([[p.x, ym, s * (W / 2 - 0.15)], [p.x, ym, knee], [p.x, SEAT + 0.08, s * foot.from], [p.x, SEAT + 0.08, s * foot.to]], 0.14, 2), [1, 0, 0], { w: GULL[pkg], t: GULL.t }));
   });
   const t = type.marking?.text ?? type.short;
   decal(bag, 2.5, 1.05, (g, w, h) => {
@@ -71,8 +71,8 @@ function sot(c: Ctx, first: number): void {
     g.beginPath(); g.arc(0.2, h - 0.2, 0.12, 0, 7); g.fill(); // pin 1 dot
   }, (g) => g.translate(0, y + H + 0.004, 0), { px: 128 });
 }
-export const sot23 = (c: Ctx) => sot(c, 2);
-export const sot235 = (c: Ctx) => sot(c, 3);
+export const sot23 = (c: Ctx) => sot(c, 'sot-23');
+export const sot235 = (c: Ctx) => sot(c, 'sot-23-5');
 
 // --------------------------------------------------------------------- jst
 
@@ -98,7 +98,7 @@ export function jst(c: Ctx): void {
     const yp = y + 2.5;
     bag.add(mats.tin, 'lead',
       box(0.5, 0.5, D - 2.6, p.x, yp, zb + 1 + (D - 2.6) / 2),
-      sweep(bend([[p.x, yp, zb + 0.2], [p.x, yp, zb - 0.45], [p.x, SEAT + 0.12, zb - 0.55], [p.x, SEAT + 0.12, p.z - p.h * 0.18]], 0.35, 3), [1, 0, 0], { w: 0.5, t: 0.24 }));
+      sweep(bend([[p.x, yp, zb + 0.2], [p.x, yp, zb - 0.45], [p.x, SEAT + 0.12, zb - 0.55], [p.x, SEAT + 0.12, p.z - jstFoot(p.h).to]], 0.35, 3), [1, 0, 0], { w: GULL['jst-ph-2'], t: 0.24 }));
     decal(bag, 1.7, 1.5, (g, a, b) => { g.fillStyle = i === pp ? '#c01a16' : '#1b1b1d'; text(g, i === pp ? '+' : '−', a / 2, b / 2, 1.5, a, 700); },
       (g) => g.translate(sgn(p.x) * (W / 2 - 1), y + H + 0.004, zb + 1.1));
   });
@@ -116,7 +116,7 @@ function castellated(c: Ctx, w: number, d: number, zc: number, T: number, notche
   s.lineTo(x1, zB).lineTo(x1, zF);
   notches.filter((n) => n.s > 0).sort((a, b) => b.x - a.x).forEach((n) => s.lineTo(n.x + r, zF).absarc(n.x, zF, r, 0, -Math.PI, true));
   s.lineTo(x0, zF).closePath();
-  const top = slab(s, 0.05, y + T - 0.05, 0, 3), core = slab(s, T - 0.05, y, 0, 3);
+  const top = slab(s, 0.05, y + T - 0.05, 0, 6), core = slab(s, T - 0.05, y, 0, 6);
   bag.add(mats.mask(color), 'body', top);
   bag.add(mats.fr4, 'body', core);
   for (const n of notches) {
@@ -124,7 +124,7 @@ function castellated(c: Ctx, w: number, d: number, zc: number, T: number, notche
     // Plated wall of the half hole and the copper on the top face around it.
     const a0 = n.s > 0 ? Math.PI : 0;
     ring.absarc(0, 0, R, a0, a0 + Math.PI, false); ring.absarc(0, 0, r - 0.05, a0 + Math.PI, a0, true); ring.closePath();
-    bag.add(mats.gold, 'lead', at(slab(ring, T + 0.04, 0, 0, 3), n.x, y - 0.005, zE));
+    bag.add(mats.gold, 'lead', at(slab(ring, T + 0.04, 0, 0, 6), n.x, y - 0.005, zE + n.s * 0.012));
     // Copper that runs inward from the contact.
     bag.add(mats.gold, 'lead', box(R * 1.7, 0.02, 0.55, n.x, y + T + 0.01, zE - n.s * (R + 0.18)));
   }
@@ -136,8 +136,8 @@ export function moduleEdge(c: Ctx): void {
   const half = lp.length / 2;
   const rowD = Math.abs(lp[0].z - lp[lp.length - 1].z), x0 = Math.min(lp[0].x, lp[half - 1].x), x1 = Math.max(lp[0].x, lp[half - 1].x);
   // The module edge is near the middle of each pad, so that half of the pad stays visible for solder.
-  const d = rowD + lp[0].h * 0.1, ant = 3.7, a = x0 - 2.5, b = x1 + 2.5, w = b - a, xc = (a + b) / 2;
-  const top = castellated(c, w, d, 0, 0.8, lp.map((p) => ({ x: p.x, z: p.z, s: sgn(p.z) })), 0.3, 'black', xc);
+  const d = rowD + lp[0].h * EDGE_AT * 2, ant = 3.7, a = x0 - 2.5, b = x1 + 2.5, w = b - a, xc = (a + b) / 2;
+  const top = castellated(c, w, d, 0, EDGE['module-edge'].T, lp.map((p) => ({ x: p.x, z: p.z, s: sgn(p.z) })), EDGE['module-edge'].r, 'black', xc);
   // Shield can.
   const sx0 = a + ant, sx1 = b - 0.5, sw = sx1 - sx0, sd = d - 2.7, sh = 1.9, sxc = (sx0 + sx1) / 2;
   bag.add(mats.steel, 'body', rbox(sw, sh, sd, 0.18, sxc, top + sh / 2, 0, 2));
@@ -163,11 +163,11 @@ export function moduleEdge(c: Ctx): void {
 
 export function breakout4(c: Ctx): void {
   const { bag, type, mats, lp } = c;
-  const n = lp.length, d = 10.6, T = 1.0;
-  const zE = lp[0].z + lp[0].h * 0.05, w = Math.abs(lp[n - 1].x - lp[0].x) + 4.4; // board edge at the middle of the pads, body toward -z
+  const n = lp.length, d = 10.6, { T, r } = EDGE['breakout-4'];
+  const zE = lp[0].z + lp[0].h * EDGE_AT, w = Math.abs(lp[n - 1].x - lp[0].x) + 4.4; // board edge at the middle of the pads, body toward -z
   const zc = zE - d / 2;
   const ppg = /ppg|pulse|heart|max30/i.test(`${type.props?.model} ${type.marking?.text}`);
-  const top = castellated(c, w, d, zc, T, lp.map((p) => ({ x: p.x, z: p.z, s: 1 })), 0.5, ppg ? 'purple' : 'blue');
+  const top = castellated(c, w, d, zc, T, lp.map((p) => ({ x: p.x, z: p.z, s: 1 })), r, ppg ? 'purple' : 'blue');
   const names = type.props?.pinNames ?? [];
   decal(bag, w - 0.4, d - 0.4, (g, W, H) => {
     g.fillStyle = '#f0f2ee'; g.strokeStyle = '#f0f2ee'; g.lineWidth = 0.14;

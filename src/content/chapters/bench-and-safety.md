@@ -333,6 +333,12 @@ Inspect every joint with a phone camera or a loupe. Look for smooth, sloped side
 
 To remove solder, use **desoldering braid**, a flat copper wire mesh. Add flux, put the braid on the joint, and press the hot tip on the braid. The braid absorbs the liquid solder. Lift the braid and the iron together. Do not pull braid after the solder is solid, because you can tear off the pad.
 
+<div class="note try">
+
+**Practise the order of steps first.** Solder Bench is the 3D soldering game on this site. In [Six practice joints](/bench?level=practice) you heat a pad and a pin together, feed the solder into the joint, and see both temperatures while you work. In [Repair a blinker](/bench?level=repair) you find faults with a meter and remove solder with flux and braid.
+
+</div>
+
 ## The logic analyser
 
 A logic analyser samples several wires at once and records each sample as high or low. Software then decodes the pattern into bytes. It shows what your chip really sent.

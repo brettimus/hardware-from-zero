@@ -16,6 +16,7 @@ import type { BoardDef, FeedState, IronState, Pt, TipState, ToolId } from '../co
 import type { Mats, Stage } from './api';
 import { padOutward } from '../sim/geometry';
 import { STAND_DIR } from './benchProps';
+import { OUT } from './parts/leads';
 
 export interface ToolsView {
   iron: IronState; tip: TipState; feed: FeedState; tool: ToolId; hand: 'iron' | 'tool'; aim: Pt | null; braidOn: string | null;
@@ -25,6 +26,8 @@ export interface Tools {
   update(view: ToolsView, dt: number): void;
   /** Close the cutters once. Call it on the 'snip' event. */
   snip(): void;
+  /** Press the flux pen on the board once. Call it on the 'flux' event. */
+  dab?(): void;
   dispose(): void;
 }
 
@@ -259,13 +262,15 @@ export function createTools(stage: Stage, mats: Mats): Tools {
   root.add(braid.group);
 
   // ---------------------------------------------------------------- cutters
-  const cutters = new Held('cutters', front(48, 3.4, 23), aimDir(2, 0));
+  const cutters = new Held('cutters', front(48, 3.4, 23), aimDir(2, 0)), cutTurn = new Group();
+  /** Turn of the cutters about their own axis: flat on the mat, or with one jaw on each side of the lead. */
+  const CUT_AZ = 248, FLAT = Math.PI / 2, ACROSS = ((270 - CUT_AZ) * Math.PI) / 180;
   const halves: Group[] = [];
   {
     const blade = own(mats.steel.clone()); blade.color.multiplyScalar(0.72); blade.roughness = 0.46;
-    // The jaws open in the plane of the board, in front of the lead and behind it.
-    const g = new Group(), red = mats.plastic(0xc8342c, 0.35);
-    g.rotation.y = Math.PI / 2; cutters.group.add(g);
+    // The cutters come from the back. One jaw is on each side of the lead, so the joint stays visible from the front.
+    const g = cutTurn, red = mats.plastic(0xc8342c, 0.35);
+    g.rotation.y = FLAT; cutters.group.add(g);
     for (const s of [-1, 1]) {
       const h = new Group(); h.position.y = 17; g.add(h); halves.push(h);
       // Jaw: a pointed blade that is flat on the cutting side.
@@ -282,7 +287,8 @@ export function createTools(stage: Stage, mats: Mats): Tools {
     add(g, new CylinderGeometry(3, 3, 5, 26), blade, 0, 17, 0).rotation.x = Math.PI / 2;
     root.add(cutters.group);
   }
-  let snipT = 9;
+  let snipT = 9, dabT = 9;
+  const DAB_S = 0.36;
 
   // ----------------------------------------------------------------- probes
   const makeProbe = (name: string, hex: number, rest: Vector3, az: number) => {
@@ -310,13 +316,20 @@ export function createTools(stage: Stage, mats: Mats): Tools {
     if (!pad) return home;
     const c = stage.toWorld(pad);
     if (pad.kind === 'tht') {
-      const s = (stage.toWorld(p).x - c.x) / 0.6;
-      return tool === 'iron' ? lerp(home, -68, smooth(0.15, -0.75, s)) : lerp(home, 236, smooth(0.15, 0.75, s));
+      const q = stage.toWorld(p).sub(c), s = q.x / 0.6;
+      if (tool === 'iron') return lerp(home, -68, smooth(0.15, -0.75, s));
+      // A wire end in front of the lead comes from the front, so that the wire does not cross the joint.
+      return s > 0.15 ? lerp(home, 236, smooth(0.15, 0.75, s)) : lerp(home, 128, smooth(0.35, 0.95, q.z / 0.6));
     }
     // Surface pad: stay on the open side, away from the part body.
     const o = padOutward(board, pad), e = stage.toWorld({ x: pad.x + o.x, z: pad.z + o.z }).sub(c);
     if (tool === 'iron') return e.x < -0.5 ? -96 : e.z < -0.5 ? -35 : home;
-    return e.x > 0.5 ? 112 : e.z < -0.5 ? 205 : home;
+    // The wire comes from the side of the pad where its end is, so that it does not cross the solder.
+    const q = stage.toWorld(p).sub(c);
+    if (e.x > 0.5) return q.z < -0.2 ? 235 : 112;
+    if (e.x < -0.5) return q.z > 0.2 ? 142 : 190;
+    if (e.z < -0.5) return 205;
+    return q.x > 0.2 ? 78 : home;
   };
 
   function drawTip(tip: TipState) {
@@ -335,7 +348,7 @@ export function createTools(stage: Stage, mats: Mats): Tools {
         (e.mesh.geometry.attributes.color as BufferAttribute).needsUpdate = true;
       }
       endMat.color.setRGB(1, 1, 1);
-      endMat.roughness = lerp(lerp(0.42, 0.1, tin), 0.92, ox); endMat.metalness = lerp(1, 0.15, ox * ox);
+      endMat.roughness = lerp(lerp(0.42, 0.24, tin), 0.92, ox); endMat.metalness = lerp(1, 0.15, ox * ox);
     }
     // Carried solder hangs under the tip.
     blob.visible = tip.blob > 0.01;
@@ -351,6 +364,7 @@ export function createTools(stage: Stage, mats: Mats): Tools {
 
   return {
     snip() { snipT = 0; },
+    dab() { dabT = 0; },
     update(v, dt) {
       const { board } = v;
       const top = (p: Pt, lift: number) => stage.toWorld(p, lift);
@@ -363,7 +377,7 @@ export function createTools(stage: Stage, mats: Mats): Tools {
         const down = v.iron.where === 'down';
         aimDir(lean(v.iron, down ? v.iron.joint : null, board, 'iron'), v.tip.kind === 'chisel' ? 41 : 45, dir);
         pos.copy(top(v.iron, down ? (v.iron.onBraid ? 1.05 : v.iron.joint ? 0.3 : 0.24) : 5));
-        if (down && v.iron.onBraid && pad?.kind === 'tht') { pos.copy(top(pad, 0.95)); pos.x += 0.3; pos.z += 1.1; }
+        if (down && v.iron.onBraid && pad?.kind === 'tht') pos.copy(top(v.iron, 0.85));
         iron.move(pos, dir, dt, down ? 30 : 24);
       }
 
@@ -394,7 +408,12 @@ export function createTools(stage: Stage, mats: Mats): Tools {
         }
       }
 
-      if (v.tool === 'flux' && v.aim) { aimDir(180, 44, dir); pen.move(pos.copy(top(v.aim, 0.75)), dir, dt); } else pen.rest(dt);
+      // The pen waits above the joint. A dab pushes its tip onto the joint and lifts it again.
+      dabT += dt;
+      if (v.tool === 'flux' && v.aim) {
+        const down = Math.sin(clamp(dabT / DAB_S) * Math.PI);
+        aimDir(212, 46, dir); pen.move(pos.copy(top(v.aim, lerp(2.1, 0.45, down))), dir, dt, dabT < DAB_S ? 60 : 26);
+      } else pen.rest(dt);
 
       // Braid.
       const flat = pad ? 1 : 0;
@@ -405,16 +424,28 @@ export function createTools(stage: Stage, mats: Mats): Tools {
       braidCurl = lerp(braidCurl, curl, 1 - Math.exp(-dt * 9)); if (Math.abs(braidCurl - curl) < 0.004) braidCurl = curl;
       shapeBraid(braidFlat);
       if (pad) {
-        // Beside the lead on the player's side of a through-hole joint, because a lead stands in the way.
         pos.copy(top(pad, 0.3)); let yaw = 0;
-        if (pad.kind === 'tht') pos.z += 1.25;
+        if (pad.kind === 'tht') {
+          // Beside the lead, on the side where the iron presses. The strip runs square to that side.
+          let nx = 0, nz = 1;
+          if (v.iron.where === 'down' && v.iron.onBraid) {
+            const q = top(v.iron, 0).sub(top(pad, 0)), l = Math.hypot(q.x, q.z);
+            if (l > 0.12) { nx = q.x / l; nz = q.z / l; }
+          }
+          // The bobbin end goes to the left, or to the back when the strip runs front to back.
+          let bx = -nz, bz = nx;
+          if (bx > 0.3 || (bx > -0.3 && bz > 0)) { bx = -bx; bz = -bz; }
+          yaw = Math.atan2(bz, -bx);
+          pos.x += nx * 1.3; pos.z += nz * 1.3;
+        }
         else {
           // On the open side of a surface pad: the strip ends at the part and does not cover it.
           const o = padOutward(board, pad), e = stage.toWorld({ x: pad.x + o.x, z: pad.z + o.z }).sub(stage.toWorld(pad));
           pos.x += e.x * 2.1; pos.z += e.z * 0.6;
           if (e.x > 0.5) { yaw = 2.27; pos.z += 0.5; pos.x -= 0.4; }
         }
-        braidIn.rotation.y = yaw;
+        const turnBy = Math.atan2(Math.sin(yaw - braidIn.rotation.y), Math.cos(yaw - braidIn.rotation.y));
+        braidIn.rotation.y += turnBy * (1 - Math.exp(-dt * 16));
         braid.move(pos, UP, dt, 20);
       }
       else braidIn.rotation.y = 0;
@@ -425,7 +456,8 @@ export function createTools(stage: Stage, mats: Mats): Tools {
       snipT += dt;
       const open = 0.052 * (1 - Math.sin(clamp(snipT / 0.24) * Math.PI));
       halves[0].rotation.z = -open; halves[1].rotation.z = open;
-      if (v.tool === 'cutters' && v.aim) { aimDir(200, 33, dir); cutters.move(pos.copy(top(v.aim, 1.35)).addScaledVector(dir, -0.7), dir, dt); } else cutters.rest(dt);
+      if (v.tool === 'cutters' && v.aim) { aimDir(CUT_AZ, 36, dir); cutters.move(pos.copy(top(v.aim, OUT.cut + 0.1)).addScaledVector(dir, -0.7), dir, dt); } else cutters.rest(dt);
+      cutTurn.rotation.y = lerp(cutTurn.rotation.y, v.tool === 'cutters' && v.aim ? ACROSS : FLAT, 1 - Math.exp(-dt * 12));
 
       // Probes: a probe that has no place yet follows the pointer.
       const on = v.tool === 'meter', a = on && v.meter.a ? place(v.meter.a, board) : null, b = on && v.meter.b ? place(v.meter.b, board) : null;

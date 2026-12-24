@@ -8,7 +8,8 @@ const { title, description = site.tagline } = Astro.props;
 const path = Astro.url.pathname.replace(/\/$/, '') || '/';
 const nav = [
   ['/learn', 'Chapters'],
-  ['/plan', '12-week plan'],
+  ['/bench', 'Solder Bench'],
+  ['/plan', 'Plan'],
   ['/lab', 'Interactives'],
   ['/projects', 'Projects'],
   ['/scene', 'Scene'],
@@ -99,3 +100,10 @@ const nav = [
     </script>
   </body>
 </html>
+<style>
+  /* Eight links fit on one row down to 60rem. Below that, global.css puts the nav on its own row. */
+  @media (min-width: 60.01rem) and (max-width: 74rem) {
+    .top .wrap { column-gap: 0.8rem; }
+    .top nav { gap: 0.8rem; font-size: 0.95rem; }
+  }
+</style>

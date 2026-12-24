@@ -3,6 +3,7 @@ import Base from '../layouts/Base.astro';
 import RingBoard from '../components/RingBoard.astro';
 import ChapterList from '../components/ChapterList.astro';
 import { chapters, plan } from '../data';
+import { PROJECTS } from '../bench/projects';
 const order = chapters.map((c) => ({ slug: c.slug, title: c.title }));
 ---
 <Base>
@@ -30,6 +31,26 @@ const order = chapters.map((c) => ({ slug: c.slug, title: c.title }));
         <p>See <a href="/projects">open projects</a>, <a href="/scene">people, places and events</a>, and <a href="/kit">what to buy first</a>.</p>
       </div>
     </section>
+  </div>
+  <section class="bench" aria-labelledby="bench-title">
+    <div class="wrap">
+      <div>
+        <h2 id="bench-title">Solder Bench: practise before you own an iron</h2>
+        <p>Solder Bench is a 3D game about soldering. You read an order, buy the parts, solder them to a board, inspect each joint and switch on the power. If a joint is bad, the game tells you the cause and how to repair it.</p>
+        <p>There are {PROJECTS.length} projects. We estimate 5 to 15 minutes for each one. You can use a mouse, a touch screen or only the keyboard. Your progress stays in this browser.</p>
+        <a class="btn main" href="/bench">Open Solder Bench</a>
+      </div>
+      <ol>
+        {PROJECTS.map((p) => (
+          <li>
+            <a href={`/bench?level=${p.id}`}>{p.title}</a>
+            <p>{p.lessons[0]}</p>
+          </li>
+        ))}
+      </ol>
+    </div>
+  </section>
+  <div class="wrap">
     <ChapterList />
   </div>
   <script type="application/json" id="order" set:html={JSON.stringify(order)} />
@@ -40,6 +61,17 @@ const order = chapters.map((c) => ({ slug: c.slug, title: c.title }));
   .lead { max-width: 58ch; font-size: 1.2rem; margin-top: 1.2rem; }
   .ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 2rem 3rem; padding-block: 3.5rem; }
   .ways p { margin-block: 0.5rem 1.1rem; }
+  .bench { background: var(--panel); border-block: 1px solid var(--line); padding-block: 3rem; margin-bottom: 2rem; }
+  .bench .wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 2rem 4rem; }
+  .bench h2 { font-size: clamp(1.6rem, 1.2rem + 1.6vw, 2.3rem); }
+  .bench .wrap > div > p { margin-top: 1rem; max-width: 56ch; }
+  .bench .btn { margin-top: 1.5rem; }
+  .bench ol { list-style: none; counter-reset: n; margin: 0; padding: 0; }
+  .bench li { counter-increment: n; display: grid; grid-template-columns: 2.4rem 1fr; padding-block: 0.7rem; border-top: 1px solid var(--line); }
+  .bench li::before { content: counter(n); grid-row: 1 / 3; font: 780 1.5rem/1.2 var(--display); color: var(--mat); }
+  .bench li a { font-weight: 650; font-size: 1.1rem; }
+  .bench li p { grid-column: 2; color: var(--soft); line-height: 1.45; }
+  @media (max-width: 52rem) { .bench .wrap { grid-template-columns: minmax(0, 1fr); } }
 </style>
 <script>
   import { load } from '../scripts/store';

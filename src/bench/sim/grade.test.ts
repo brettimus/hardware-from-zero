@@ -24,7 +24,9 @@ describe('gradeJoint', () => {
   it('explains a cold lead with the temperatures of the joint', () => {
     const r = grade({ wetLead: 0, peakLeadC: 160 });
     expect(r.cause).toBe('The lead reached 160 °C. This solder melts at 217 °C.');
-    expect(r.fix).toBe('Rest the tip where the pad and the lead meet.');
+    // Flux does not survive the freeze (review finding 12).
+    expect(r.fix).toBe('Add flux first. Then rest the tip where the pad and the lead meet, and heat both together. Add wire only if the joint needs more solder. It holds 100% of the amount that it needs.');
+    expect(grade({ wetLead: 0, peakLeadC: 160, phase: 'liquid' }).fix).toBe('Rest the tip where the pad and the lead meet.');
     expect(grade({ wetLead: 0, peakLeadC: 160 }, { alloy: 'sn63', tht: false }).cause).toBe('The terminal reached 160 °C. This solder melts at 183 °C.');
   });
 

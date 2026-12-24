@@ -11,8 +11,8 @@ import {
   type JointReport, type JointState, type PackageId, type PadDef, type PartHeat, type PartType, type Pt, type SimEvent,
   type TipKind, type TipState, type TraceSample, type WorldInit,
 } from '../contract';
-import { contactAt, feedSurface, feedTargetAt, padGap, solderTarget } from './geometry';
-import { electricalState, gradeJoint } from './grade';
+import { contactAt, feedTargetAt, padGap, solderTarget, type FeedSurface } from './geometry';
+import { electricalState, gradeJoint, type JointRecord } from './grade';
 import { createRng } from './rng';
 import { TUNE as T } from './thermal';
 
@@ -25,11 +25,15 @@ export function needsTrim(pkg: PackageId): boolean {
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 const clamp01 = (v: number) => clamp(v, 0, 1);
+const finite = (p: Pt) => Number.isFinite(p.x) && Number.isFinite(p.z);
+
+/** The state of a joint with all of its history. */
+type State = Required<JointRecord>;
 
 /** Data of a joint that the contract does not expose. */
 interface Inner {
   pad: PadDef;
-  s: JointState;
+  s: State;
   part: PartType | null;
   padCap: number;
   leadCap: number;
@@ -38,11 +42,11 @@ interface Inner {
   padLead: number;
   plane: Plane | null;
   needsTrim: boolean;
-  /** Set when the next solder contact starts a new heating, so that the peaks start again. */
+  /** Set when the next flow of solder starts a new heating, so that the peaks start again. */
   newHeat: boolean;
   flowed: boolean;
   charred: boolean;
-  /** Time left before continued heating repairs a movement, s. */
+  /** Time with pad and lead above the liquidus that is left before a movement is repaired, s. */
   settle: number;
   samples: TraceSample[];
 }
@@ -75,6 +79,8 @@ class World implements IWorld {
   private wicking = false;
   /** Solder that can still move from the tip to the joint in this contact, mm³. */
   private share = 0;
+  /** Part of the joint that the wire end touches. */
+  private feedOn: FeedSurface = 'both';
   private coldFor = 0;
   private coldSaid = false;
 
@@ -120,6 +126,10 @@ class World implements IWorld {
         if (preset.phase === undefined) j.s.phase = j.s.solder > 0 ? 'solid' : 'none';
         if (preset.trimmed === undefined && j.s.solder > 0 && pad.kind === 'tht') j.s.trimmed = true;
         j.charred = j.s.burnt >= 0.45;
+        // A joint of unknown history is joined as far as the solder wets both sides.
+        const known: Partial<JointRecord> = preset;
+        if (known.fused === undefined && j.s.solder > 0) j.s.fused = Math.min(j.s.wetPad, j.s.wetLead);
+        if (j.s.disturbed) j.settle = T.settleS;
       }
       this.joints[pad.id] = j.s;
       this.inner.set(pad.id, j);
@@ -143,7 +153,7 @@ class World implements IWorld {
   // ---------------------------------------------------------------- commands
 
   step(dt: number): void {
-    if (!(dt > 0)) return;
+    if (!(dt > 0) || !Number.isFinite(dt)) return;
     this.rest += dt;
     const n = Math.floor(this.rest / T.step + 1e-6);
     this.rest = Math.max(0, this.rest - n * T.step);
@@ -157,7 +167,7 @@ class World implements IWorld {
   }
 
   ironHover(p: Pt): void {
-    if (this.iron.where === 'down') return;
+    if (this.iron.where === 'down' || !finite(p)) return;
     this.iron.where = 'air';
     this.iron.x = p.x;
     this.iron.z = p.z;
@@ -165,6 +175,7 @@ class World implements IWorld {
   }
 
   ironDown(p: Pt): void {
+    if (!finite(p)) return;
     const was = this.iron.where === 'down' ? this.iron.joint : undefined;
     const c = contactAt(this.board, p, this.tip.kind);
     this.iron.where = 'down';
@@ -239,6 +250,7 @@ class World implements IWorld {
       this.feed.melting = false;
       return;
     }
+    if (!finite(p)) return;
     if (!this.feed.active) {
       this.coldFor = 0;
       this.coldSaid = false;
@@ -273,7 +285,6 @@ class World implements IWorld {
   nudge(ref: string | null): void {
     for (const j of this.list) {
       if (j.s.phase !== 'liquid' || (ref !== null && j.pad.slot !== ref)) continue;
-      j.settle = T.settleS;
       this.disturb(j);
     }
   }
@@ -303,6 +314,7 @@ class World implements IWorld {
       plane: j.pad.plane === true,
       needsTrim: j.needsTrim,
       damagedPart: j.part && this.partHeat[j.pad.slot]?.damaged ? j.pad.slot : null,
+      label: `${j.pad.slot} pad ${j.pad.index}`,
       bridgedTo: this.bridges.filter((b) => b.a === jointId || b.b === jointId).map((b) => {
         const other = this.inner.get(b.a === jointId ? b.b : b.a)?.pad;
         return other ? `${other.slot} pad ${other.index}` : 'the next pad';
@@ -340,9 +352,38 @@ class World implements IWorld {
     }
     this.feed.target = f.target;
     this.feed.jointId = f.jointId;
+    this.feedOn = f.surface ?? 'both';
+  }
+
+  /** True when pad and lead are both above the liquidus. */
+  private bothHot(j: Inner): boolean {
+    return j.s.padC > this.melt && (!j.s.hasLead || j.s.leadC > this.melt);
+  }
+
+  /** New solder dilutes the bond when it arrives while pad and lead are not hot together. */
+  private addSolder(j: Inner, v: number): void {
+    if (!this.bothHot(j)) j.s.fused *= j.s.solder / (j.s.solder + v);
+    j.s.solder += v;
+  }
+
+  /** Solder that leaves a joint takes its share of each source with it. */
+  private scaleHistory(s: State, left: number): void {
+    s.tipFed *= left;
+    s.lateFed *= left;
+  }
+
+  /** The part of the joint that melts the wire: a covered surface belongs to the liquid pool. */
+  private feedNode(j: Inner): 'pad' | 'lead' {
+    const s = j.s;
+    if (!s.hasLead) return 'pad';
+    const hotter = s.leadC > s.padC ? 'lead' : 'pad';
+    if (this.feedOn === 'both') return hotter;
+    const wet = this.feedOn === 'pad' ? s.wetPad : s.wetLead;
+    return s.phase === 'liquid' && wet > T.blobWet ? hotter : this.feedOn;
   }
 
   private disturb(j: Inner): void {
+    j.settle = T.settleS;
     j.s.grain = 1;
     if (j.s.disturbed) return;
     j.s.disturbed = true;
@@ -420,10 +461,10 @@ class World implements IWorld {
     tip.tempC += ((power - T.tipLoss * (tip.tempC - AMBIENT_C) - load) * h) / T.tipC;
   }
 
-  /** Take the melting heat from the hotter node of a joint. */
-  private coolByMelt(j: Inner, volume: number): void {
+  /** Take the melting heat from the surface that melts the wire. */
+  private coolByMelt(j: Inner, node: 'pad' | 'lead', volume: number): void {
     const q = volume * T.meltHeat;
-    if (j.s.hasLead && j.s.leadC > j.s.padC) j.s.leadC -= q / j.leadCap;
+    if (node === 'lead') j.s.leadC -= q / j.leadCap;
     else j.s.padC -= q / j.padCap;
   }
 
@@ -441,13 +482,8 @@ class World implements IWorld {
     const { feed, tip } = this;
     if (!feed.active) return;
     const j = feed.target === 'joint' && feed.jointId !== null ? this.inner.get(feed.jointId) ?? null : null;
-    let surface = AMBIENT_C;
-    if (feed.target === 'tip') surface = tip.tempC;
-    else if (j) {
-      surface = Math.max(j.s.padC, j.s.leadC);
-      if (j.s.phase !== 'liquid' && j.s.hasLead && feedSurface(j.pad, feed) === 'lead') surface = j.s.leadC;
-      if (j.s.phase === 'liquid' || this.iron.joint === j.s.id) this.notePeak(j);
-    }
+    const node = j ? this.feedNode(j) : 'pad';
+    const surface = feed.target === 'tip' ? tip.tempC : !j ? AMBIENT_C : node === 'lead' ? j.s.leadC : j.s.padC;
     const melting = surface > this.melt;
     if (melting !== feed.melting) {
       feed.melting = melting;
@@ -464,9 +500,15 @@ class World implements IWorld {
     const v = (j && j.pad.kind !== 'tht' ? T.feedSmd : T.feedTht) * clamp((surface - this.melt) / 15, 0.2, 1) * h;
     feed.usedMm += v / T.wireArea;
     if (j) {
-      j.s.solder += v;
+      this.notePeak(j);
+      this.addSolder(j, v);
       j.s.flux = Math.min(1, j.s.flux + (T.fluxPerTarget * v) / j.s.target);
-      this.coolByMelt(j, v);
+      if (this.iron.joint !== j.s.id) {
+        // The joint already cools, so the new solder does not flow smoothly.
+        j.s.lateFed += v;
+        j.s.grain = Math.min(1, j.s.grain + (T.lateGrain * v) / j.s.target);
+      }
+      this.coolByMelt(j, node, v);
       return;
     }
     const before = tip.blob;
@@ -488,9 +530,10 @@ class World implements IWorld {
     this.share -= v;
     if (v <= 0) return;
     tip.blob -= v;
-    j.s.solder += v;
+    this.addSolder(j, v);
+    j.s.tipFed += v;
     const part = v / j.s.target;
-    j.s.flux = Math.min(1, j.s.flux + T.fluxPerTarget * part * tip.blobFlux);
+    j.s.flux = Math.min(1, j.s.flux + T.fluxPerTarget * T.tipFlux * part * tip.blobFlux);
     if (j.s.padC > this.melt) j.s.wetPad = Math.max(j.s.wetPad, Math.min(T.blobWet, j.s.wetPad + part));
     if (j.s.hasLead && j.s.leadC > this.melt) j.s.wetLead = Math.max(j.s.wetLead, Math.min(T.blobWet, j.s.wetLead + part));
   }
@@ -498,13 +541,15 @@ class World implements IWorld {
   private updateJoint(j: Inner, h: number): void {
     const s = j.s;
     const hot = Math.max(s.padC, s.leadC);
+    const heated = this.iron.joint === s.id;
+    if (heated) s.contactS += h;
+    s.maxPadC = Math.max(s.maxPadC, s.padC);
     if (hot < AMBIENT_C + 1 && s.phase !== 'liquid') return;
 
     if (s.phase !== 'liquid' && s.solder > 0 && hot >= this.melt) {
       s.phase = 'liquid';
-      s.disturbed = false;
       j.flowed = false;
-      j.settle = 0;
+      j.settle = T.settleS;
     } else if (s.phase === 'liquid' && hot < this.melt - T.undercool) {
       this.freeze(j);
     }
@@ -513,8 +558,9 @@ class World implements IWorld {
 
     // Flux is used up by heat. With no live flux, the residue chars.
     if (hot > T.fluxActiveC && s.flux > 0) s.flux *= Math.exp(-h / (T.fluxLife * 2 ** (-(hot - 250) / T.fluxHalfK)));
-    if (hot > this.melt && (s.solder > 0 || s.burnt > 0)) {
-      s.burnt += (1 - s.burnt) * (1 - s.flux) ** 2 * T.burnRate * 2 ** ((hot - 300) / T.burnHalfK) * h;
+    // A bare pad also has a thin residue that chars during a long preheat.
+    if (hot > this.melt) {
+      s.burnt += (s.solder > 0 ? 1 : T.burnBare) * (1 - s.burnt) * (1 - s.flux) ** 2 * T.burnRate * 2 ** ((hot - 300) / T.burnHalfK) * h;
       if (liquid) s.burnt -= s.burnt * Math.max(0, s.flux - T.fluxMin) * T.burnClean * h;
       if (!j.charred && s.burnt >= 0.45) {
         j.charred = true;
@@ -533,13 +579,17 @@ class World implements IWorld {
         j.flowed = true;
         this.events.push({ type: 'flow', joint: s.id });
       }
-      if (j.settle > 0 && this.iron.joint === s.id) {
-        j.settle -= h;
+      const together = this.bothHot(j);
+      if (together) s.fused = Math.max(s.fused, Math.min(s.fused + T.fuseRate * h, s.wetPad, s.hasLead ? s.wetLead : 1));
+      if (s.disturbed && heated) {
+        j.settle = together ? j.settle - h : T.settleS;
         if (j.settle <= 0) s.disturbed = false;
       }
       if (!s.disturbed) {
-        const rough = clamp01((T.grainFlux - s.flux) / T.grainFlux);
-        s.grain += (rough - s.grain) * T.grainRate * h;
+        // Without the iron the surface can become rougher, but it does not become smooth again.
+        const change = clamp01((T.grainFlux - s.flux) / T.grainFlux) - s.grain;
+        if (heated || change > 0) s.grain += change * T.grainRate * h;
+        if (heated && s.grain < 0.1) s.lateFed = 0;
       }
     }
 
@@ -565,14 +615,17 @@ class World implements IWorld {
     if (this.iron.joint === null) return;
     const j = this.need(this.iron.joint);
     const s = j.s;
-    if (s.phase !== 'liquid') return;
+    // The braid heats one end of a bridge. That end melts even when the pad has no solder of its own.
+    const bridgeLiquid = Math.max(s.padC, s.leadC) > this.melt + T.bridgeMeltK && this.bridges.some((b) => b.a === s.id || b.b === s.id);
+    if (s.phase !== 'liquid' && !bridgeLiquid) return;
+    const before = s.solder;
     let v = (T.wickBase + T.wickPerTarget * s.target) * h;
     const first = clamp(s.solder - T.wickExcess * s.target, 0, v);
     s.solder -= first;
     v -= first;
     for (let i = this.bridges.length - 1; i >= 0; i--) {
       const b = this.bridges[i];
-      if (b.a !== s.id && b.b !== s.id) continue;
+      if (!bridgeLiquid || (b.a !== s.id && b.b !== s.id)) continue;
       const take = Math.min(v, b.solder);
       b.solder -= take;
       v -= take;
@@ -580,6 +633,8 @@ class World implements IWorld {
     }
     const rest = T.wickRest * s.target;
     s.solder = Math.max(Math.min(s.solder, rest), s.solder - v);
+    if (before > 0) this.scaleHistory(s, s.solder / before);
+    s.fused = Math.min(s.fused, clamp01(s.solder / s.target / T.fuseFill));
     s.burnt *= Math.exp(-h);
     if (!this.wicking) {
       this.wicking = true;
@@ -604,9 +659,12 @@ class World implements IWorld {
       const reach = this.bulge(a, p.tht, flux) + this.bulge(b, p.tht, flux);
       if (i < 0) {
         if (reach <= p.gap || (this.iron.onBraid && (this.iron.joint === a.s.id || this.iron.joint === b.s.id))) continue;
+        // Only molten solder moves into the bridge.
         let solder = 0;
         for (const j of [a, b]) {
-          const v = Math.max(0, j.s.solder - j.s.target) * T.bridgeShare;
+          if (j.s.phase !== 'liquid') continue;
+          const v = Math.min(j.s.solder, Math.max(T.bridgeMin * j.s.target, (j.s.solder - j.s.target) * T.bridgeShare));
+          this.scaleHistory(j.s, 1 - v / j.s.solder);
           j.s.solder -= v;
           solder += v;
         }
@@ -679,10 +737,11 @@ class World implements IWorld {
   }
 }
 
-function freshJoint(pad: PadDef, hasLead: boolean, target: number, trimmed: boolean): JointState {
+function freshJoint(pad: PadDef, hasLead: boolean, target: number, trimmed: boolean): State {
   return {
     id: pad.id, hasLead, padC: AMBIENT_C, leadC: AMBIENT_C, solder: 0, target, phase: 'none', flux: 0, wetPad: 0, wetLead: 0,
     burnt: 0, grain: 0, disturbed: false, damage: 0, lifted: false, trimmed, peakPadC: 0, peakLeadC: 0,
+    fused: 0, tipFed: 0, lateFed: 0, contactS: 0, maxPadC: 0,
   };
 }
 

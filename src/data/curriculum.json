@@ -589,7 +589,8 @@
         "Meter exercise: measure the USB 5 V pin, five resistors and breadboard continuity; draw which holes connect before you test",
         "Flash the board (MicroPython is acceptable this week) and read the complete boot log",
         "Use the led-resistor widget, build the LED circuit, measure the resistor voltage, compute the current",
-        "Create the project git repository with HARDWARE.md (board, chip revision, SDK version, pin table) and the agent rules file"
+        "Create the project git repository with HARDWARE.md (board, chip revision, SDK version, pin table) and the agent rules file",
+        "While you wait for the iron: do the first two projects in solder-bench, the soldering game on this site (six practice joints, then an LED and a resistor on a coin cell)"
       ],
       "done_when": "The LED blinks from your own firmware, the measured current is within 10% of the predicted value, and a photo plus the two numbers are committed to the repository.",
       "chapters": [
@@ -653,7 +654,8 @@
         "Build version 0 on perfboard: ESP32-S3 board in sockets, I2C sensor, one button, one to three LEDs with resistors",
         "Check each joint with continuity before power; power from USB",
         "Use the regulator-heat and power-budget widgets with your board's values; measure USB current if you have a USB meter",
-        "Write the specification of the final device in the repository: functions, pass criteria, pin table"
+        "Write the specification of the final device in the repository: functions, pass criteria, pin table",
+        "Before you heat the real iron: do the projects 555 blinker, Fan switch and Repair a blinker in solder-bench. They practise neighbouring joints, the MOSFET with its flyback diode, and solder removal with braid"
       ],
       "done_when": "The perfboard unit runs for one hour from a USB charger with no computer attached, shows sensor state on the LEDs and reacts to the button.",
       "chapters": [

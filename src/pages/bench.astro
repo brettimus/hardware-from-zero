@@ -1,0 +1,41 @@
+---
+import Base from '../layouts/Base.astro';
+import { PROJECTS } from '../bench/projects';
+const description = 'A 3D game that teaches soldering: choose the parts, make the joints, inspect them, and test the board.';
+---
+<Base title="Solder Bench" description={description}>
+  <div id="bench">
+    <div class="wrap" data-intro>
+      <div class="intro">
+        <h1>Solder Bench</h1>
+        <p>Learn to solder before you buy an iron. Choose the parts, make each joint, inspect it, and test the board. You can use a mouse, a touch screen or only the keyboard.</p>
+      </div>
+      <p class="note" data-status role="status">The game is loading.</p>
+      <noscript><p class="note">This game needs JavaScript. The projects and their chapters are listed below.</p><style is:inline>[data-status] { display: none; } #bench [data-fallback] { display: block !important; }</style></noscript>
+      <div data-fallback hidden>
+        <p class="note danger">This browser cannot show the 3D bench, because WebGL 2 is not available. Update the browser, or switch on hardware acceleration in its settings. You can still read what each project teaches.</p>
+        <ol class="bench-list">
+          {PROJECTS.map((p) => (
+            <li>
+              <h2>{p.n}. {p.title}</h2>
+              <p>{p.tagline}</p>
+              <ul>{p.lessons.map((l) => <li>{l}</li>)}</ul>
+              <p>{p.chapters.map((c, i) => <>{i > 0 && ' · '}<a href={`/learn/${c.slug}`}>{c.label}</a></>)}</p>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </div>
+    <div class="wrap" data-levels hidden></div>
+    <div class="bench-game" data-game hidden></div>
+  </div>
+</Base>
+<script>
+  import '../bench/app/main';
+</script>
+<style>
+  .bench-list { list-style: none; margin: 2rem 0 0; padding: 0; display: grid; gap: 1.6rem; max-width: 46rem; }
+  .bench-list h2 { font-size: 1.25rem; }
+  .bench-list ul { margin: 0.4rem 0; padding-left: 1.2rem; color: var(--soft); }
+  [data-intro] > .note { max-width: 46rem; }
+</style>

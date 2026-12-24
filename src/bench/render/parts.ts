@@ -12,10 +12,11 @@ import type { BoardDef, OutputState, PackageId, PartType, SlotDef } from '../con
 import type { Mats } from './api';
 import { Bag, type Model, type Tag } from './parts/geo';
 import type { Ctx } from './parts/common';
+import { isStiff } from './parts/leads';
 import * as tht from './parts/tht';
 import * as smd from './parts/smd';
 
-export { COIN_SEAT_Y, SOCKET_H } from './parts/tht';
+export { COIN_SEAT_Y, SNAP_9V, SOCKET_H } from './parts/tht';
 
 export interface PartView {
   /** In the board frame. */
@@ -24,7 +25,7 @@ export interface PartView {
   setFlipped(flipped: boolean): void;
   /** Translucent preview before placement. */
   setGhost(on: boolean): void;
-  /** Cut the lead at a pad short, or show it at full length. padIndex is the 1-based PadDef.index. */
+  /** Cut the lead at a pad short, or show it at full length. padIndex is the 1-based PadDef.index. Stiff pins (sockets, headers, terminals) never get shorter. */
   setTrimmed(padIndex: number, trimmed: boolean): void;
   /** Light the part, make it blink, or show it burnt. Null switches it off. */
   setOutput(o: OutputState | null): void;
@@ -260,7 +261,7 @@ export function buildPart(type: PartType, slot: SlotDef, board: BoardDef, mats: 
       showTails();
     },
     setGhost(v) { if (v !== ghost) { ghost = v; dress(); } },
-    setTrimmed(padIndex, v) { if (v) trimmed.add(padIndex); else trimmed.delete(padIndex); showTails(); },
+    setTrimmed(padIndex, v) { if (v && !isStiff(type.package)) trimmed.add(padIndex); else trimmed.delete(padIndex); showTails(); },
     setOutput(o) { out = o; dress(); },
     setDamaged(v) { if (v !== damaged) { damaged = v; dress(); } },
     tick(t) { time = t; shine(); },

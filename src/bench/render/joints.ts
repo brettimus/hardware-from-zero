@@ -16,11 +16,13 @@
  */
 import {
   BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DataTexture, DoubleSide, Group, Mesh,
-  MeshBasicMaterial, MeshStandardMaterial, RepeatWrapping, RGBAFormat, LinearFilter, LinearMipmapLinearFilter,
+  MeshBasicMaterial, MeshStandardMaterial, RepeatWrapping, ShaderChunk, RGBAFormat, LinearFilter, LinearMipmapLinearFilter,
 } from 'three';
 import { AMBIENT_C, LIQUIDUS, type BoardDef, type BridgeState, type IWorld, type JointState, type PackageId, type PadDef } from '../contract';
 import { padOutward } from '../sim/geometry';
 import type { Mats } from './api';
+import { PAD_T } from './parts/geo';
+import { isStiff, leadOut, leadSection, terminal } from './parts/leads';
 
 type JointWorld = Pick<IWorld, 'joints' | 'bridges' | 'tip' | 'iron' | 'alloy' | 'braidOn'>;
 
@@ -30,31 +32,13 @@ export interface JointViews {
   dispose(): void;
 }
 
-/** Length of lead above the solder side after the cutters, and before: wire leads and stiff pins. Same values as OUT in parts/common.ts. */
-const LEAD_CUT = 1, LEAD_LONG = 3, LEAD_RIGID = 1.8;
-const RIGID = new Set<PackageId>(['dip-8', 'header', 'slide-switch', 'terminal-2', 'coin-holder', 'to-220']);
 const COLS = 44;
 const ROWS = 26;
 const FLUX_ROWS = 9;
 const RING_SEG = 40;
 const TAU = Math.PI * 2;
-/** Height of the bare pad above the solder mask. Same value as PAD_T in parts/geo.ts. */
-const PAD_TOP = 0.05;
-
-/** Radius of the round lead, or half the width of a square one, per package. */
-const LEAD_R: Partial<Record<PackageId, number>> = {
-  axial: 0.3, 'led-5mm': 0.27, 'radial-cap': 0.3, 'disc-cap': 0.28, 'dip-8': 0.27, header: 0.34, 'to-92': 0.25,
-  'to-220': 0.42, 'coin-holder': 0.42, 'slide-switch': 0.34, 'terminal-2': 0.5, 'wire-pair': 0.45,
-};
-/** Surface-mount terminals: width, height, and the bare length of pad between the terminal end and the outer pad edge. */
-const TERM: Partial<Record<PackageId, { w: number; h: number; toe: number }>> = {
-  '0805': { w: 1.25, h: 0.5, toe: 0.9 },
-  'sot-23': { w: 0.44, h: 0.2, toe: 0.48 },
-  'sot-23-5': { w: 0.4, h: 0.2, toe: 0.48 },
-  'jst-ph-2': { w: 0.5, h: 0.3, toe: 0.96 },
-  'module-edge': { w: 0.6, h: 0.8, toe: 1.1 },
-  'breakout-4': { w: 1.0, h: 1.0, toe: 1.2 },
-};
+/** Height of the bare pad above the solder mask. */
+const PAD_TOP = PAD_T;
 
 const clamp = (v: number, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
@@ -229,6 +213,9 @@ class JointView {
   private readonly wide: number;
   private readonly faceAt: number;
   private readonly tw: number;
+  /** Half the length of the terminal along the pad. */
+  private readonly tl: number;
+  private readonly pkg: PackageId;
   private readonly base0: number;
   private readonly round = new Float32Array(COLS + 1);
   private readonly gapDir: number;
@@ -261,32 +248,37 @@ class JointView {
 
     const hw = pad.w / 2, hh = pad.h / 2, n = pad.shape === 'round' ? 2 : 9;
     const u = pad.kind === 'tht' ? { x: 1, z: 0 } : padOutward(board, pad), uz = u.z * sgn;
-    const term = TERM[slot?.package ?? '0805'] ?? TERM['0805']!;
+    const pkg = slot?.package ?? 'header', partId = slot ? slot.given ?? slot.answer : '';
     const half = Math.abs(u.x) > 0.5 ? hw : hh, wide = Math.abs(u.x) > 0.5 ? hh : hw;
-    const tw = Math.min(term.w, wide * 2 * 0.98) / 2;
-    const faceAt = half - clamp(term.toe, 0.2, half * 1.7);
-    const c0 = this.tht ? 0 : faceAt - tw;
+    const term = terminal(pkg, partId, slot ? Math.abs((pad.x - slot.x) * u.x + (pad.z - slot.z) * u.z) : 1.15, half * 2);
+    const tw = Math.min(term.w, wide * 2 * 0.98) / 2, faceAt = clamp(term.face, -half * 0.7, half - 0.2);
+    // A formed lead has solder on all sides of its foot. Other terminals have solder only at the outer end.
+    const around = term.back !== undefined, tl = around ? (faceAt - term.back!) / 2 : tw;
+    const c0 = this.tht ? 0 : faceAt - tl;
     this.cx = u.x * c0; this.cz = uz * c0;
-    // Ceramic chip capacitors are taller than chip resistors.
-    const th = slot?.package === '0805' && (slot.given ?? slot.answer).startsWith('cap') ? 0.95 : term.h;
+    const th = term.h;
     this.termH = this.tht ? 0 : th;
-    this.ux = u.x; this.uz = uz; this.half = half; this.wide = wide; this.faceAt = faceAt; this.tw = tw;
-    const leadR = Math.min(LEAD_R[slot?.package ?? 'header'] ?? 0.32, (pad.hole ?? 1) / 2 - 0.05);
+    this.ux = u.x; this.uz = uz; this.half = half; this.wide = wide; this.faceAt = faceAt; this.tw = tw; this.tl = tl;
+    this.pkg = pkg;
+    // Pads 1 and 2 give the direction of the pad row. In a DIP it is square to the direction of other packages.
+    const p1 = board.pads.find((p) => p.id === slot?.pads[0]), p2 = board.pads.find((p) => p.id === slot?.pads[1]);
+    const sec = leadSection(pkg, partId), turned = !!p1 && !!p2 && Math.abs(p2.z - p1.z) > Math.abs(p2.x - p1.x), most = (pad.hole ?? 1) / 2 - 0.03;
+    const lx = Math.min((turned ? sec.d : sec.w) / 2, most), lz = Math.min((turned ? sec.w : sec.d) / 2, most), ln = sec.round ? 2 : 9;
     const base = (this.base0 = Math.atan2(uz, u.x));
     let span = Infinity;
     for (let i = 0; i <= COLS; i++) {
       const a = (i / COLS) * TAU, c = Math.cos(a), s = Math.sin(a);
       this.cosA[i] = c; this.sinA[i] = s;
       if (this.tht) {
-        this.inner[i] = leadR; this.outer[i] = superR(c, s, hw, hh, n); this.round[i] = superR(c, s, hw * 1.03, hh * 1.03, 2); this.face[i] = 1; this.side[i] = 1;
+        this.inner[i] = superR(c, s, lx, lz, ln); this.outer[i] = superR(c, s, hw, hh, n); this.round[i] = superR(c, s, hw * 1.03, hh * 1.03, 2); this.face[i] = 1; this.side[i] = 1;
       } else {
         const cu = Math.cos(a - base), su = Math.sin(a - base);
-        this.inner[i] = superR(cu, su, tw, tw, 9);
-        const lim = cu > 0 ? half - c0 : c0 + half;
+        this.inner[i] = superR(cu, su, tl, tw, 9);
+        const lim = cu > 0 ? half - c0 : around ? Math.min(c0 + half, tl + 0.35) : c0 + half;
         this.outer[i] = Math.max(this.inner[i] + 0.04, superR(cu, su, Math.max(0.1, lim), wide, 9));
-        this.face[i] = smooth(-0.5, 0.05, cu);
-        this.side[i] = smooth(-0.35, 0.6, cu);
-        if (cu < 0) this.outer[i] = lerp(this.outer[i], this.inner[i] * 1.06, smooth(0, 0.5, -cu));
+        this.face[i] = around ? 1 : smooth(-0.5, 0.05, cu);
+        this.side[i] = around ? 1 : smooth(-0.35, 0.6, cu);
+        if (cu < 0 && !around) this.outer[i] = lerp(this.outer[i], this.inner[i] * 1.06, smooth(0, 0.5, -cu));
       }
       span = Math.min(span, (this.tht || this.side[i] > 0.95) ? this.outer[i] - this.inner[i] : Infinity);
     }
@@ -315,10 +307,10 @@ class JointView {
 
     const hl = own(new MeshStandardMaterial({ roughness: 0.8, metalness: 0, emissiveIntensity: 0.62, toneMapped: false }));
     if (this.tht) {
-      const g = own(new CylinderGeometry(leadR * 1.42, leadR * 1.42, 1, 20, 1, false)); g.translate(0, 0.5, 0);
+      const g = own(sec.round ? new CylinderGeometry(lx * 1.3, lx * 1.3, 1, 20, 1, false) : new BoxGeometry(lx * 2 + 0.14, 1, lz * 2 + 0.14)); g.translate(0, 0.5, 0);
       this.heatLead = new Mesh(g, hl);
     } else {
-      const g = own(new BoxGeometry(tw * 2 + 0.04, th + 0.04, Math.min(0.45, tw * 2))); g.translate(0, PAD_TOP + th / 2, -Math.min(0.45, tw * 2) / 2 + tw + 0.02);
+      const g = own(new BoxGeometry(tw * 2 + 0.04, th + 0.04, Math.min(0.45, tl * 2))); g.translate(0, PAD_TOP + th / 2, -Math.min(0.45, tl * 2) / 2 + tl + 0.02);
       this.heatLead = new Mesh(g, hl);
       this.heatLead.position.set(this.cx, 0, this.cz);
       this.heatLead.rotation.y = Math.atan2(u.x, uz);
@@ -351,14 +343,22 @@ class JointView {
     this.tilt.add(this.loose, this.damage, this.heatPad, this.solder, this.flux);
     this.root.add(scar, this.tilt, this.heatLead, this.gauge);
     this.pivot = hw;
-    this.leadLen = RIGID.has(slot?.package ?? 'header') ? LEAD_RIGID : LEAD_LONG;
     for (const o of [this.solder, this.flux, this.damage, this.heatPad, this.heatLead, this.gauge, this.loose, scar]) o.visible = false;
   }
   private readonly scar: Mesh;
   private readonly pivot: number;
-  private readonly leadLen: number;
 
   get surface() { return this.solder.material; }
+
+  /** Counts the changes of the two geometries. */
+  version = 0;
+  private calm = false;
+  /** True when nothing moves and the joint has no look that needs its own material (liquid, disturbed, burnt, lifted, heat colours). */
+  get settled() { return this.calm; }
+  /** Draw the joint itself, or leave it to the merged mesh. */
+  setMerged(on: boolean) { if (on) this.solder.visible = this.flux.visible = false; }
+  /** Triangles of the solder and of the flux film, for the merged mesh. */
+  get parts() { return { solder: this.solder.visible ? this.sGrid : null, flux: this.flux.visible ? this.fGrid : null, material: this.solder.material, fluxOpacity: this.flux.material.opacity }; }
 
   private write(lead: boolean, trimmed: boolean) {
     const { v, wp, wl, grain, dist, liquid } = this.s;
@@ -374,10 +374,10 @@ class JointView {
     const H = hGood * lerp(0.45, 1, smooth(0.2, 0.85, wl)) * Math.pow(clamp(v, 0.1, 1.7), this.tht ? 0.6 : 0.75);
     const lump = Math.min(0.11, 0.09 * (this.spanMin + 0.3)) * grain;
     const rip = 0.03 * dist;
-    const { ux, uz, half, wide, faceAt, tw, termH } = this;
+    const { ux, uz, half, wide, faceAt, tw, tl, termH } = this;
     // Balls on a surface pad, as ellipsoids: centre along the pad, radii along, across and up, height of the centre.
     const bare = Math.max(0.2, half - faceAt), gapS = Math.max(0.12, bare * 0.2);
-    const xF = lead ? half * 1.02 : half, xU = lead ? faceAt - tw * 0.1 : 0, xB = lead ? tw * 0.95 : half * 0.98, xY = (lead ? termH * 0.8 + 0.3 : Math.min(0.5, wide)) * Math.cbrt(clamp(v / (lead ? 2 : 1), 0.15, 2));
+    const xF = lead ? half * 1.02 : half, xU = lead ? faceAt - tl * 0.1 : 0, xB = lead ? tl * 0.95 : half * 0.98, xY = (lead ? termH * 0.8 + 0.3 : Math.min(0.5, wide)) * Math.cbrt(clamp(v / (lead ? 2 : 1), 0.15, 2));
     const bR = (bare - gapS) / 2, bU = faceAt + gapS + bR, bY = Math.min(bR, wide) * 1.15 * Math.sqrt(clamp(v, 0.3, 2));
     const cR = Math.min(bare * 0.5, Math.max(tw * 0.9, 0.3)) * Math.min(1.15, vs), cU = faceAt + cR * 0.72, cY = Math.min(cR, 0.45), cLift = 0.17;
     for (let i = 0; i <= COLS; i++) {
@@ -505,9 +505,10 @@ class JointView {
     const shape = Math.abs(b.v - s.v) > eps || Math.abs(b.wp - s.wp) > eps || Math.abs(b.wl - s.wl) > eps || Math.abs(b.grain - s.grain) > 0.01 || Math.abs(b.dist - s.dist) > 0.01 || Math.abs(b.liquid - s.liquid) > 0.02 || b.lead !== j.hasLead || b.trimmed !== j.trimmed;
     const burnt = Math.abs(b.burnt - s.burnt) > 0.01;
     this.solder.visible = s.v > 0.01;
-    if (this.solder.visible && (shape || burnt)) this.write(j.hasLead, j.trimmed);
+    if (shape || burnt) this.version++;
+    if (this.solder.visible && (shape || burnt)) this.write(j.hasLead, j.trimmed && !isStiff(this.pkg));
     this.flux.visible = s.flux > 0.02 || s.burnt > 0.03;
-    if (this.flux.visible && (shape || burnt || Math.abs(b.flux - s.flux) > 0.02)) { this.writeFlux(this.solder.visible, j.hasLead); b.flux = s.flux; }
+    if (this.flux.visible && (shape || burnt || Math.abs(b.flux - s.flux) > 0.02)) { this.writeFlux(this.solder.visible, j.hasLead); b.flux = s.flux; this.version++; }
     if (shape || burnt) { b.v = s.v; b.wp = s.wp; b.wl = s.wl; b.grain = s.grain; b.dist = s.dist; b.liquid = s.liquid; b.burnt = s.burnt; b.lead = j.hasLead; b.trimmed = j.trimmed; }
 
     // Solder surface: a mirror when liquid, satin when frozen, rough when grainy, pale and matte when disturbed.
@@ -536,13 +537,16 @@ class JointView {
     this.tilt.rotation.z = ang;
     this.tilt.position.set(Math.sin(ang) * ph, ph * (1 - Math.cos(ang)) + Math.abs(Math.sin(ang)) * this.pivot * 0.96, 0);
 
+    this.calm = !heatView && j.phase === 'solid' && !j.disturbed && s.burnt < 0.03 && s.lift === 0 && s.liquid === 0 && s.dist === 0
+      && s.v === v && s.wp === j.wetPad && s.wl === j.wetLead && s.grain === clamp(j.grain);
+
     const show = heatView;
     this.heatPad.visible = show; this.heatLead.visible = show && j.hasLead; this.gauge.visible = show && (j.padC > AMBIENT_C + 8 || j.leadC > AMBIENT_C + 8);
     if (show) {
       heatColor(j.padC, liquidus, this.c1); heatColor(j.leadC, liquidus, this.c2);
       this.heatPad.material.color.copy(this.c1); this.heatLead.material.color.copy(this.c2).multiplyScalar(0.55); this.heatLead.material.emissive.copy(this.c2);
       this.halfPad.material.color.copy(this.c1); this.halfLead.material.color.copy(this.c2);
-      if (this.tht) this.heatLead.scale.y = (j.trimmed ? LEAD_CUT : this.leadLen) + 0.03;
+      if (this.tht) this.heatLead.scale.y = leadOut(this.pkg, j.trimmed) + 0.03;
       const fp = clamp((j.padC - AMBIENT_C) / (liquidus - AMBIENT_C)), fl = j.hasLead ? clamp((j.leadC - AMBIENT_C) / (liquidus - AMBIENT_C)) : fp;
       this.halfPad.geometry.setDrawRange(0, Math.floor(fp * RING_SEG + 1e-6) * 6);
       this.halfLead.geometry.setDrawRange(0, Math.floor(fl * RING_SEG + 1e-6) * 6);
@@ -553,6 +557,85 @@ class JointView {
   }
 
   dispose() { for (const o of this.owned) o.dispose(); }
+}
+
+/**
+ * One mesh for the solder of all settled joints and one for their flux film, so that a finished board needs
+ * two draw calls and not two for each joint. Roughness and normal strength go into a vertex attribute.
+ */
+class Settled {
+  readonly solder: Mesh<BufferGeometry, MeshStandardMaterial>;
+  readonly flux: Mesh<BufferGeometry, MeshStandardMaterial>;
+  private key = '';
+  constructor(private readonly group: Group, mats: Mats, shared: Shared) {
+    const sm = mats.solder.clone();
+    sm.color.set(0xffffff); sm.vertexColors = true; sm.normalMap = shared.grain; sm.side = DoubleSide;
+    sm.onBeforeCompile = (sh) => {
+      sh.vertexShader = 'attribute vec2 aSurf;\nvarying vec2 vSurf;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = aSurf;');
+      sh.fragmentShader = 'varying vec2 vSurf;\n' + sh.fragmentShader
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vSurf.x;')
+        .replace('#include <normal_fragment_maps>', ShaderChunk.normal_fragment_maps.replaceAll('normalScale', 'vSurf.y'));
+    };
+    sm.customProgramCacheKey = () => 'settled-solder';
+    const fm = new MeshStandardMaterial({ color: shared.fluxA, roughness: 0.07, metalness: 0, transparent: true, depthWrite: false, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    this.solder = new Mesh(new BufferGeometry(), sm); this.flux = new Mesh(new BufferGeometry(), fm);
+    this.solder.name = 'settled-solder'; this.flux.name = 'settled-flux';
+    this.solder.castShadow = this.solder.receiveShadow = true; this.flux.renderOrder = 2;
+    this.solder.visible = this.flux.visible = false;
+    group.add(this.solder, this.flux);
+  }
+  /** Call it after every joint is up to date. It builds the meshes again only when a settled joint changed. */
+  sync(views: Iterable<JointView>) {
+    const list: JointView[] = [];
+    let key = '';
+    for (const v of views) if (v.root.visible && v.settled) { list.push(v); key += `${v.pad.id}:${v.version};`; }
+    if (key !== this.key) { this.key = key; this.build(list); }
+    this.solder.visible = this.solder.geometry.drawRange.count > 0 && list.length > 0;
+    this.flux.visible = this.flux.geometry.drawRange.count > 0 && list.length > 0;
+    for (const v of list) v.setMerged(true);
+  }
+  private build(list: JointView[]) {
+    const solder: Piece[] = [], flux: Piece[] = [];
+    for (const v of list) {
+      const p = v.parts, m = p.material;
+      if (p.solder) solder.push({ g: p.solder, root: v.root, color: m.color, surf: [m.roughness, m.normalScale.x] });
+      if (p.flux) flux.push({ g: p.flux, root: v.root, alpha: p.fluxOpacity });
+    }
+    fuse(this.solder, solder); fuse(this.flux, flux);
+  }
+  dispose() { for (const m of [this.solder, this.flux]) { m.geometry.dispose(); m.material.dispose(); } }
+}
+interface Piece { g: Grid; root: Group; color?: Color; surf?: [number, number]; alpha?: number }
+
+/** Join the grids into the geometry of a mesh, in the frame of the board. */
+function fuse(mesh: Mesh<BufferGeometry, MeshStandardMaterial>, list: Piece[]) {
+  mesh.geometry.dispose();
+  const out = (mesh.geometry = new BufferGeometry());
+  const verts = list.reduce((n, p) => n + p.g.pos.length / 3, 0), tris = list.reduce((n, p) => n + p.g.geo.index!.count, 0), cs = list[0]?.alpha === undefined ? 3 : 4;
+  out.setDrawRange(0, tris);
+  if (!verts) return;
+  const pos = new Float32Array(verts * 3), nor = new Float32Array(verts * 3), col = new Float32Array(verts * cs), uv = new Float32Array(verts * 2), surf = new Float32Array(cs === 3 ? verts * 2 : 0), idx = new Uint32Array(tris);
+  let v0 = 0, i0 = 0;
+  for (const { g, root, color, surf: sf, alpha } of list) {
+    // The bottom side is a half turn about x: y and z change sign.
+    const k = root.rotation.x ? -1 : 1, o = root.position, n = g.pos.length / 3;
+    for (let i = 0; i < n; i++) {
+      const a = i * 3, b = (v0 + i) * 3, c = (v0 + i) * cs;
+      pos[b] = g.pos[a] + o.x; pos[b + 1] = g.pos[a + 1] * k + o.y; pos[b + 2] = g.pos[a + 2] * k + o.z;
+      nor[b] = g.nor[a]; nor[b + 1] = g.nor[a + 1] * k; nor[b + 2] = g.nor[a + 2] * k;
+      col[c] = g.col[a] * (color?.r ?? 1); col[c + 1] = g.col[a + 1] * (color?.g ?? 1); col[c + 2] = g.col[a + 2] * (color?.b ?? 1);
+      if (alpha !== undefined) col[c + 3] = alpha;
+      if (sf) surf.set(sf, (v0 + i) * 2);
+    }
+    uv.set(g.geo.attributes.uv.array as Float32Array, v0 * 2);
+    const ix = g.geo.index!;
+    for (let i = 0; i < ix.count; i++) idx[i0 + i] = ix.getX(i) + v0;
+    v0 += n; i0 += ix.count;
+  }
+  out.setAttribute('position', new BufferAttribute(pos, 3)); out.setAttribute('normal', new BufferAttribute(nor, 3));
+  out.setAttribute('color', new BufferAttribute(col, cs)); out.setAttribute('uv', new BufferAttribute(uv, 2));
+  if (cs === 3) out.setAttribute('aSurf', new BufferAttribute(surf, 2));
+  out.setIndex(new BufferAttribute(idx, 1));
 }
 
 const B_COLS = 26, B_ROWS = 15;
@@ -603,12 +686,14 @@ export function createJointViews(board: BoardDef, mats: Mats): JointViews {
   const shared: Shared = { grain: grainTexture(), frost: frostTexture(), fluxA: new Color(0xc8801a), fluxB: new Color(0x170b04) };
   const views = new Map<string, JointView>(), pads = new Map<string, PadDef>();
   for (const p of board.pads) { const v = new JointView(board, p, mats, shared); views.set(p.id, v); pads.set(p.id, p); group.add(v.root); }
+  const settled = new Settled(group, mats, shared);
   const bridges = new Map<string, BridgeView>();
   return {
     group,
     update(world, opts) {
       const liq = LIQUIDUS[world.alloy];
       for (const [id, v] of views) { const j = world.joints[id]; v.root.visible = !!j; if (j) v.update(j, liq, opts.heatView, opts.t); }
+      settled.sync(views.values());
       for (const b of bridges.values()) b.mesh.visible = false;
       for (const br of world.bridges) {
         const pa = pads.get(br.a), pb = pads.get(br.b);
@@ -622,6 +707,7 @@ export function createJointViews(board: BoardDef, mats: Mats): JointViews {
     dispose() {
       for (const v of views.values()) v.dispose();
       for (const b of bridges.values()) b.dispose();
+      settled.dispose();
       shared.grain.dispose(); shared.frost.dispose();
       group.removeFromParent(); group.clear();
     },

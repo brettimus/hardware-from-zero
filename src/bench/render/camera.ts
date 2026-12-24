@@ -22,7 +22,15 @@ export interface Subject {
   y: number;
   /** Focus point in world space, for the close views. */
   focus: Vector3;
+  /** Other angles for a near view, in degrees, when a part hides the focus from the usual ones. */
+  angles?: { yaw: number; pitch: number };
 }
+
+/** Camera angles to try for the near views, best first. */
+export const NEAR_ANGLES: Record<'close' | 'inspect', { yaw: number; pitch: number }[]> = {
+  close: [[0, 47], [0, 58], [0, 70], [180, 50], [90, 50], [-90, 50]].map(([yaw, pitch]) => ({ yaw, pitch })),
+  inspect: [[16, 27], [-16, 27], [16, 42], [60, 27], [-60, 27], [100, 27], [-100, 27], [164, 27]].map(([yaw, pitch]) => ({ yaw, pitch })),
+};
 
 const deg = MathUtils.degToRad;
 
@@ -75,7 +83,7 @@ export function framePose(view: ViewId, aspect: number, s: Subject): Pose {
   // Long lens for the close views: the shape of a joint is not distorted and tools do not hit the camera.
   const close = view === 'close';
   const width = close ? 16 : 11.5, minHeight = close ? 9.5 : 6.5;
-  const fov = 13, pitch = deg(close ? 47 : 27), yaw = close ? 0 : deg(16);
+  const fov = 13, { yaw: y0, pitch: p0 } = s.angles ?? NEAR_ANGLES[close ? 'close' : 'inspect'][0], yaw = deg(y0), pitch = deg(p0);
   const t = Math.tan(deg(fov) / 2);
   const dist = Math.max(width / 2 / (t * aspect), minHeight / 2 / t);
   const target = s.focus.clone();

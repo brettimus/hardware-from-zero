@@ -1,0 +1,60 @@
+/* Solder Bench: the page around the game, and the marks over the canvas. Class prefix: sba- */
+#bench { --sb-dur: 180ms; }
+#bench[data-still] { --sb-dur: 0ms; }
+@media (prefers-reduced-motion: reduce) { #bench { --sb-dur: 0ms; } }
+
+/* While a project is open, the game fills the window below the site header and the page does not scroll. */
+body.bench-playing { height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; overscroll-behavior: none; }
+body.bench-playing > header.top { flex: none; }
+body.bench-playing > main { flex: 1; min-height: 0; position: relative; }
+body.bench-playing > .foot { display: none; }
+body.bench-playing #bench, body.bench-playing .bench-game { height: 100%; }
+/* A small window needs the height for the board. The site name and the Back button still lead out of the game. */
+@media (max-width: 860px), (max-height: 520px) {
+  body.bench-playing > header.top nav { display: none; }
+  body.bench-playing > header.top .wrap { min-height: 0; padding-block: 0.3rem; }
+}
+.bench-game .sb-canvas { cursor: crosshair; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.bench-game .sb-canvas:focus:not(:focus-visible) { outline: none; }
+
+.sba-loading { padding: 3rem 1.5rem; display: grid; gap: 0.8rem; justify-items: center; text-align: center; color: var(--soft); }
+.sba-loading h2 { color: var(--ink); }
+.sba-cover { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; padding: 1rem; background: var(--panel); color: var(--soft); }
+.sba-cover-card { max-width: 30rem; padding: 1.4rem 1.5rem; display: grid; gap: 0.8rem; justify-items: start; background: var(--paper); color: var(--ink); border: 1.5px solid var(--ink); border-radius: 8px; }
+.sba-leave { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1.2rem; }
+.sba-leave .btn, .sba-more .btn { min-height: 44px; }
+.sba-more { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1.6rem; }
+
+/* ---- marks over the canvas */
+.sba-marks { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.sba-marks > * { position: absolute; left: 0; top: 0; }
+.sba-ring, .sba-pick { translate: -50% -50%; border-radius: 50%; }
+/* Two colours, so that the ring shows on every board colour. */
+.sba-ring { border: 2px dashed #ffd428; filter: drop-shadow(0 0 1px #1a1b3a) drop-shadow(0 0 1px #1a1b3a); }
+.sba-ring[data-flat] { border-radius: 5px; }
+.sba-pick { border: 3px solid #fff; border-radius: 10px; outline: 2px solid #1a1b3a; box-shadow: inset 0 0 0 2px #1a1b3a; }
+.sba-temp { translate: -50% 0; display: flex; gap: 0.7rem; padding: 0.2rem 0.6rem; background: var(--paper); border: 1.5px solid var(--ink); border-radius: 5px; font-size: 0.92rem; line-height: 1.35; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sba-temp-row[data-hot] { background: var(--yellow); color: #1a1b3a; border-radius: 3px; box-shadow: 0 0 0 3px var(--yellow); }
+
+.sba-view { position: absolute; left: 0.9rem; bottom: 0.9rem; display: grid; gap: 0.4rem; }
+.sba-view-btn { min-height: 44px; background: var(--paper); font-size: 0.95rem; padding-inline: 0.8rem; }
+
+/* ---- the shop covers the bench */
+.sb-shell[data-phase='shop'] .sb-panel { grid-column: 1 / -1; width: 100%; padding: 0; border-left: 0; --market-top: 0.5rem; }
+.sb-shell[data-phase='shop'] .sb-bottom { display: none; }
+
+@container sb (max-width: 720px) {
+  .sba-view { left: auto; right: 0.5rem; bottom: calc(var(--sba-bottom, 4rem) + 0.5rem); grid-auto-flow: column; }
+  .sb-wallet { margin-left: 0.4rem; }
+  /* The bottom bar shows the same sentence. */
+  .sb-shell[data-phase='place'] .sbp-prompt { display: none; }
+  /* The board must stay visible above the sheet. */
+  .sb-shell .sb-panel { max-height: 58cqh; }
+  .sb-shell[data-phase='place'] .sb-panel, .sb-shell[data-phase='inspect'] .sb-panel, .sb-shell[data-phase='test'] .sb-panel { max-height: 42cqh; }
+  .sb-shell[data-phase='shop'] .sb-panel { grid-row: 2 / -1; align-self: stretch; max-height: none; height: 100%; border-radius: 0; }
+}
+/* A window between phone and desktop: the prompt also uses the column of the tool tray, and the view buttons stand below the tray. */
+@container sb (min-width: 721px) and (max-width: 900px) and (min-height: 480px) {
+  .sb-shell .sb-bottom { grid-column: 1 / 3; }
+  .sba-view { bottom: auto; top: calc(var(--sba-tray, 10rem) + 0.6rem); }
+}

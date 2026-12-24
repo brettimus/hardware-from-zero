@@ -61,7 +61,7 @@ export function codeFor(value: number): string {
 
 // ------------------------------------------------------------------- tables
 
-const LED_HEAT = { heatLimitC: 315, heatLimitS: 3 };
+const LED_HEAT = { heatLimitC: 300, heatLimitS: 3 };
 const CAN_HEAT = { heatLimitC: 350, heatLimitS: 3 };
 const IC_HEAT = { heatLimitC: 300, heatLimitS: 5 };
 

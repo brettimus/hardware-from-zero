@@ -260,6 +260,12 @@ The [12-week plan](/plan) covers most of these skills with a desk device powered
 
 <div class="note try">
 
+**Solder a large version in the game.** In the Solder Bench project [Ring development board](/bench?level=ring) you solder a flat board with a radio module, a charger and a pulse sensor, and you choose the resistor that sets the charge current. A real ring is much smaller, uses a flexible board and is assembled by machine.
+
+</div>
+
+<div class="note try">
+
 **Write your list of nine unknowns.** You need a browser and a text file. Do not run or order anything. Allow about 30 minutes.
 
 1. Open the [Aura design page](https://heypcb.ai/ring/designs/aura/ring). Find the sentence that says what still needs prototype tests.

@@ -6,11 +6,12 @@
  * than on a real board, so that the layers stay apart in the depth buffer.
  */
 import {
-  BufferGeometry, Color, CylinderGeometry, Group, InstancedMesh, Matrix4, Mesh,
+  BufferAttribute, BufferGeometry, Color, CylinderGeometry, Group, InstancedMesh, Matrix4, Mesh,
   PlaneGeometry, Shape, ShapeGeometry,
 } from 'three';
 import type { Material, MeshStandardMaterial } from 'three';
-import type { BoardDef, PadDef, Side, SilkDef } from '../contract';
+import type { BoardDef, PackageId, PadDef, Side, SilkDef } from '../contract';
+import { footprint, rotate } from '../sim/footprints';
 import type { Mats } from './api';
 import { PAD_T, canvasTex, circleHole, lathe, merge, rectShape, slab, text } from './parts/geo';
 
@@ -70,6 +71,74 @@ function flipFaces(g: BufferGeometry): BufferGeometry {
   return g;
 }
 
+/** Keep only the side faces of an extruded shape. */
+function walls(g: BufferGeometry): BufferGeometry {
+  const side = g.groups.find((q) => q.materialIndex === 1)!;
+  for (const k of Object.keys(g.attributes)) {
+    const a = g.attributes[k] as BufferAttribute;
+    g.setAttribute(k, new BufferAttribute(a.array.slice(side.start * a.itemSize, (side.start + side.count) * a.itemSize), a.itemSize));
+  }
+  g.clearGroups();
+  return g;
+}
+
+interface Box { x0: number; x1: number; z0: number; z1: number }
+const boxAt = (x: number, z: number, w: number, h: number): Box => ({ x0: x - w / 2, x1: x + w / 2, z0: z - h / 2, z1: z + h / 2 });
+const shared = (a: Box, b: Box) => Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0));
+/** Height of the part bodies above the board. */
+const TALL: Partial<Record<PackageId, number>> = {
+  axial: 2.6, 'led-5mm': 10, 'radial-cap': 11, 'disc-cap': 7.5, 'dip-8': 7.8, header: 2.6, 'to-92': 9, 'to-220': 19, 'coin-holder': 5, 'slide-switch': 4.5,
+  'terminal-2': 10, 'wire-pair': 5, '0805': 1, 'sot-23': 1.2, 'sot-23-5': 1.2, 'jst-ph-2': 5.5, 'module-edge': 2.8, 'breakout-4': 2.6,
+};
+
+/**
+ * Move the reference texts (R1, C1 ...) of the top side to places that the player can see. A body hides the board
+ * behind it, because the camera looks from the front at about 50 degrees. Texts that are already visible stay.
+ */
+function clearRefs(board: BoardDef): SilkDef[] {
+  const top = board.silk.filter((s) => s.side === 'top');
+  const refs = new Map(board.slots.filter((s) => s.mount === 'solder').map((s) => [s.ref, s]));
+  type Label = Extract<SilkDef, { kind: 'text' }>;
+  const isRef = (s: SilkDef): s is Label => s.kind === 'text' && refs.has(s.text);
+  const textBox = (s: Label): Box => { const w = s.text.length * s.size * 0.72, turned = !!s.rot && s.rot % 180 !== 0; return boxAt(s.x, s.z, turned ? s.size : w, turned ? w : s.size); };
+  const hidden: Box[] = [], busy: Box[] = board.pads.map((p) => boxAt(p.x, p.z, p.w + 0.2, p.h + 0.2));
+  const own = new Map<string, Box>();
+  for (const s of refs.values()) {
+    const fp = footprint(s.package, s.pins), body = s.package === 'coin-holder' ? { w: 23.4, h: 23.4 } as typeof fp.body : fp.body, q = rotate({ x: body.dx ?? 0, z: body.dz ?? 0 }, s.rot), turned = s.rot % 180 !== 0;
+    const b = boxAt(s.x + q.x, s.z + q.z, turned ? body.h : body.w, turned ? body.w : body.h);
+    hidden.push({ ...b, z0: b.z0 - 0.75 * TALL[s.package]! });
+    own.set(s.ref, s.pads.map((id) => board.pads.find((p) => p.id === id)!).reduce((a, p) => ({ x0: Math.min(a.x0, p.x - p.w / 2), x1: Math.max(a.x1, p.x + p.w / 2), z0: Math.min(a.z0, p.z - p.h / 2), z1: Math.max(a.z1, p.z + p.h / 2) }), b));
+  }
+  for (const s of top) {
+    if (s.kind === 'text') { if (!refs.has(s.text)) busy.push(textBox(s)); }
+    else if (s.kind === 'circle') busy.push(boxAt(s.x, s.z, 2 * s.r, 2 * s.r));
+    else if (s.kind === 'rect') continue;
+    else for (let i = 1; i < s.pts.length; i++) { const a = s.pts[i - 1], b = s.pts[i]; busy.push(boxAt((a.x + b.x) / 2, (a.z + b.z) / 2, Math.abs(a.x - b.x) + 0.3, Math.abs(a.z - b.z) + 0.3)); }
+  }
+  // The clamps of the board holder cover a strip at both ends of the long axis.
+  const wide = board.w >= board.h, mx = board.w / 2 - (wide ? 1.4 : 0.5), mz = board.h / 2 - (wide ? 0.5 : 1.4);
+  const cost = (l: Label) => {
+    const t = textBox(l), area = (t.x1 - t.x0) * (t.z1 - t.z0);
+    return 10 * (area - shared(t, { x0: -mx, x1: mx, z0: -mz, z1: mz })) + hidden.reduce((n, b) => n + shared(t, b), 0) + 2 * busy.reduce((n, b) => n + shared(t, b), 0);
+  };
+  return top.map((s) => {
+    if (!isRef(s)) return s;
+    const b = own.get(s.text)!, tw = (s.text.length * s.size * 0.72) / 2;
+    let best = s, bestCost = cost(s);
+    if (bestCost > 0.02) {
+      for (let gap = 0.3; gap < 4; gap += 0.4) {
+        const xs = [(b.x0 + b.x1) / 2, b.x0 + tw, b.x1 - tw, b.x0 - tw - gap, b.x1 + tw + gap], zs = [b.z0 - s.size / 2 - gap, b.z1 + s.size / 2 + gap, (b.z0 + b.z1) / 2, b.z0 + s.size / 2, b.z1 - s.size / 2];
+        for (const x of xs) for (const z of zs) {
+          const l: Label = { ...s, x, z, rot: undefined }, c = cost(l) + gap * 0.05;
+          if (c < bestCost - 1e-6) { best = l; bestCost = c; }
+        }
+      }
+    }
+    busy.push(textBox(best));
+    return best;
+  });
+}
+
 export function buildBoard(board: BoardDef, mats: Mats): { group: Group; dispose(): void } {
   const { w, h, thickness: T } = board;
   const group = new Group();
@@ -96,9 +165,10 @@ export function buildBoard(board: BoardDef, mats: Mats): { group: Group; dispose
     for (const p of board.pads) if (p.hole) s.holes.push(circleHole(p.x, p.z, p.hole / 2 + grow));
     return s;
   };
-  put(slab(outline(0.08), T - 0.02, -T + 0.01, 0, 10), board.color === 'tan' ? mats.mask('tan') : mats.fr4, true);
+  // Only the edge and the hole walls: the faces of the laminate would lie too close below the mask.
+  put(walls(slab(outline(0.08), T, -T, 0, 10)), board.color === 'tan' ? mats.mask('tan') : mats.fr4, true);
   const face = () => new ShapeGeometry(outline(0.04), 10);
-  put(merge([face().rotateX(-Math.PI / 2).scale(1, 1, -1), face().rotateX(Math.PI / 2).translate(0, -T, 0)].map((g, i) => (i ? g : flipFaces(g)))), mats.mask(board.color));
+  put(merge([face().rotateX(-Math.PI / 2).scale(1, 1, -1), face().rotateX(Math.PI / 2).translate(0, -T, 0)].map((g, i) => (i ? g : flipFaces(g)))), mats.mask(board.color), true);
 
   // Mask over copper is a little lighter than mask over bare laminate.
   // Practice boards of plain laminate have no mask, so their copper is bare.
@@ -136,7 +206,7 @@ export function buildBoard(board: BoardDef, mats: Mats): { group: Group; dispose
     const padShape = (c: CanvasRenderingContext2D, p: PadDef, grow: number) => {
       c.beginPath();
       if (p.shape === 'round') c.arc(cx(p.x, side), cz(p.z, side), p.w / 2 + grow, 0, 7);
-      else c.roundRect(cx(p.x, side) - p.w / 2 - grow, cz(p.z, side) - p.h / 2 - grow, p.w + 2 * grow, p.h + 2 * grow, grow + 0.01);
+      else c.roundRect(cx(p.x, side) - p.w / 2 - grow, cz(p.z, side) - p.h / 2 - grow, p.w + 2 * grow, p.h + 2 * grow, Math.max(0, grow + 0.01));
       c.fill();
     };
     const track = (c: CanvasRenderingContext2D, t: BoardDef['traces'][number], grow: number) => {
@@ -181,11 +251,12 @@ export function buildBoard(board: BoardDef, mats: Mats): { group: Group; dispose
       });
       for (const t of board.traces) if (t.side === side && planes.has(t.net)) track(c, t, 0);
       c.globalCompositeOperation = 'destination-out';
-      for (const p of board.pads) if (p.hole) { c.beginPath(); c.arc(cx(p.x, side), cz(p.z, side), p.hole / 2 + 0.1, 0, 7); c.fill(); }
+      // The mask is open at every pad, so the pour never covers the pad metal.
+      for (const p of board.pads) if (p.hole || p.side === side) padShape(c, p, -0.03);
     });
     const m = overCopper.clone();
     m.map = map; m.transparent = true; m.depthWrite = false;
-    m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -1;
+    // No polygon offset: at the angle of the board view it is larger than the 0.04 mm between this layer and the pads.
     trash.push(m, map);
     layer(side, POUR_H, m, 0);
   }
@@ -241,9 +312,28 @@ export function buildBoard(board: BoardDef, mats: Mats): { group: Group; dispose
     group.add(im);
   }
 
+  // Bare metal at the test points, where the probes of the meter touch, and vias where a track changes side.
+  const spots: { x: number; z: number; side: Side }[] = board.probes.filter((p) => !board.pads.some((q) => Math.abs(q.x - p.x) < q.w / 2 && Math.abs(q.z - p.z) < q.h / 2));
+  const discs = (list: { x: number; z: number; side: Side }[], geo: BufferGeometry, mat: Material) => {
+    if (!list.length) { geo.dispose(); return; }
+    const im = new InstancedMesh(geo, mat, list.length);
+    list.forEach((p, i) => { if (p.side === 'bottom') m4.copy(toBottom); else m4.identity(); m4.elements[12] = p.x; m4.elements[14] = p.z; im.setMatrixAt(i, m4); });
+    im.receiveShadow = true; im.computeBoundingSphere();
+    trash.push(geo, im); group.add(im);
+  };
+  discs(spots, lathe([[0.62, 0], [0.62, PAD_T - 0.005], [0, PAD_T - 0.005]], 24), metal);
+  const ends = (side: Side) => board.traces.filter((t) => t.side === side).flatMap((t) => [t.pts[0], t.pts[t.pts.length - 1]].map((p) => ({ ...p, net: t.net })));
+  const onHole = (p: { x: number; z: number }) => board.pads.some((q) => q.hole && Math.hypot(q.x - p.x, q.z - p.z) < q.w / 2);
+  const other: Side = board.solderSide === 'top' ? 'bottom' : 'top';
+  const vias = ends(other).filter((p, i, all) => !onHole(p) && all.findIndex((q) => Math.hypot(q.x - p.x, q.z - p.z) < 0.3) === i)
+    .flatMap((p) => (['top', 'bottom'] as Side[]).map((side) => ({ x: p.x, z: p.z, side })))
+    .filter((p) => !board.pads.some((q) => q.side === p.side && Math.abs(q.x - p.x) < q.w / 2 + 0.1 && Math.abs(q.z - p.z) < q.h / 2 + 0.1));
+  discs(vias, lathe([[0.36, 0], [0.36, PAD_T - 0.01], [0.17, PAD_T - 0.01]], 18), metal);
+  discs(vias, lathe([[0.19, TRACE_H + 0.006], [0, TRACE_H + 0.006]], 14), barrel);
+
   // Silkscreen: one picture for each side that has any.
   for (const side of ['top', 'bottom'] as Side[]) {
-    const silk = board.silk.filter((s) => s.side === side);
+    const silk = side === 'top' ? clearRefs(board) : board.silk.filter((s) => s.side === side);
     if (!silk.length) continue;
     const map = canvasTex(w, h, 32, (c) => {
       c.fillStyle = c.strokeStyle = '#fff';

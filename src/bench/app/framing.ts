@@ -1,0 +1,168 @@
+/**
+ * Camera framing for the game. The stage moves the camera between its presets. This file adds a shift and a
+ * zoom, so that the subject is in the middle of the part of the canvas that no overlay covers.
+ * Nothing here moves while the iron is on the board, except after a change of the canvas size.
+ */
+import { Vector3 } from 'three';
+import type { BoardDef, Pt } from '../contract';
+import type { Stage, ViewId } from '../render/api';
+import { BOARD_CLEARANCE } from '../render/benchProps';
+import { framePose } from '../render/camera';
+import type { Shell } from '../ui/shell';
+
+/** Free part of the canvas, in canvas pixels. */
+export interface FreeRect { x: number; y: number; w: number; h: number }
+
+export interface Framing {
+  readonly view: ViewId;
+  readonly focus: Pt;
+  readonly free: FreeRect;
+  /** Pixels per millimetre at the focus, after the last frame. */
+  readonly scale: number;
+  set(view: ViewId, focus?: Pt | null): void;
+  /** More things to show in the board view, as world points. */
+  include(points: Vector3[]): void;
+  /** Read the overlays again. Call it after a change of the interface. */
+  measure(): void;
+  /** Move by a distance in canvas pixels. Only for the close view. */
+  pan(dx: number, dy: number): void;
+  /** Advance the shift and the zoom. Returns true while they still move. */
+  step(dt: number): boolean;
+}
+
+/** Width and height of board, in mm, that the free area must show in the near views. */
+const NEAR = { close: { w: 12.5, h: 8.2 }, inspect: { w: 8.5, h: 6.4 } };
+/** The near views never show less than this many pixels per millimetre, so that a finger can aim. */
+const MIN_NEAR_SCALE = 30;
+/** Room for the temperature bars on a phone. It is kept free all the time, so that they do not move the view when they appear. */
+const PHONE_HEAT = 58;
+/** Smaller changes of the free area do not move the camera, px. */
+const SLACK = 28;
+
+export function createFraming(stage: Stage, shell: Shell, board: BoardDef, opts: { still: boolean; liveHeat: boolean; frozen(): boolean }): Framing {
+  let view: ViewId = 'bench';
+  let focus: Pt = { x: 0, z: 0 };
+  let extra: Vector3[] = [];
+  let free: FreeRect = { x: 0, y: 0, w: 1, h: 1 };
+  /** Free area that the camera uses now. */
+  let used: FreeRect = free;
+  let size = '';
+  const goal = { x: 0, y: 0, zoom: 1 };
+  const now = { x: 0, y: 0, zoom: 1 };
+  let applied = '';
+  let fresh = true;
+  const { canvas } = shell;
+  const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+  const xs = board.pads.map((p) => p.x), zs = board.pads.map((p) => p.z);
+  /** The close view stays over the pads. */
+  const area = { x0: Math.min(...xs) - 1, x1: Math.max(...xs) + 1, z0: Math.min(...zs) - 1, z1: Math.max(...zs) + 1 };
+
+  function measure(): void {
+    const c = canvas.getBoundingClientRect();
+    if (!c.width || !c.height) return;
+    const inset = shell.insets();
+    let left = inset.left, right = inset.right, top = inset.top;
+    const phone = c.width <= 720;
+    if (!phone) {
+      // The tool tray and the iron card stand beside the free area.
+      const edge = (n: HTMLElement) => { const r = n.getBoundingClientRect(); return r.width ? r : null; };
+      const a = edge(shell.left), b = edge(shell.right);
+      if (a) left = Math.max(left, a.right - c.left);
+      if (b) right = Math.max(right, c.right - b.left);
+    } else if (view === 'close' && opts.liveHeat) {
+      const bar = shell.top.getBoundingClientRect().bottom - c.top;
+      top = Math.max(top, bar + PHONE_HEAT);
+    }
+    free = { x: left, y: top, w: Math.max(40, c.width - left - right), h: Math.max(40, c.height - top - inset.bottom) };
+    const key = `${c.width}x${c.height}`;
+    const resized = key !== size;
+    size = key;
+    const moved = Math.max(Math.abs(free.x - used.x), Math.abs(free.y - used.y), Math.abs(free.w - used.w), Math.abs(free.h - used.h));
+    if (resized || (!opts.frozen() && moved > SLACK)) { used = free; aim(); }
+  }
+
+  /** Work out the shift and the zoom for the present view. The stage pose is computed again here, because the camera can still be on its way. */
+  function aim(): void {
+    const W = canvas.clientWidth, H = canvas.clientHeight;
+    if (!W || !H) return;
+    const y = BOARD_CLEARANCE + board.thickness;
+    const f = stage.toWorld(focus);
+    const pose = framePose(view, W / H, { w: board.w, h: board.h, y, focus: f });
+    const cx = used.x + used.w / 2, cy = used.y + used.h / 2;
+    let zoom = 1, bx = W / 2, by = H / 2;
+    if (view === 'board') {
+      const { target, yaw, pitch, dist, fov } = pose;
+      const back = new Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+      const side = new Vector3(Math.cos(yaw), 0, -Math.sin(yaw)), up = back.clone().cross(side);
+      const k = H / 2 / Math.tan((fov * Math.PI) / 360);
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      const corners = [-1, 1].flatMap((sx) => [-1, 1].map((sz) => new Vector3((sx * board.w) / 2, y, (sz * board.h) / 2)));
+      for (const p of [...corners, ...extra]) {
+        const q = p.clone().sub(target), d = dist - q.dot(back);
+        const px = W / 2 + (q.dot(side) / d) * k, py = H / 2 - (q.dot(up) / d) * k;
+        x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py);
+      }
+      zoom = Math.min((used.w * 0.88) / (x1 - x0), (used.h * 0.82) / (y1 - y0), 1.3);
+      bx = (x0 + x1) / 2; by = (y0 + y1) / 2;
+    } else if (view !== 'bench') {
+      const near = NEAR[view];
+      const present = H / 2 / Math.tan((pose.fov * Math.PI) / 360) / pose.dist;
+      zoom = Math.max(MIN_NEAR_SCALE, Math.min(used.w / near.w, used.h / near.h)) / present;
+    } else zoom = Math.max(0.8, Math.min(1, used.h / (H * 0.72)));
+    goal.zoom = zoom;
+    goal.x = W / 2 + (bx - W / 2) * zoom - cx;
+    goal.y = H / 2 + (by - H / 2) * zoom - cy;
+    stage.invalidate();
+  }
+
+  function apply(): void {
+    const W = canvas.clientWidth, H = canvas.clientHeight, cam = stage.camera;
+    const key = `${W},${H},${now.x.toFixed(2)},${now.y.toFixed(2)},${now.zoom.toFixed(4)}`;
+    if (key === applied || !W || !H) return;
+    applied = key;
+    cam.zoom = now.zoom;
+    cam.setViewOffset(W, H, now.x, now.y, W, H);
+  }
+
+  return {
+    get view() { return view; },
+    get focus() { return focus; },
+    get free() { return free; },
+    get scale() {
+      const a = stage.project(focus), b = stage.project({ x: focus.x + 1, z: focus.z });
+      return Math.hypot(a.x - b.x, a.y - b.y) || 1;
+    },
+    set(next, at) {
+      const same = next === view && (at === undefined || (at !== null && at.x === focus.x && at.z === focus.z));
+      view = next;
+      if (at !== undefined) focus = at ? { x: at.x, z: at.z } : { x: 0, z: 0 };
+      if (same) return;
+      stage.setView(view, focus);
+      measure();
+      used = free;
+      aim();
+    },
+    include(points) { extra = points; aim(); },
+    measure,
+    pan(dx, dy) {
+      if (view !== 'close') return;
+      // From the scale, not from the present picture: the camera can still be on its way to the last focus.
+      const k = this.scale;
+      focus = { x: clamp(focus.x + dx / k, area.x0, area.x1), z: clamp(focus.z + dy / (k * 0.78), area.z0, area.z1) };
+      stage.setView(view, focus);
+    },
+    step(dt) {
+      // The same speed as the camera moves of the stage.
+      const k = opts.still || fresh ? 1 : 1 - Math.exp(-dt * 7);
+      fresh = false;
+      let moving = false;
+      for (const a of ['x', 'y', 'zoom'] as const) {
+        const d = goal[a] - now[a];
+        if (Math.abs(d) < (a === 'zoom' ? 0.0005 : 0.1)) now[a] = goal[a];
+        else { now[a] += d * k; moving = true; }
+      }
+      apply();
+      return moving;
+    },
+  };
+}

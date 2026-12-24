@@ -46,7 +46,8 @@ function markingLine(part: PartType): string {
   return text ? `Marking: ${text}.` : '';
 }
 
-export function createPlaceTray(root: HTMLElement, dispatch: Dispatch): Panel {
+/** `onPick` gets the picked part, or null. The 3D view shows a preview of it on the board. */
+export function createPlaceTray(root: HTMLElement, dispatch: Dispatch, onPick?: (partId: string | null) => void): Panel {
   const partsEl: HTMLElement = h('div', { class: 'sbp-block' });
   const slotsEl: HTMLElement = h('div', { class: 'sbp-block' });
   const foot: HTMLElement = h('div', { class: 'sbp-foot' });
@@ -63,6 +64,7 @@ export function createPlaceTray(root: HTMLElement, dispatch: Dispatch): Panel {
 
   const pick = (id: string) => {
     picked = picked === id ? null : id;
+    onPick?.(picked);
     if (current) update(current);
     // On a phone the places are below the edge of the sheet. Show the first empty one.
     if (picked) slotsEl.querySelector('.sbp-ready')?.scrollIntoView({ block: 'nearest' });
@@ -95,7 +97,7 @@ export function createPlaceTray(root: HTMLElement, dispatch: Dispatch): Panel {
   function update(view: SessionView): void {
     current = view;
     const owned = Object.entries(view.inventory).filter(([, n]) => n > 0);
-    if (picked && !(view.inventory[picked] > 0)) picked = null;
+    if (picked && !(view.inventory[picked] > 0)) { picked = null; onPick?.(null); }
     prompt.set(view.prompt);
 
     drawParts(JSON.stringify([owned, picked]), () => {

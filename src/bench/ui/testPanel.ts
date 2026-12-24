@@ -191,7 +191,7 @@ export function createTestPanel(root: HTMLElement, dispatch: Dispatch): Panel {
     const ma = on && result ? result.supply.ma : 0;
     drawPower(JSON.stringify([view.project.id, on, volts, ma, limited]), () => [
       h('h3', {}, 'Step 2: power'),
-      h('p', { class: 'sbp-soft' }, `${view.project.supply.label}. The supply gives at most ${view.project.supply.limitMa} mA.`),
+      h('p', { class: 'sbp-soft' }, `${view.project.supply.label.replace(/\.$/, '')}. The supply gives at most ${view.project.supply.limitMa} mA.`),
       h('div', { class: 'sbp-supply' },
         h('dl', {},
           h('div', {}, h('dt', {}, 'Voltage'), h('dd', {}, volts.toFixed(2), h('small', {}, ' V'))),

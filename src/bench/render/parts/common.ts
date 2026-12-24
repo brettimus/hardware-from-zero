@@ -2,10 +2,10 @@
 import type { PartType } from '../../contract';
 import type { Mats } from '../api';
 import { CylinderGeometry } from 'three';
+import { OUT, type LeadSection } from './leads';
 import { type Bag, type P3, PAD_T, box, can, merge, sweep } from './geo';
 
-/** Lead length below the solder side of the board, in mm. */
-export const OUT = { long: 3, rigid: 1.8, cut: 1 };
+export { OUT };
 
 export interface Ctx {
   bag: Bag;
@@ -58,7 +58,8 @@ export function positive(t: PartType): number {
 }
 
 /** Round wire lead of one pin: follows `path`, then goes down through the hole. The last part can be cut off. */
-export function wireLead(c: Ctx, pin: number, path: P3[], r = 0.27, extra = 0): void {
+export function wireLead(c: Ctx, pin: number, path: P3[], section: LeadSection, extra = 0): void {
+  const r = section.w / 2;
   const p = c.lp[pin];
   const y1 = -c.T - OUT.cut, y2 = -c.T - OUT.long - extra;
   c.bag.add(c.mats.tin, 'lead', sweep([...path, [p.x, y1, p.z]], [0, 0, 1], { r, seg: 8 }));
@@ -66,7 +67,7 @@ export function wireLead(c: Ctx, pin: number, path: P3[], r = 0.27, extra = 0): 
 }
 
 /** Stiff rectangular pin from y down through the hole, with a slightly narrower end. */
-export function pinLead(c: Ctx, pin: number, yTop: number, w = 0.5, d = 0.5, mat = c.mats.tin, out = OUT.rigid): void {
+export function pinLead(c: Ctx, pin: number, yTop: number, { w, d }: LeadSection, mat = c.mats.tin, out = OUT.rigid): void {
   const p = c.lp[pin];
   const y1 = -c.T - OUT.cut, y2 = -c.T - out;
   c.bag.add(mat, 'lead', sweep([[p.x, yTop, p.z], [p.x, y1, p.z]], [1, 0, 0], { w, t: d }));

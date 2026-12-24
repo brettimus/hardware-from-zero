@@ -3,18 +3,21 @@ import {
   ACESFilmicToneMapping, Color, DirectionalLight, Group, HemisphereLight, PCFShadowMap, PMREMGenerator, Plane, Raycaster, Scene, SpotLight,
   SRGBColorSpace, Vector2, Vector3, WebGLRenderer,
 } from 'three';
-import type { WebGLRenderTarget } from 'three';
+import { Mesh, type Material, type WebGLRenderTarget } from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { Pt, Side } from '../contract';
 import type { Stage, StageOpts, ViewId } from './api';
 import { BOARD_CLEARANCE, createProps } from './benchProps';
-import { CameraRig, framePose } from './camera';
+import { CameraRig, NEAR_ANGLES, framePose } from './camera';
 import { createMats } from './materials';
 
 const FLIP_S = 0.5;
 /** Distance from the shadow centre to the key light. It stays below the lamp head, so the lamp does not shade the board. */
 const KEY_DIST = 225;
 const PICK_MARGIN = 15;
+
+/** The stage also has a method for harnesses: hold the board at a flip progress from 0 (top) to 1 (bottom) and draw it. */
+export interface TurnableStage extends Stage { setTurn(k: number): void }
 
 export async function createStage(opts: StageOpts): Promise<Stage> {
   const { canvas } = opts;
@@ -92,8 +95,11 @@ export async function createStage(opts: StageOpts): Promise<Stage> {
   let side: Side = 'top';
   let view: ViewId = 'bench';
   let focus: Pt = { x: 0, z: 0 };
+  let angles: { yaw: number; pitch: number } | undefined;
   /** Flip progress: 0 shows the top, 1 shows the bottom. */
   let turn = 0;
+  /** A pose set with `setTurn` stays until the next `setSide`. */
+  let held = false;
   let width = 0, height = 0;
 
   const along = () => bw >= bh;
@@ -108,7 +114,7 @@ export async function createStage(opts: StageOpts): Promise<Stage> {
   };
   const reframe = (immediate: boolean) => {
     if (!width) return;
-    rig.goTo(framePose(view, width / height, { w: bw, h: bh, y: surfaceY(), focus: toWorld(focus) }), immediate || still);
+    rig.goTo(framePose(view, width / height, { w: bw, h: bh, y: surfaceY(), focus: toWorld(focus), angles }), immediate || still);
     aimShadow();
     invalidate();
   };
@@ -117,8 +123,48 @@ export async function createStage(opts: StageOpts): Promise<Stage> {
     props.holder.flipper.rotation.x = Math.PI * k;
     // A wide board rises while it turns, so that its edge and its tall parts clear the bench.
     const need = Math.max(10, Math.min(bw, bh) / 2 + 8 - BOARD_CLEARANCE);
-    props.holder.carriage.position.y = BOARD_CLEARANCE + bt / 2 + need * Math.sin(Math.PI * k);
+    const lift = need * Math.sin(Math.PI * k), axis = BOARD_CLEARANCE + bt / 2;
+    props.holder.carriage.position.y = axis + lift;
+    // The posts have two sliding stages. The middle tube rises half as far as the rod inside it.
+    props.holder.middle.position.y = axis + lift / 2;
     props.root.updateMatrixWorld(true);
+  };
+
+  // ------------------------------------------------- free line of sight
+  const sight = new Raycaster();
+  const AROUND = Array.from({ length: 8 }, (_, i) => [0.8 * Math.cos((i * Math.PI) / 4), 0.8 * Math.sin((i * Math.PI) / 4)]);
+  /**
+   * Choose the camera angles of a near view: the first ones from which the parts do not hide the focus.
+   * The test uses the final side of the board, so it also works at the start of a flip.
+   */
+  const findAngles = () => {
+    angles = undefined;
+    if (view !== 'close' && view !== 'inspect') return;
+    const bodies: Mesh[] = [];
+    for (const g of boardRoot.children) if (g.visible && g.name.startsWith('part-')) g.traverse((o) => {
+      const m = o as Mesh;
+      if (m.isMesh && m.visible && (m.material as Material).depthWrite) bodies.push(m);
+    });
+    if (!bodies.length) return;
+    const now = turn;
+    turn = side === 'top' ? 0 : 1;
+    poseBoard();
+    const at = toWorld(focus, 0.25), dir = new Vector3(), from = new Vector3();
+    let least = Infinity;
+    for (const a of NEAR_ANGLES[view]) {
+      const y = (a.yaw * Math.PI) / 180, p = (a.pitch * Math.PI) / 180;
+      dir.set(Math.sin(y) * Math.cos(p), Math.sin(p), Math.cos(y) * Math.cos(p));
+      let hits = 0;
+      for (const [dx, dz] of AROUND) {
+        sight.set(from.set(at.x + dx, at.y, at.z + dz), dir);
+        if (sight.intersectObjects(bodies, false).length) hits++;
+      }
+      if (hits < least) { least = hits; angles = a; }
+      // The inner half of a surface pad lies under its part, so three free places are enough.
+      if (hits <= 5) break;
+    }
+    turn = now;
+    poseBoard();
   };
 
   // -------------------------------------------------------------------- loop
@@ -131,7 +177,7 @@ export async function createStage(opts: StageOpts): Promise<Stage> {
     for (const cb of [...listeners]) cb(dt);
     let moving = false;
     const goal = side === 'top' ? 0 : 1;
-    if (turn !== goal) {
+    if (turn !== goal && !held) {
       turn = goal > turn ? Math.min(goal, turn + dt / FLIP_S) : Math.max(goal, turn - dt / FLIP_S);
       poseBoard();
       moving = turn !== goal;
@@ -186,7 +232,7 @@ export async function createStage(opts: StageOpts): Promise<Stage> {
   // ----------------------------------------------------------------- picking
   const ray = new Raycaster(), ndc = new Vector2(), plane = new Plane(new Vector3(0, 1, 0), 0), hit = new Vector3();
 
-  const stage: Stage = {
+  const stage: TurnableStage = {
     scene, camera, renderer, mats, boardRoot, toolRoot,
     anchors: props.anchors,
     get side() { return side; },
@@ -204,12 +250,15 @@ export async function createStage(opts: StageOpts): Promise<Stage> {
     setView(next, at, immediate = false) {
       view = next;
       if (at !== undefined) focus = at ? { x: at.x, z: at.z } : { x: 0, z: 0 };
+      findAngles();
       reframe(immediate);
     },
     setSide(next, immediate = false) {
       if (next === side && !immediate) return;
+      held = false;
       side = next;
       if (immediate || still) { turn = side === 'top' ? 0 : 1; poseBoard(); }
+      findAngles();
       reframe(immediate);
       invalidate();
     },
@@ -234,6 +283,7 @@ export async function createStage(opts: StageOpts): Promise<Stage> {
     setTheme,
     resize,
     renderNow() { frame(0); },
+    setTurn(k) { held = true; turn = k; poseBoard(); renderer.render(scene, camera); },
     dispose() {
       if (dead) return;
       dead = true;

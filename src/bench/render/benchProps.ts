@@ -73,6 +73,8 @@ export interface Holder {
   readonly group: Group;
   /** Moves up during a flip so that a wide board clears the bench. */
   readonly carriage: Group;
+  /** Middle tubes of the posts. They rise half as far as the carriage. */
+  readonly middle: Group;
   /** Turns about local x. Its origin is the centre of the board thickness. */
   readonly flipper: Group;
   setSize(long: number, short: number, thickness: number): void;
@@ -277,20 +279,23 @@ export function createProps(mats: Mats): Props {
   const lamp = new Vector3(-162, 200, -22);
   {
     const foot = new Vector3(18, 0, -172), knee = new Vector3(52, 215, -196), neck = new Vector3(-150, 246, -38);
+    // The arms and the shade give no shadow: a hard band across the board hides detail in the close views.
+    const L = new Bag();
     S.add(lathe([[0, 9], [30, 9], [38, 7], [41, 3], [41, 0], [0, 0]].reverse()), CREAM, [foot.x, -MAT_T, foot.z]);
     contacts.push([foot.x, foot.z, 98, 98, 0.38]);
     for (const o of [-4.5, 4.5]) {
       const v = new Vector3(0, 0, o);
-      S.addM(rod(foot.clone().setY(8).add(v), knee.clone().add(v), 2.4, 14), CREAM, new Matrix4());
-      S.addM(rod(knee.clone().add(v), neck.clone().add(v), 2.4, 14), CREAM, new Matrix4());
+      L.addM(rod(foot.clone().setY(8).add(v), knee.clone().add(v), 2.4, 14), CREAM, new Matrix4());
+      L.addM(rod(knee.clone().add(v), neck.clone().add(v), 2.4, 14), CREAM, new Matrix4());
     }
-    for (const j of [foot.clone().setY(10), knee, neck]) G.add(cyl(7, 7, 15, 28), BLACK, [j.x, j.y, j.z], [Math.PI / 2, 0, 0]);
+    for (const j of [foot.clone().setY(10), knee, neck]) L.add(cyl(7, 7, 15, 28), BLACK, [j.x, j.y, j.z], [Math.PI / 2, 0, 0]);
     const aim = lamp.clone().negate().normalize();
     const hq = new Quaternion().setFromUnitVectors(new Vector3(0, -1, 0), aim);
     const hm = new Matrix4().compose(lamp, hq, new Vector3(1, 1, 1));
     // Outer and inner skin of the shade.
-    S.addM(lathe([[37, -10], [38, -9], [30, 16], [19, 34], [12, 40], [0, 41]]), CREAM, hm);
-    S.addM(lathe([[0, 38], [17, 32], [28, 15], [36, -10], [37, -10]]), 0xfffaf0, hm);
+    L.addM(lathe([[37, -10], [38, -9], [30, 16], [19, 34], [12, 40], [0, 41]]), CREAM, hm);
+    L.addM(lathe([[0, 38], [17, 32], [28, 15], [36, -10], [37, -10]]), 0xfffaf0, hm);
+    root.add(L.mesh(satin, false));
   }
 
   // ESD snap on the mat, and its ground cable.
@@ -359,9 +364,9 @@ export function createProps(mats: Mats): Props {
 }
 
 function createHolder(mats: Mats, satin: Material, gloss: Material, metal: Material, contactMat: MeshBasicMaterial): Holder {
-  const group = new Group(), carriage = new Group(), flipper = new Group();
+  const group = new Group(), carriage = new Group(), middle = new Group(), flipper = new Group();
   group.name = 'holder';
-  group.add(carriage);
+  group.add(carriage, middle);
   carriage.add(flipper);
   const built: Mesh[] = [];
   const clear = () => { for (const m of built) { m.geometry.dispose(); m.removeFromParent(); } built.length = 0; };
@@ -369,12 +374,13 @@ function createHolder(mats: Mats, satin: Material, gloss: Material, metal: Mater
   const ALU = 0xb4b8bd, DARK = 0x222429, YELLOW = 0xf0bd2c;
 
   return {
-    group, carriage, flipper,
+    group, carriage, middle, flipper,
     setSize(L, short, t) {
       clear();
       const axis = BOARD_CLEARANCE + t / 2, e = L / 2, post = e + 15;
       carriage.position.y = axis;
-      const grip = Math.min(24, Math.max(8, short * 0.45));
+      // Narrow clamps with a small overlap: parts of the real boards come within 0.5 mm of the edge.
+      const grip = Math.min(24, Math.max(8, short * 0.33));
 
       // Fixed: rail, feet, outer posts.
       const still = new Bag(), stillM = new Bag(), feet = new Bag();
@@ -390,19 +396,22 @@ function createHolder(mats: Mats, satin: Material, gloss: Material, metal: Mater
       put(group, feet.mesh(mats.rubber, false));
 
       // Slides up during a flip: inner rods and bearing blocks.
-      const slide = new Bag(), rods = new Bag();
+      const slide = new Bag(), rods = new Bag(), tubes = new Bag();
+      middle.position.y = axis;
       for (const s of [-1, 1]) {
         rods.add(cyl(2.2, 2.2, 24, 20), 0xd5d8dc, [s * post, -12.4, 0]);
+        tubes.add(cyl(3, 3, 17.6, 24), 0xc6cace, [s * post, -15.4, 0]);
         slide.add(box(8, 11, 11, 2.4), DARK, [s * post, 0, 0]);
       }
       put(carriage, slide.mesh(satin));
       put(carriage, rods.mesh(metal));
+      put(middle, tubes.mesh(metal));
 
       // Turns with the board: jaws, axles, knobs.
       const jaw = new Bag(), axle = new Bag(), knob = new Bag();
       for (const s of [-1, 1]) {
         jaw.add(box(5.4, t + 5, grip, 1), DARK, [s * (e + 3), 0, 0]);
-        for (const y of [-1, 1]) jaw.add(box(2.2, 1.5, grip - 1.5, 0.6), DARK, [s * (e - 0.1), y * (t / 2 + 0.8), 0]);
+        for (const y of [-1, 1]) jaw.add(box(1.6, 1.5, grip - 1.5, 0.6), DARK, [s * (e + 0.35), y * (t / 2 + 0.8), 0]);
         axle.add(cyl(2.4, 2.4, 18, 20), 0xd5d8dc, [s * (e + 13), 0, 0], [0, 0, Math.PI / 2]);
         const k = s * (post + 9.5);
         knob.add(cyl(6.4, 6.4, 7, 30), YELLOW, [k, 0, 0], [0, 0, Math.PI / 2]);

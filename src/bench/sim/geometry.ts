@@ -14,6 +14,10 @@ export const TIP_RADIUS: Record<TipKind, number> = { conical: 0.5, chisel: 1.2 }
 export const TIP_FEED_RADIUS: Record<TipKind, number> = { conical: 0.4, chisel: 0.5 };
 /** Wire that ends this far outside a pad still touches the joint, mm. */
 export const FEED_MARGIN = 0.3;
+/** The side of the wire end reaches a lead or terminal that is closer than this, mm. */
+const WIRE_REACH = 0.45;
+/** What the wire end touches on a joint. */
+export type FeedSurface = 'pad' | 'lead' | 'both';
 /** Distance over which a contact changes from none to full, as a fraction of the tip radius. */
 const RAMP = 0.6;
 /** Distance from the lead-only place to full pad contact, mm. */
@@ -98,6 +102,7 @@ function coupling(board: BoardDef, pad: PadDef, p: Pt, tip: TipKind): { padK: nu
 
 /** Joint whose pad is nearest to p, when the pad edge is within maxDist. A point on the pad has distance 0. */
 export function nearestJoint(board: BoardDef, p: Pt, maxDist: number): string | null {
+  if (!Number.isFinite(p.x) || !Number.isFinite(p.z)) return null;
   let best: string | null = null;
   let bestD = Infinity;
   let bestC = Infinity;
@@ -160,7 +165,7 @@ export function spotPoint(board: BoardDef, jointId: string, spot: Spot, tip: Tip
   return { x: pad.x + f.out.x * s, z: pad.z + f.out.z * s };
 }
 
-/** A point on the joint on the far side from the iron. With ironAt null, the iron is assumed at the 'both' place. */
+/** A point where pad and lead meet, on the far side from the iron. The wire touches both there. With ironAt null, the iron is assumed at the 'both' place. */
 export function feedPoint(board: BoardDef, jointId: string, ironAt: Pt | null): Pt {
   const pad = padById(board, jointId);
   const iron = ironAt ?? spotPoint(board, jointId, 'both', 'conical');
@@ -169,9 +174,13 @@ export function feedPoint(board: BoardDef, jointId: string, ironAt: Pt | null): 
     const d = Math.min(leadRadius(pad) + 0.35, Math.min(pad.w, pad.h) / 2 - 0.1);
     for (const dir of DIRS) options.push({ x: pad.x + dir.x * d, z: pad.z + dir.z * d });
   } else {
-    const hx = pad.w / 2 - 0.05;
-    const hz = pad.h / 2 - 0.05;
-    for (const sx of [0, 1, -1]) for (const sz of [0, 1, -1]) options.push({ x: pad.x + sx * hx, z: pad.z + sz * hz });
+    // Near the edge of the terminal, at the two sides of the pad.
+    const f = surfaceFrame(board, pad);
+    const side = (f.out.x !== 0 ? pad.h : pad.w) / 2 - 0.05;
+    for (const du of [0, WIRE_REACH - 0.01, 0.01 - WIRE_REACH]) for (const v of [side, -side]) {
+      const u = Math.max(0.05, Math.min(f.len - 0.05, f.cover + du)) - f.len / 2;
+      options.push({ x: pad.x + f.out.x * u + f.out.z * v, z: pad.z + f.out.z * u + f.out.x * v });
+    }
   }
   let best = options[0];
   let bestS = -Infinity;
@@ -182,16 +191,31 @@ export function feedPoint(board: BoardDef, jointId: string, ironAt: Pt | null): 
   return best;
 }
 
-/** What the end of the solder wire touches at p. */
-export function feedTargetAt(board: BoardDef, p: Pt, iron: IronState, tip: TipKind): { target: 'joint' | 'tip' | 'board'; jointId: string | null } {
+/** What the end of the solder wire touches at p. For a joint, `surface` says which part of it. */
+export function feedTargetAt(
+  board: BoardDef, p: Pt, iron: IronState, tip: TipKind,
+): { target: 'joint' | 'tip' | 'board'; jointId: string | null; surface?: FeedSurface } {
   if (iron.where !== 'stand' && Math.hypot(p.x - iron.x, p.z - iron.z) <= TIP_FEED_RADIUS[tip]) return { target: 'tip', jointId: null };
   const jointId = nearestJoint(board, p, FEED_MARGIN);
-  return jointId === null ? { target: 'board', jointId: null } : { target: 'joint', jointId };
+  if (jointId === null) return { target: 'board', jointId: null };
+  return { target: 'joint', jointId, surface: feedSurface(padById(board, jointId), p, board) };
 }
 
-/** Which surface the wire touches on a joint. On the lead of a through-hole joint it touches only the lead. */
-export function feedSurface(pad: PadDef, p: Pt): 'lead' | 'both' {
-  return pad.kind === 'tht' && Math.hypot(p.x - pad.x, p.z - pad.z) < leadRadius(pad) * 0.8 ? 'lead' : 'both';
+/**
+ * Which surface the wire touches on a joint: only the lead when it stands on the lead, only the pad when
+ * it is too far from the lead, and both in between. A surface pad needs the board to find its terminal;
+ * without the board the result for a surface pad is 'both'.
+ */
+export function feedSurface(pad: PadDef, p: Pt, board?: BoardDef): FeedSurface {
+  if (pad.kind === 'tht') {
+    const d = Math.hypot(p.x - pad.x, p.z - pad.z);
+    const lead = leadRadius(pad);
+    return d < lead * 0.8 ? 'lead' : d > lead + WIRE_REACH ? 'pad' : 'both';
+  }
+  if (!board) return 'both';
+  const f = surfaceFrame(board, pad);
+  const u = along(pad, f, p) - f.cover;
+  return u < -WIRE_REACH ? 'lead' : u > WIRE_REACH ? 'pad' : 'both';
 }
 
 /** Solder volume that makes an ideal joint on this pad, mm³. */

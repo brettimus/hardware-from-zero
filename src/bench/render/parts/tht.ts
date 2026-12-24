@@ -1,6 +1,7 @@
 /** Models of the through-hole packages. Every builder draws in the part frame (see common.ts). */
 import { BufferGeometry, CatmullRomCurve3, CylinderGeometry, Float32BufferAttribute, Matrix4, MeshStandardMaterial, Path, Shape, TubeGeometry, Vector2, Vector3 } from 'three';
 import { BAND, COLORS, GLOW, OUT, cathode, pinLead, positive, wireLead, type Ctx } from './common';
+import { LEAD, isGlassDiode } from './leads';
 import { at, bend, box, can, canvasTex, circleHole, decal, lathe, rbox, rectShape, slab, sweep, text, type P3 } from './geo';
 
 const X = new Matrix4().makeRotationZ(-Math.PI / 2); // turns the Y axis to the X axis
@@ -11,14 +12,14 @@ const alongX = (g: BufferGeometry) => g.applyMatrix4(X);
 export function axial(c: Ctx): void {
   const { bag, type, mats, lp } = c;
   const diode = type.kind === 'diode';
-  const glass = diode && /4148|914|zener|glass/i.test((type.marking?.text ?? '') + type.id);
+  const glass = diode && isGlassDiode((type.marking?.text ?? '') + type.id);
   const L = diode ? (glass ? 3.9 : 5.1) : 6.3;
   const R = diode ? (glass ? 0.95 : 1.33) : 1.18;
   const y = R + 0.12;
   // Leads: straight out of the body, one bend, down through the hole.
   for (let i = 0; i < 2; i++) {
     const p = lp[i], s = Math.sign(p.x) || (i ? 1 : -1);
-    wireLead(c, i, bend([[s * (L / 2 - 0.3), y, 0], [p.x, y, 0], [p.x, -0.6, 0]], 0.9), diode && !glass ? 0.38 : 0.28);
+    wireLead(c, i, bend([[s * (L / 2 - 0.3), y, 0], [p.x, y, 0], [p.x, -0.6, 0]], 0.9), diode && !glass ? LEAD.powerDiode : LEAD.resistor);
   }
   const mk = (pts: [number, number][], seg = 24) => at(alongX(lathe(pts, seg)), 0, y, 0);
   const ring = (x: number, w: number, r: number) =>
@@ -127,7 +128,7 @@ function plate(pts: [number, number][], d: number, y0 = 0): BufferGeometry {
 }
 
 function wireSquare(c: Ctx, pin: number, path: P3[], extra: number): void {
-  const p = c.lp[pin], w = 0.48;
+  const p = c.lp[pin], { w } = LEAD.led;
   const y1 = -c.T - OUT.cut, y2 = -c.T - OUT.long - extra;
   c.bag.add(c.mats.tin, 'lead', sweep([...path, [p.x, y1, p.z]], [0, 0, 1], { w, t: w }));
   c.bag.tail(pin, c.mats.tin, box(w, y1 - y2, w, p.x, (y1 + y2) / 2, p.z));
@@ -178,7 +179,7 @@ export function radialCap(c: Ctx): void {
   for (const a of [0.78, -0.78]) bag.add(g, 'body', box(D * 0.6, 0.02, 0.16).rotateY(a).translate(0, y + H - 0.075, 0));
   for (let i = 0; i < 2; i++) {
     const p = lp[i], s = Math.sign(p.x) || 1, x = s * (D >= 8 ? 1.75 : 1);
-    wireLead(c, i, bend([[x, y + 0.2, 0], [x, 0.2, 0], [p.x, -0.05, 0], [p.x, -0.7, 0]], 0.15, 2), 0.26, i === neg ? 0 : 1.2);
+    wireLead(c, i, bend([[x, y + 0.2, 0], [x, 0.2, 0], [p.x, -0.05, 0], [p.x, -0.7, 0]], 0.15, 2), LEAD.can, i === neg ? 0 : 1.2);
   }
 }
 
@@ -193,7 +194,7 @@ export function discCap(c: Ctx): void {
     const p = lp[i], s = Math.sign(p.x) || 1;
     // The coating runs a short way down each lead.
     bag.add(coat, 'body', at(lathe([[0, 0], [0.32, 0.1], [0.55, 0.9], [0.75, 1.9], [0, 2.2]], 12), s * 1.75, y - 3.05, 0));
-    wireLead(c, i, bend([[s * 1.75, y - 2.4, 0], [s * 1.75, y - 3.2, 0], [p.x, 0.75, 0], [p.x, -0.6, 0]], 0.5), 0.27);
+    wireLead(c, i, bend([[s * 1.75, y - 2.4, 0], [s * 1.75, y - 3.2, 0], [p.x, 0.75, 0], [p.x, -0.6, 0]], 0.5), LEAD.disc);
   }
   const code = type.marking?.code ?? type.marking?.text ?? '';
   if (code) for (const s of [1, -1]) {
@@ -237,7 +238,7 @@ export function dip(c: Ctx): void {
     const end = c.plug ? y0 - 1.5 : -0.7;
     bag.add(mats.tin, 'lead', sweep(bend([[p.x, yP, sz * (W / 2 - 0.3)], [p.x, yP, z], [p.x, y + 0.1, z]], 0.3, 2), [1, 0, 0], { w: 1.45, t: 0.26 }));
     if (c.plug) bag.add(mats.tin, 'lead', box(0.48, y + 0.1 - end, 0.26, p.x, (y + 0.1 + end) / 2, z));
-    else pinLead(c, i, y + 0.12, 0.48, 0.27);
+    else pinLead(c, i, y + 0.12, LEAD.dip);
   }
   // Marking: read with the notch on the left; pin 1 dot at the lower left.
   const dw = L - 0.6, dh = 5;
@@ -270,7 +271,7 @@ export function dipSocket(c: Ctx): void {
   lp.forEach((p, i) => {
     // Two spring contacts inside each slot.
     for (const e of [-1, 1]) bag.add(mats.tin, 'lead', sweep([[p.x, y + H - 1.15, p.z + e * 0.12], [p.x, H - 0.05, p.z + e * 0.33]], [1, 0, 0], { w: 1.2, t: 0.1 }));
-    pinLead(c, i, y + 0.3, 0.5, 0.3);
+    pinLead(c, i, y + 0.3, LEAD.socket);
   });
 }
 
@@ -284,9 +285,9 @@ export function header(c: Ctx): void {
     // One eight-sided cell per pin, as on a break-away strip.
     s.moveTo(-a + k, -a).lineTo(a - k, -a).lineTo(a, -a + k).lineTo(a, a - k).lineTo(a - k, a).lineTo(-a + k, a).lineTo(-a, a - k).lineTo(-a, -a + k).closePath();
     bag.add(black, 'body', at(slab(s, 2.54, 0.05, 0.08), p.x, 0, p.z));
-    const w = 0.64, h = 8.6;
+    const { w } = LEAD.header, h = 8.6;
     bag.add(mats.gold, 'lead', at(box(w, h - 0.5 + 0.1, w), p.x, (h - 0.5) / 2, p.z), at(new CylinderGeometry(0.2, w / Math.SQRT2, 0.5, 4, 1).rotateY(Math.PI / 4), p.x, h - 0.25, p.z));
-    pinLead(c, i, 0.1, w, w, mats.gold);
+    pinLead(c, i, 0.1, LEAD.header, mats.gold);
   });
 }
 
@@ -340,9 +341,9 @@ export function to220(c: Ctx): void {
   }, (g) => g.rotateX(Math.PI / 2).translate(0, y + H / 2 - 0.7, zb + 4.56));
 }
 function wireSquareW(c: Ctx, pin: number, path: P3[]): void {
-  const p = c.lp[pin], y1 = -c.T - OUT.cut, y2 = -c.T - OUT.long;
-  c.bag.add(c.mats.tin, 'lead', sweep([...path, [p.x, y1, p.z]], [0, 0, 1], { w: 0.5, t: 0.75 }));
-  c.bag.tail(pin, c.mats.tin, box(0.75, y1 - y2, 0.5, p.x, (y1 + y2) / 2, p.z));
+  const p = c.lp[pin], { w, d } = LEAD.to220, y1 = -c.T - OUT.cut, y2 = -c.T - OUT.long;
+  c.bag.add(c.mats.tin, 'lead', sweep([...path, [p.x, y1, p.z]], [0, 0, 1], { w: d, t: w }));
+  c.bag.tail(pin, c.mats.tin, box(w, y1 - y2, d, p.x, (y1 + y2) / 2, p.z));
 }
 
 // ---------------------------------------------------------- holder, switch
@@ -378,7 +379,7 @@ export function coinHolder(c: Ctx): void {
     sweep(bend([[ps * (R1 + 0.2), 0.9, 0], [ps * (R1 + 0.2), H + 0.55, 0], [ps * (R0 - 0.3), H + 0.55, 0], [ps * (R0 - 3.1), H - 0.15, 0], [ps * (R0 - 4), H + 0.35, 0]], 0.4, 3), [0, 0, 1], { w: 4.4, t: 0.25 }),
     sweep(bend([[-ps * (R1 + 0.2), 0.9, 0], [-ps * (R1 + 0.2), H + 0.3, 0], [-ps * (R1 - 1.2), H + 0.3, 0]], 0.3, 2), [0, 0, 1], { w: 3, t: 0.25 }),
     sweep(bend([[-ps * (R0 - 0.2), 1.15, 0], [-ps * 3.5, 1.15, 0], [ps * 1.2, 2.15, 0], [ps * 3.2, 1.3, 0]], 1, 4), [0, 0, 1], { w: 3.4, t: 0.22 }));
-  for (let i = 0; i < 2; i++) pinLead(c, i, 1.2, 0.9, 0.5);
+  for (let i = 0; i < 2; i++) pinLead(c, i, 1.2, LEAD.coin);
   // Moulded polarity signs, picked out in white.
   for (const [s, ch] of [[ps, '+'], [-ps, '−']] as const) {
     decal(bag, 2, 2, (g, w, h) => { g.fillStyle = '#eceff2'; text(g, ch, w / 2, h / 2, 1.9, w, 700); }, (g) => g.translate(s * (R1 - 0.62), H + 0.11, 2.75));
@@ -400,7 +401,7 @@ export function slideSwitch(c: Ctx): void {
   // Slider, moved toward pin 1, with grip ridges.
   const x = Math.sign(lp[0].x) * 1.25 || -1.25;
   bag.add(black, 'body', rbox(2.6, 4, 1.6, 0.18, x, y + H + 1.1, 0), ...[-0.7, 0, 0.7].map((d) => box(0.28, 0.2, 1.6, x + d, y + H + 3.15, 0)));
-  lp.forEach((_, i) => pinLead(c, i, y + 0.3, 0.6, 0.35));
+  lp.forEach((_, i) => pinLead(c, i, y + 0.3, LEAD.slide));
 }
 
 // -------------------------------------------------------- terminal, wires
@@ -427,34 +428,43 @@ export function terminal2(c: Ctx): void {
     const z = D / 2;
     bag.add(dark, 'body', box(3.5, 3.9, 0.03, p.x, 3.2, z + 0.005));
     bag.add(mats.steel, 'lead', box(3.0, 0.45, 0.12, p.x, 1.75, z), box(0.4, 3.0, 0.12, p.x - 1.3, 3.1, z), box(0.4, 3.0, 0.12, p.x + 1.3, 3.1, z), box(3.0, 0.7, 0.12, p.x, 4.45, z));
-    pinLead(c, i, 0.4, 0.9, 0.7);
+    pinLead(c, i, 0.4, LEAD.terminal);
   });
   for (let i = 1; i < n; i++) bag.add(dark, 'body', box(0.14, 6.3, 0.02, -W / 2 + i * 5.08, 3.4, D / 2 + 0.005), box(0.14, 0.02, 5.3, -W / 2 + i * 5.08, H + 0.005, 0));
 }
 
+/**
+ * Centre of the 9 V battery snap, from the middle of the wire pads: `out` along the front direction of the part
+ * (away from the board), `side` along the pad row, `up` above the board.
+ */
+export const SNAP_9V = { out: 29, side: -27, up: 3 };
+
 export function wirePair(c: Ctx): void {
   const { bag, mats, lp, type } = c;
   const red = mats.plastic(0xcf1f1c, 0.5), blk = mats.plastic(0x1a1b1d, 0.5);
-  const pos = positive(type) - 1;
+  const pos = positive(type) - 1, W = SNAP_9V;
   for (let i = 0; i < 2; i++) {
     const p = lp[i], s = Math.sign(p.x) || 1;
-    // Bare strands go through the hole. The insulation starts just above the board and bends toward the front.
-    wireLead(c, i, [[p.x, 1.6, p.z]], 0.4);
-    const pts: P3[] = [[p.x, 0.9, p.z], [p.x, 2.6, p.z], [p.x * 0.97, 5, p.z + 1.6], [p.x * 0.72, 5.4, p.z + 6], [s * 1.0, 3.6, p.z + 12], [s * 0.72, 3.0, p.z + 18], [s * 0.72, 3.0, p.z + 23]];
+    // Bare strands go through the hole. The insulation starts just above the board. The pair leaves the board and
+    // turns aside between the clamp and the post of the board holder, so that it touches neither of them.
+    wireLead(c, i, [[p.x, 1.6, p.z]], LEAD.wire);
+    const o = s * 0.75;
+    const pts: P3[] = [[p.x, 0.9, p.z], [p.x, 2.6, p.z], [p.x * 0.97, 5, p.z + 1.6], [p.x * 0.55 - 1, 5.8, p.z + 6], [-4 + o, 5.6, p.z + 11 + o], [-10, 4.6, p.z + 15.2 + o * 0.9],
+      [-17, 3.6, p.z + 16.5 + o], [-23, 3.1, p.z + 18.2 + o], [W.side - o, 3, p.z + W.out - 9.5], [W.side - o, 3, p.z + W.out - 6]];
     const curve = new CatmullRomCurve3(pts.map((q) => new Vector3(...q)), false, 'centripetal');
-    bag.add(i === pos ? red : blk, i === pos ? 'red' : 'black', new TubeGeometry(curve, 36, 0.72, 10, false), can(0.72, 0.02, 0, p.x, 0.88, p.z, 10));
+    bag.add(i === pos ? red : blk, i === pos ? 'red' : 'black', new TubeGeometry(curve, 56, 0.72, 10, false), can(0.72, 0.02, 0, p.x, 0.88, p.z, 10));
   }
-  const z = lp[0].z + 23;
+  const z = lp[0].z + W.out - 6;
   if (!/9 ?v/i.test(type.id + type.name)) {
     const shell = mats.plastic(0x222326, 0.4);
-    bag.add(shell, 'body', rbox(4.6, 3.6, 7, 0.35, 0, 3.0, z + 3), rbox(1.6, 0.7, 4, 0.2, 0, 5.1, z + 3.4, 1));
+    bag.add(shell, 'body', rbox(4.6, 3.6, 7, 0.35, W.side, 3.0, z + 3), rbox(1.6, 0.7, 4, 0.2, W.side, 5.1, z + 3.4, 1));
     return;
   }
   // Snap for a 9 V battery: a soft cap with two press studs, 12.7 mm apart. The studs face up.
-  const cap = mats.plastic(0x1c1d20, 0.45), zs = z + 6, y = 3.0;
-  bag.add(cap, 'body', slab(rectShape(25, 13, 5.5), 3, y - 1.5, 0.35, 8).translate(0, 0, zs), rbox(4.2, 2.6, 4, 0.5, 0, y, z - 0.4));
+  const cap = mats.plastic(0x1c1d20, 0.45), zs = z + 6, y = W.up;
+  bag.add(cap, 'body', slab(rectShape(25, 13, 5.5), 3, y - 1.5, 0.35, 8).translate(W.side, 0, zs), rbox(4.2, 2.6, 4, 0.5, W.side, y, z - 0.4));
   bag.add(mats.tin, 'lead',
     // Male stud, and the wider female stud with its open centre.
-    at(lathe([[2.9, 0], [2.9, 0.3], [2.35, 0.45], [2.5, 1.7], [2.2, 2.1], [0, 2.1]], 24), -6.35, y + 1.5, zs),
-    at(lathe([[3.6, 0], [3.6, 0.3], [3.05, 0.4], [3.55, 1.9], [3.35, 2.2], [2.75, 2.1], [2.55, 0.5], [0, 0.5]], 6), 6.35, y + 1.5, zs));
+    at(lathe([[2.9, 0], [2.9, 0.3], [2.35, 0.45], [2.5, 1.7], [2.2, 2.1], [0, 2.1]], 24), W.side - 6.35, y + 1.5, zs),
+    at(lathe([[3.6, 0], [3.6, 0.3], [3.05, 0.4], [3.55, 1.9], [3.35, 2.2], [2.75, 2.1], [2.55, 0.5], [0, 0.5]], 6), W.side + 6.35, y + 1.5, zs));
 }

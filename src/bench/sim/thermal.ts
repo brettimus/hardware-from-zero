@@ -90,6 +90,10 @@ export const TUNE = {
   burnHalfK: 35,
   /** Rate at which live flux dissolves charred residue in liquid solder, 1/s. */
   burnClean: 1.5,
+  /** Charring rate of the residue on a pad with no solder, relative to a joint with solder. */
+  burnBare: 0.6,
+  /** Part of its flux that solder still has when it reaches the joint through the tip. */
+  tipFlux: 0.25,
 
   // ---- wetting
   /** Wetting rate with full flux on a surface wetSpanK above the liquidus, 1/s. */
@@ -106,6 +110,12 @@ export const TUNE = {
   grainFlux: 0.3,
   /** Time of continued heating after a movement that lets the solder settle again, s. */
   settleS: 0.8,
+  /** Rate at which the solder joins pad and lead while both are above the liquidus, 1/s. */
+  fuseRate: 4,
+  /** With less solder than this fraction of the target, braid also breaks the bond between pad and lead. */
+  fuseFill: 0.2,
+  /** Roughness from wire that melts in after the iron has left, for a volume equal to the joint target. */
+  lateGrain: 2.4,
 
   // ---- tip care
   /** Oxide growth of a dry tip at 350 °C, 1/s. It doubles for each oxideHalfK. */
@@ -153,6 +163,10 @@ export const TUNE = {
   bulgeFluxSmd: 0.16,
   /** Part of the excess solder that forms the bridge. */
   bridgeShare: 0.3,
+  /** Smallest volume of a new bridge, as a fraction of the target of the molten joint. */
+  bridgeMin: 0.05,
+  /** A bridge melts at the end whose pad is this far above the liquidus, K. */
+  bridgeMeltK: 5,
   /** Live flux and time that let surface tension pull a small bridge apart. */
   unbridgeFlux: 0.5,
   unbridgeS: 0.6,

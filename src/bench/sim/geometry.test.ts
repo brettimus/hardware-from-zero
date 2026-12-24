@@ -104,7 +104,7 @@ describe('spotPoint and feedPoint', () => {
     for (const { name, board } of packages()) for (const pad of board.pads) for (const tip of tips) for (const spot of ['pad', 'both', 'lead'] as const) {
       const at = spotPoint(board, pad.id, spot, tip);
       const f = feedTargetAt(board, feedPoint(board, pad.id, at), iron(at.x, at.z), tip);
-      expect(f, `${name} ${pad.id} ${tip} ${spot}`).toEqual({ target: 'joint', jointId: pad.id });
+      expect(f, `${name} ${pad.id} ${tip} ${spot}`).toEqual({ target: 'joint', jointId: pad.id, surface: 'both' });
     }
   });
 
@@ -119,7 +119,7 @@ describe('feedTargetAt', () => {
     const at = spotPoint(tht, 'J1.3', 'both', 'conical');
     expect(feedTargetAt(tht, at, iron(at.x, at.z), 'conical')).toEqual({ target: 'tip', jointId: null });
     expect(feedTargetAt(tht, at, iron(at.x, at.z, 'air'), 'conical').target).toBe('tip');
-    expect(feedTargetAt(tht, at, iron(at.x, at.z, 'stand'), 'conical')).toEqual({ target: 'joint', jointId: 'J1.3' });
+    expect(feedTargetAt(tht, at, iron(at.x, at.z, 'stand'), 'conical')).toEqual({ target: 'joint', jointId: 'J1.3', surface: 'both' });
     expect(feedTargetAt(tht, { x: 20, z: 5 }, iron(0, 0), 'conical')).toEqual({ target: 'board', jointId: null });
   });
 });
