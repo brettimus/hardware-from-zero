@@ -72,4 +72,11 @@ Unit tests are next to the code, in files that end in `.test.ts`. `npx vitest ru
 
 `sim/bots.ts` has simulated players for tests: `goodJoint()`, `badJoint()` and `solderAll()`.
 
-`render/` and `ui/` have no unit tests. Check them by eye: open `/bench-harness?h=<name>`, where the name is a file in `harness/`, or save an image with `scripts/bench-shot.mjs`. The comment at the top of most harness files lists its parameters.
+`window.__bench` is there when a test robot controls the browser, or with `?debug=1`. Its bots play a project in this order, in one script:
+
+1. `bot.buyAnswers()` and `bot.placeAnswers()`. A part for a socket stays in the bag.
+2. `dispatch({ type: 'phase', phase: 'solder' })` and `bot.solderAll()`.
+3. `bot.plugAnswers()` pushes the parts into their soldered sockets.
+4. `dispatch` the phases `inspect` and `test`, then `{ type: 'power', on: true }`, then `{ type: 'finish' }`. Each project ends with 3 stars.
+
+`render/` has few unit tests, and `ui/` has none. Check them by eye: open `/bench-harness?h=<name>`, where the name is a file in `harness/`, or save an image with `scripts/bench-shot.mjs`. The comment at the top of most harness files lists its parameters.

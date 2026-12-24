@@ -276,7 +276,7 @@ export const lightProject: ProjectDef = {
     { id: 'light-placed', when: 'placed-all', text: 'All parts are in place. Turn the board over and solder the leads (the metal legs of the parts) on the other side.' },
     { id: 'light-dirty', when: 'tip-dirty', text: 'The tip is dark with oxide and passes little heat. Wipe it, and then tin it.' },
     { id: 'light-tip', when: 'fed-tip', text: 'The solder melted on the tip. Its flux burns off there. Touch the wire to the pad and the lead.' },
-    { id: 'light-bad', when: 'first-bad-joint', text: 'This joint needs work. Press Inspect joints and read the cause before you heat it again.' },
+    { id: 'light-bad', when: 'first-bad-joint', text: 'This joint needs work. Read the cause on the result card before you heat it again. Press Details to see its temperatures.' },
     { id: 'light-inspect', when: 'first-inspect', text: 'Hold each long lead and cut it just above the solder, because the cut end flies off. A long lead can touch another lead.' },
     { id: 'light-before', when: 'before-power', text: 'Measure from VCC to GND before you switch the power on. The meter must not beep.' },
     { id: 'light-fail', when: 'power-fail', text: 'Switch the power off. Check the direction of D1, then the bands of R1, then each joint.' },

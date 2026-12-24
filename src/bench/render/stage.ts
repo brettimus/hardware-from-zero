@@ -255,7 +255,6 @@ export async function createStage(opts: StageOpts): Promise<Stage> {
       reframe(false);
       invalidate();
     },
-    /** `keepSide`: the camera keeps its angles, for a view that moves with the pointer. */
     setView(next: ViewId, at?: Pt | null, immediate = false, keepSide = false) {
       const keep = keepSide && next === view;
       view = next;

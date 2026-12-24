@@ -8,7 +8,7 @@ import type { BoardDef, Pt } from '../contract';
 import type { Stage, ViewId } from '../render/api';
 import { BOARD_CLEARANCE } from '../render/benchProps';
 import { framePose } from '../render/camera';
-import { COMPACT, type Shell } from '../ui/shell';
+import type { Shell } from '../ui/shell';
 
 /** Free part of the canvas, in canvas pixels. */
 export interface FreeRect { x: number; y: number; w: number; h: number }
@@ -79,11 +79,12 @@ export function createFraming(stage: Stage, shell: Shell, board: BoardDef, opts:
     const inset = shell.insets();
     let left = inset.left, right = inset.right;
     const { top } = inset;
-    const compact = c.width <= COMPACT.width || c.height < COMPACT.height;
+    const { compact } = shell;
     if (!compact) {
       // The tool tray and the iron card stand beside the free area.
       const edge = (n: HTMLElement) => { const r = n.getBoundingClientRect(); return r.width ? r : null; };
-      const a = edge(shell.left), b = edge(shell.right);
+      const tray = shell.left.querySelector<HTMLElement>('.sb-tray');
+      const a = tray && edge(tray), b = edge(shell.right);
       if (a) left = Math.max(left, a.right - c.left);
       if (b) right = Math.max(right, c.right - b.left);
     }
@@ -188,8 +189,8 @@ export function createFraming(stage: Stage, shell: Shell, board: BoardDef, opts:
         x: clamp(focus.x + (dx * by - dy * bx) / det, range.x0, range.x1),
         z: clamp(focus.z + (dy * ax - dx * ay) / det, range.z0, range.z1),
       };
-      // The camera stays on its side of the board while the view moves. (Stage.setView takes this fourth argument when it can.)
-      (stage.setView as (view: ViewId, focus: Pt, immediate: boolean, keepSide: boolean) => void)(view, focus, still, true);
+      // The camera stays on its side of the board while the view moves.
+      stage.setView(view, focus, still, true);
     },
     step(dt) {
       // The same speed as the camera moves of the stage.

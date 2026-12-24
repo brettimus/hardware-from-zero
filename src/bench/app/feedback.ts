@@ -59,6 +59,7 @@ export function createFeedback({ root, session, scene, sfx, notify, onFreeze }: 
   let wire: 'off' | 'pushed' | 'cold' | 'joint' | 'tip' = 'off';
   let pushed = 0;
   let probed: string | null = null;
+  let powered = false;
 
   function sayWire(dt: number): void {
     const feed = session.view().world?.feed;
@@ -106,7 +107,7 @@ export function createFeedback({ root, session, scene, sfx, notify, onFreeze }: 
       case 'wicked': say(`The braid removed solder from ${name(e.joint)}.`); break;
       case 'bridge': say(`Solder joins ${name(e.a)} and ${name(e.b)}. This is a bridge.`); break;
       case 'pad-lifted': sfx.pop(); break;
-      case 'part-damaged': sfx.pop(); scene.fx.puff(scene.partAt(e.ref)); break;
+      case 'part-damaged': sfx.pop(); scene.burn(e.ref, false); break;
       case 'placed': case 'unplaced': case 'bought': sfx.click(); break;
       case 'flipped': sfx.click(); say(`The ${e.side === 'top' ? 'top' : 'bottom'} side of the board is up.`); break;
       case 'probe':
@@ -118,8 +119,10 @@ export function createFeedback({ root, session, scene, sfx, notify, onFreeze }: 
       case 'power': {
         sfx.power(e.on);
         const smoke = e.result?.outputs.filter((o) => o.kind === 'smoke' || (o.kind === 'led' && o.burnt)) ?? [];
-        for (const o of smoke) scene.fx.puff(scene.partAt(o.ref));
-        if (smoke.length) sfx.pop();
+        // A tap on the board tests it again with the power on. The part fails only once.
+        if (e.on && !powered) for (const o of smoke) scene.burn(o.ref, true);
+        if (smoke.length && !powered) sfx.pop();
+        powered = e.on;
         break;
       }
       // The session sends a notice for a bridge that is gone, a lifted pad and a damaged part.

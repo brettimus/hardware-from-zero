@@ -293,7 +293,7 @@ export const ringProject: ProjectDef = {
   coach: [
     { id: 'start', when: 'start-solder', text: 'Solder the small parts first and the connector last. Put flux on the pads of each part before you heat them. Heat the pad and the lead (the metal end of the part) together.' },
     { id: 'close', when: 'close-pads', text: 'These pads are close together. Use fresh flux and the conical tip. From centre to centre, the pads of U1 are 0.95 mm apart: feed for only about half a second. The pads of M1 are 1.27 mm apart: feed for a little less than 1 second.' },
-    { id: 'bad', when: 'first-bad-joint', text: 'Press Inspect joints to read the cause. If solder joins two pads, add flux, lay braid on the joint, and rest the iron on the braid. Then lift the braid and the iron together.' },
+    { id: 'bad', when: 'first-bad-joint', text: 'Read the cause on the result card. If solder joins two pads, add flux, lay braid on the joint, and rest the iron on the braid. Then lift the braid and the iron together.' },
     { id: 'placed', when: 'placed-all', text: 'Read the code on R1 again. Divide 1000 by its value in kΩ. The result is the charge current in mA, and it must be 20 to 40.' },
     { id: 'inspect', when: 'first-inspect', text: 'Check the edge pads of M1 one by one. Look for solder between pads 1 and 2, and between pads 3 and 4.' },
     { id: 'power', when: 'before-power', text: 'Measure 5 V, battery voltage and 3.3 V, each to ground. The meter must not keep beeping. On a real board, one short beep can be a capacitor that charges. Keep the battery unplugged.' },

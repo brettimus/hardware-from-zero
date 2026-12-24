@@ -4,7 +4,8 @@ import type { JointState, PadDef, SessionView, Spot } from '../contract';
 /** What the player used last. */
 export type InputKind = 'mouse' | 'touch' | 'keys';
 
-export const jointName = (pad: PadDef): string => `${pad.slot} lead ${pad.index}`;
+/** The one name of a joint everywhere in the game, for example "R1 pad 2". The word "lead" means only the metal leg of a part. */
+export const jointName = (pad: PadDef): string => `${pad.slot} pad ${pad.index}`;
 
 export const SPOT_TEXT: Record<Spot, string> = {
   pad: 'Tip position: pad only.', both: 'Tip position: pad and lead.', lead: 'Tip position: lead only.',

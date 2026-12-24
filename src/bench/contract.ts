@@ -606,7 +606,8 @@ export interface SessionView {
   inventory: Record<string, number>;
   placed: Record<string, PlacedPart>;
   meter: { a: string | null; b: string | null; reading: MeterReading | null };
-  power: { on: boolean; result: TestResult | null; hintLevel: 0 | 1 | 2 | 3 };
+  /** `result` is the result while the power is on. `last` is the latest result of a power-on of the present board, kept after power-off and cleared when the board changes. */
+  power: { on: boolean; result: TestResult | null; last?: TestResult | null; hintLevel: 0 | 1 | 2 | 3 };
   /** One short line that says what the next press does, for example 'Hold to feed solder into the joint.' */
   prompt: string;
   coach: { id: string; text: string } | null;

@@ -9,7 +9,7 @@ import type { Action, Habits, Phase, ProjectDef, Pt, SaveData, Score, SessionVie
 import type { Sfx } from '../audio/sfx';
 import { getPart } from '../data/parts';
 import { fits } from '../game/market';
-import { createSession } from '../game/session';
+import { createSession, startsFlipped } from '../game/session';
 import type { Stage } from '../render/api';
 import { jointFocusPoint } from '../render/focus';
 import { createStage } from '../render/stage';
@@ -171,7 +171,7 @@ export async function createGame(o: GameOptions): Promise<Game> {
   const flipView = viewButton(() => dispatch({ type: 'flip' })), flipBtn = flipView.n;
   flipView.name('Flip board', 'Flip');
   const viewBtns = el('div', { class: 'sba-view', role: 'group', 'aria-label': 'View' }, zoomBtn, flipBtn);
-  shellEl.append(viewBtns);
+  shell.left.append(viewBtns);
 
   // --------------------------------------------------------------- camera
 
@@ -295,7 +295,8 @@ export async function createGame(o: GameOptions): Promise<Game> {
     const over = input.hover ? slotAt(input.hover) : null;
     // The preview stands only at the place under the pointer, or at the only place that is left.
     const ref = over ? fit.find((s) => s === over) : !input.hover && fit.length === 1 ? fit[0] : undefined;
-    if (ref) ghost = { ref, partId: picked };
+    // The preview has the direction in which the part goes down.
+    if (ref) ghost = { ref, partId: picked, flipped: !!board.slots.find((s) => s.ref === ref)!.polarized && startsFlipped(o.seed, ref) };
     const slot = board.slots.find((s) => s.ref === over);
     slotMarks = { fit, bad: slot && !fits(getPart(picked), slot) ? slot.ref : null };
   }

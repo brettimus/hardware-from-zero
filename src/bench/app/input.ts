@@ -2,10 +2,10 @@
  * Mouse, touch and keyboard. Turns them into session actions.
  *
  * Mouse: move = aim, left button = press and release, right button = lift.
- * Touch: a quick tap acts at the finger. With the iron in hand, a tap on a pad goes to the usual place on that joint, because
- *   a finger cannot aim to a few pixels. A touch that lasts longer or moves becomes an aim drag: the aim point goes
- *   TOUCH_OFFSET pixels above the finger, and the tool acts there when the finger goes up. While the wire is in hand, a touch
- *   feeds until the finger goes up. Two fingers move the view and zoom.
+ * Touch: a finger that stays still acts at the finger when it goes up, after any time. With the iron in hand, a touch on a
+ *   pad goes to the usual place on that joint, because a finger cannot aim to a few pixels. A finger that moves more than
+ *   TAP_PX aims: the aim point goes TOUCH_OFFSET pixels above the finger, and the tool acts there when the finger goes up.
+ *   While the wire is in hand, a touch feeds until the finger goes up. Two fingers move the view and zoom.
  * Keyboard: see KEYS. The first key after the pointer removes the aim point, because the aim has priority over
  *   the keyboard selection in the session.
  */
@@ -17,8 +17,8 @@ import type { InputKind } from './words';
 
 /** Distance between the finger and the point that it aims at, px. */
 export const TOUCH_OFFSET = 60;
-/** A touch is a tap when it is shorter than this, ms, and moves less than this, px. */
-const TAP_MS = 250, TAP_PX = 10;
+/** A touch becomes an aim drag when it moves more than this, px. The time does not count. */
+const TAP_PX = 10;
 /** A tap counts as on a pad when the pad edge is this near, mm. */
 const NEAR_PAD = 0.7;
 /** A finger that is this near to the joint under the iron feeds that joint, mm. */
@@ -107,11 +107,9 @@ export function createInput(host: InputHost): Input {
   let edgeFor = 0;
 
   interface Touch {
-    id: number; x: number; y: number; x0: number; y0: number; since: number; lift: number;
-    /** tap: a short touch can still act at the finger. drag: the finger aims with the point above it. feed: the wire is pushed in. */
+    id: number; x: number; y: number; x0: number; y0: number; lift: number;
+    /** tap: the finger did not move, and the tool acts at the finger. drag: the finger aims with the point above it. feed: the wire is pushed in. */
     act: 'tap' | 'drag' | 'feed';
-    /** The finger moved too far for a tap. */
-    moved: boolean;
     /** The point above the finger is used. In other steps the finger points directly. */
     offset: boolean;
   }
@@ -179,19 +177,15 @@ export function createInput(host: InputHost): Input {
   function touchDown(e: PointerEvent): void {
     const v = view(), offset = ready(v) && !mustZoom(v);
     const feed = offset && ironDown(v) && v.tool === 'solder';
-    touch = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, since: e.timeStamp, lift: 0, act: feed ? 'feed' : 'tap', moved: false, offset };
+    touch = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, lift: 0, act: feed ? 'feed' : 'tap', offset };
     aimTouch(touch);
     if (feed) dispatch({ type: 'press' });
   }
-  /** `now`: time of the event, on the clock of the events. */
-  function touchMove(t: Touch, now: number): void {
-    if (Math.hypot(t.x - t.x0, t.y - t.y0) > TAP_PX) t.moved = true;
-    if (t.act === 'tap' && t.offset && (t.moved || now - t.since > TAP_MS)) t.act = 'drag';
+  function touchMove(t: Touch): void {
+    if (t.act === 'tap' && t.offset && Math.hypot(t.x - t.x0, t.y - t.y0) > TAP_PX) t.act = 'drag';
     aimTouch(t);
   }
-  function touchUp(t: Touch, now: number): void {
-    // The times of the events decide. A slow frame can make a drag of a tap before the end of the touch arrives.
-    if (t.act === 'drag' && !t.moved && now - t.since <= TAP_MS) { t.act = 'tap'; t.lift = 0; aimTouch(t); }
+  function touchUp(t: Touch): void {
     // The point above the finger can still be on its way up.
     if (t.act === 'drag') { t.lift = TOUCH_OFFSET; aimTouch(t); }
     touch = null;
@@ -251,7 +245,7 @@ export function createInput(host: InputHost): Input {
       if (!f) return;
       f.x = e.clientX; f.y = e.clientY;
       if (pinch) return pinchMove();
-      if (touch?.id === e.pointerId) { touch.x = f.x; touch.y = f.y; touchMove(touch, e.timeStamp); }
+      if (touch?.id === e.pointerId) { touch.x = f.x; touch.y = f.y; touchMove(touch); }
       return;
     }
     kind = 'mouse';
@@ -270,8 +264,8 @@ export function createInput(host: InputHost): Input {
       if (touch?.id !== e.pointerId) return;
       if (e.type === 'pointercancel') return dropTouch();
       touch.x = e.clientX; touch.y = e.clientY;
-      if (touch.act !== 'feed') touchMove(touch, e.timeStamp);
-      return touchUp(touch, e.timeStamp);
+      if (touch.act !== 'feed') touchMove(touch);
+      return touchUp(touch);
     }
     if (mouseDown && (e.type === 'pointercancel' || !(e.buttons & 1))) { mouseDown = false; dispatch({ type: 'release' }); }
   }
@@ -438,7 +432,7 @@ export function createInput(host: InputHost): Input {
     get hover() { return hover; },
     refresh(dt) {
       if (touch) {
-        touchMove(touch, performance.now());
+        aimTouch(touch);
         if (touch.act === 'drag' && touch.lift < TOUCH_OFFSET) touch.lift = Math.min(TOUCH_OFFSET, touch.lift + Math.max(dt, 1 / 60) * 500);
       }
       if (mode !== 'pointer' || !at) { edgeFor = 0; return; }

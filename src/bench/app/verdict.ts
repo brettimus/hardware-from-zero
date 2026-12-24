@@ -1,4 +1,7 @@
-/** The result card after each joint: grade, cause, repair, and one button. It stands above the prompt, or at the top on a phone. */
+/**
+ * The result card after each joint: grade, cause, repair, and one button. It stands above the prompt.
+ * In the compact layout it is one line with the grade, and the Why button shows the cause and the repair.
+ */
 import type { JointReport, PadDef } from '../contract';
 import { el, gameButton, ICON, setHidden, svg } from '../ui/shell';
 import { jointName } from './words';
@@ -38,7 +41,7 @@ export function createVerdict(
   const icon = el('span', { class: 'sba-verdict-icon' });
   const word = el('strong');
   const name = el('span');
-  const cause = el('p');
+  const cause = el('p', { class: 'sba-verdict-reason' });
   const fix = el('p', { class: 'sba-verdict-fix' });
   let joint: string | null = null;
   let grade: JointReport['grade'] = 'good';
@@ -50,9 +53,17 @@ export function createVerdict(
     if (opts.freeRetry) opts.onRetry(id); else opts.onDetails(id);
   };
   const button = gameButton({ class: 'btn sba-verdict-btn', 'aria-keyshortcuts': 'R' }, press, opts.freeRetry ? 'Try again' : 'Details');
+  const why = gameButton({ class: 'btn sba-why', 'aria-expanded': 'false' }, () => setOpen(!card.hasAttribute('data-open')));
+  function setOpen(open: boolean): void {
+    card.toggleAttribute('data-open', open);
+    why.setAttribute('aria-expanded', String(open));
+    why.textContent = open ? 'Less' : 'Why';
+    why.setAttribute('aria-label', open ? 'Hide the reason for this result' : 'Why: show the reason for this result');
+  }
   // The live region of the game says the result, so the card itself is not one.
   const card = el('section', { class: 'sb-card sba-verdict', 'aria-label': 'Result of the last joint', hidden: true },
-    icon, el('div', { class: 'sba-verdict-text' }, el('p', { class: 'sba-verdict-head' }, word, ' ', name), cause, fix), button);
+    icon, el('div', { class: 'sba-verdict-text' }, el('p', { class: 'sba-verdict-head' }, word, ' ', name), cause, fix), why, button);
+  setOpen(false);
   root.prepend(card);
 
   function hide(): void {
@@ -69,6 +80,7 @@ export function createVerdict(
       joint = pad.id;
       grade = r.grade;
       age = 0;
+      setOpen(false);
       icon.innerHTML = GRADES[r.grade].icon;
       word.textContent = `${GRADES[r.grade].word}.`;
       name.textContent = jointName(pad);

@@ -76,7 +76,7 @@ export function makeRepairProject(seed: number): ProjectDef {
       { id: 'repair-start', when: 'start-solder', text: 'Check the direction of D1 and C1 on the top side before you heat anything. Take U1 out of its socket before you heat the socket.' },
       { id: 'repair-contact', when: 'old-joint-no-flux', text: 'This joint has old solder with no fresh flux. Use the flux pen on it before you heat it.' },
       { id: 'repair-dirty', when: 'tip-dirty', text: 'The tip is dark with oxide. Wipe it, and then tin it.' },
-      { id: 'repair-bad', when: 'first-bad-joint', text: 'Press Inspect joints to read the cause. Let the pad cool before you heat it again, because too much heat lifts the pad from the board.' },
+      { id: 'repair-bad', when: 'first-bad-joint', text: 'Read the cause on the result card. Let the pad cool before you heat it again, because too much heat lifts the pad from the board.' },
       { id: 'repair-before', when: 'before-power', text: 'A reversed capacitor can smoke. Before you switch the power on, check C1, check that U1 is in its socket, and measure from VCC to GND.' },
       { id: 'repair-fail', when: 'power-fail', text: 'Switch the power off. Repair one fault, and then test again.' },
       { id: 'repair-ok', when: 'power-ok', text: 'The blinker works. Tap the board. A joint with too little solder can still fail.' },

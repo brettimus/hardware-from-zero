@@ -1,5 +1,5 @@
 /** Keeps the 3D objects in step with the session: board, parts, joints, tools, loads and effects. Draws state and never changes it. */
-import { BoxGeometry, CatmullRomCurve3, Group, Mesh, TubeGeometry, Vector3 } from 'three';
+import { BoxGeometry, CatmullRomCurve3, Group, Mesh, Quaternion, TubeGeometry, Vector3 } from 'three';
 import type { FeedState, IronState, IWorld, JointState, OutputState, PlacedPart, ProjectDef, Pt, SessionView, SlotDef, TestResult, TipState } from '../contract';
 import { AMBIENT_C, LIQUIDUS } from '../contract';
 import { getPart } from '../data/parts';
@@ -13,7 +13,7 @@ import { createTools, type Tools } from '../render/tools';
 import { solderTarget } from '../sim/geometry';
 import { needsTrim } from '../sim/world';
 
-export interface Ghost { ref: string; partId: string }
+export interface Ghost { ref: string; partId: string; flipped: boolean }
 
 export interface BenchScene {
   readonly fx: Fx;
@@ -21,15 +21,17 @@ export interface BenchScene {
   sync(view: SessionView, dt: number, opts: { heat: boolean; ghost: Ghost | null; toolAim: Pt | null }): void;
   /** World points that the camera must also show while the board is tested. */
   loadPoints(view: SessionView): Vector3[];
-  /** World position of a part, for smoke. */
-  partAt(ref: string): Vector3;
-  /** True while something that the session started still moves: the fan or a blinking light. */
+  /** A part fails: a dark puff, and then thin smoke for WISP_S. `waitForTop`: start when the parts side is up. */
+  burn(ref: string, waitForTop: boolean): void;
+  /** True while something that the session started still moves: the fan, a blinking light, or smoke. */
   readonly lively: boolean;
   dispose(): void;
 }
 
 /** Distance between the 9 V battery and its snap while the power is off, mm. */
 const BATTERY_GAP = 9;
+/** Time that a failed part gives thin smoke, s, and the longest wait for the board to turn over, s. */
+const WISP_S = 2, TURN_S = 1.5;
 const STAND: IronState = { where: 'stand', x: 0, z: 0, joint: null, padK: 0, leadK: 0, onBraid: false };
 const NO_FEED: FeedState = { active: false, x: 0, z: 0, target: 'board', jointId: null, melting: false, usedMm: 0 };
 
@@ -47,6 +49,7 @@ export function createScene(stage: Stage, project: ProjectDef): BenchScene {
   const parts = new Map<string, { partId: string; view: PartView; rigid: boolean }>();
   let ghost: { key: string; view: PartView } | null = null;
   let time = 0;
+  const burns = new Map<string, { wait: number; left: number; puffed: boolean }>();
 
   const coldTip: TipState = { kind: project.tips[0] ?? 'conical', setC: 350, tempC: AMBIENT_C, oxide: 0, tinned: 1, blob: 0, blobFlux: 0 };
   /** Joints before the world exists, and joints whose part the player took out or turned. */
@@ -169,7 +172,8 @@ export function createScene(stage: Stage, project: ProjectDef): BenchScene {
         drawnResult = null;
       }
       have.view.setFlipped(p.flipped);
-      have.view.setDamaged(!!view.world?.partHeat[ref]?.damaged && same(view, ref));
+      // The session clears the damage when the player takes the part out. A turned part stays damaged.
+      have.view.setDamaged(!!view.world?.partHeat[ref]?.damaged);
     }
   }
   const same = (view: SessionView, ref: string) => {
@@ -214,6 +218,27 @@ export function createScene(stage: Stage, project: ProjectDef): BenchScene {
     }, { heatView: heat, t: time });
   }
 
+  /** Place where smoke leaves a part: its top on the parts side, or the board over it while the solder side is up. */
+  function smokeAt(ref: string): Vector3 {
+    const part = parts.get(ref)?.view, s = slots.get(ref) ?? board.slots[0];
+    if (!part || stage.side !== 'top') return stage.toWorld({ x: s.x, z: s.z }, 1);
+    return part.top();
+  }
+  const upright = new Vector3(), pose = new Quaternion();
+  function syncBurns(dt: number): void {
+    for (const [ref, b] of burns) {
+      if (!b.puffed) {
+        // The board can still turn over when the power goes on.
+        b.wait -= dt;
+        if (b.wait > 0 && upright.set(0, 1, 0).applyQuaternion(stage.boardRoot.getWorldQuaternion(pose)).y < 0.97) continue;
+        b.puffed = true;
+        fx.puff(smokeAt(ref));
+      }
+      b.left -= dt;
+      if (b.left <= 0) burns.delete(ref); else fx.wisp(smokeAt(ref), dt);
+    }
+  }
+
   /** Flux smoke rises where flux burns now. */
   function syncSmoke(): void {
     if (!world) return;
@@ -223,18 +248,19 @@ export function createScene(stage: Stage, project: ProjectDef): BenchScene {
 
   return {
     fx, tools,
-    get lively() { return lively; },
+    get lively() { return lively || burns.size > 0; },
     sync(view, dt, { heat, ghost: want, toolAim }) {
       time += dt;
       syncParts(view);
       syncJoints(view, heat);
       syncOutputs(view);
-      const key = want ? `${want.ref}|${want.partId}` : '';
+      const key = want ? `${want.ref}|${want.partId}|${want.flipped}` : '';
       if (key !== (ghost?.key ?? '')) {
         ghost?.view.dispose();
         ghost = null;
         if (want) {
           const v = buildPart(getPart(want.partId), slots.get(want.ref)!, board, mats);
+          v.setFlipped(want.flipped);
           v.setGhost(true);
           stage.boardRoot.add(v.group);
           ghost = { key, view: v };
@@ -246,7 +272,7 @@ export function createScene(stage: Stage, project: ProjectDef): BenchScene {
         iron: world?.iron ?? STAND, tip: world?.tip ?? coldTip, feed: world?.feed ?? NO_FEED, tool: view.tool, hand: view.hand,
         aim: toolAim, braidOn: world?.braidOn ?? null, board, meter: view.phase === 'test' || view.phase === 'solder' ? view.meter : { a: null, b: null },
       }, dt);
-      if (dt > 0) syncSmoke();
+      if (dt > 0) { syncSmoke(); syncBurns(dt); }
       fx.update(dt);
     },
     loadPoints(view) {
@@ -258,12 +284,7 @@ export function createScene(stage: Stage, project: ProjectDef): BenchScene {
       if (cell) out.push(new Vector3(cell.x - 12, 0, slotWorld(cell).z + 50));
       return out;
     },
-    partAt(ref) {
-      const s = slots.get(ref) ?? board.slots[0];
-      const v = slotWorld(s);
-      v.y += 5;
-      return v;
-    },
+    burn(ref, waitForTop) { if (!burns.has(ref)) burns.set(ref, { wait: waitForTop ? TURN_S : 0, left: WISP_S, puffed: false }); },
     dispose() {
       ghost?.view.dispose();
       for (const l of loads) { l.view.dispose(); l.wires?.forEach((w) => { w.geometry.dispose(); w.removeFromParent(); }); }

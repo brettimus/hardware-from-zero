@@ -486,7 +486,7 @@ export const switchProject: ProjectDef = {
     { id: 'start', when: 'start-solder', text: 'Some pads on this board join a large copper area, called a ground plane. The copper carries heat away from the joint.' },
     { id: 'plane', when: 'plane-pad', text: 'This pad is on the ground plane. Use the chisel tip. Its flat face touches more metal than the conical tip, so it passes more heat.' },
     { id: 'dirty', when: 'tip-dirty', text: 'The tip is dark with oxide, which blocks heat. Wipe the tip, and then melt a little fresh solder on it.' },
-    { id: 'bad', when: 'first-bad-joint', text: 'Press Inspect joints to read the cause. On a pad of the ground plane the cause is often too little heat, not too little solder.' },
+    { id: 'bad', when: 'first-bad-joint', text: 'Read the cause on the result card. On a pad of the ground plane the cause is often too little heat, not too little solder.' },
     { id: 'placed', when: 'placed-all', text: 'Check two directions before you solder the leads (the metal legs of the parts). The band on D1 must be at the line on the board. The metal tab of Q1 must be at the double line.' },
     { id: 'power', when: 'before-power', text: 'Measure between 5 V and ground first. The meter must not keep beeping.' },
     { id: 'fail', when: 'power-fail', text: 'Follow the signal in order: 3.3 V at J3, then S1, then R1, then the gate of Q1. Then follow the fan current from 5 V to ground.' },

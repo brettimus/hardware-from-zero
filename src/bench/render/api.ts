@@ -67,8 +67,12 @@ export interface Stage {
   readonly side: Side;
   /** Size the board holder and the camera framing for a board of w x h mm. Call before the first frame of a project. */
   setBoardSize(w: number, h: number, thickness: number): void;
-  /** Move the camera to a preset. `focus` is a board point to centre on in 'close'. */
-  setView(view: ViewId, focus?: Pt | null, immediate?: boolean): void;
+  /**
+   * Move the camera to a preset. `focus` is a board point to centre on in 'close'.
+   * In the near views the camera chooses the side of the board from which no part hides the focus.
+   * `keepSide`: the camera keeps its present angles, for a view that moves with the pointer. It has no effect when the preset changes.
+   */
+  setView(view: ViewId, focus?: Pt | null, immediate?: boolean, keepSide?: boolean): void;
   /** Turn the board over, with an animation unless immediate. */
   setSide(side: Side, immediate?: boolean): void;
   /** Screen point to board point on the visible surface. Null when the ray misses the board plane by more than a 15 mm margin. */

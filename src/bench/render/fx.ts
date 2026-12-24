@@ -8,6 +8,8 @@ export interface Fx {
   smoke(at: Pt, amount: number): void;
   /** Dark puff at a world position, for a part that fails. */
   puff(worldPos: Vector3): void;
+  /** Thin dark smoke at a world position, after a puff. Call every frame while it lasts. */
+  wisp(worldPos: Vector3, dt: number): void;
   update(dt: number): void;
   dispose(): void;
 }
@@ -50,7 +52,7 @@ export function createFx(stage: Stage): Fx {
   points.name = 'smoke'; points.frustumCulled = false; points.visible = false; points.renderOrder = 10;
   stage.toolRoot.add(points);
 
-  let head = 0, live = 0, owed = 0, n = 0, want = 0, wx = 0, wz = 0;
+  let head = 0, live = 0, owed = 0, thin = 0, n = 0, want = 0, wx = 0, wz = 0;
   // Fixed sequence instead of Math.random, so that screenshots repeat.
   const rnd = () => { n = (n * 16807 + 11) % 2147483647; return n / 2147483647; };
   const spawn = (x: number, y: number, z: number, spread: number, up: number, d0: number, d1: number, a: number, l: number, k: number) => {
@@ -62,6 +64,7 @@ export function createFx(stage: Stage): Fx {
   return {
     smoke(at, amount) { want = Math.max(0, Math.min(1, amount)); wx = at.x; wz = at.z; },
     puff(w) { for (let i = 0; i < 26; i++) spawn(w.x, w.y, w.z, 3, 15 + rnd() * 10, 3, 17, 0.55, 2.1, 0.55 + 0.4 * rnd()); },
+    wisp(w, dt) { for (thin += Math.min(dt, 0.1) * 26; thin >= 1; thin--) spawn(w.x, w.y, w.z, 0.8, 14, 2.4, 9, 0.75, 1.5, 0.8); },
     update(dt) {
       if (want > 0) {
         owed += want * 26 * Math.min(dt, 0.1);

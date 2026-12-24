@@ -106,7 +106,7 @@ export function createInspect(root: HTMLElement, dispatch: Dispatch): Panel {
         // Above the chart, so that the next step shows together with the report. "Next joint" is in the foot.
         h('div', { class: 'sbp-btns' },
           view.project.help.freeRetry && solder
-            ? h('button', { type: 'button', class: 'btn', 'data-f': 'retry', 'data-next': true, onclick: () => { tr.answers.delete(pad.id); dispatch({ type: 'retry', joint: pad.id }); } }, 'Retry this joint') : null,
+            ? h('button', { type: 'button', class: 'btn', 'data-f': 'retry', 'data-next': true, onclick: () => { tr.answers.delete(pad.id); dispatch({ type: 'retry', joint: pad.id }); } }, 'Try again') : null,
           h('button', { type: 'button', class: 'btn', 'data-f': 'solder', 'data-next': !(view.project.help.freeRetry && solder), onclick: () => dispatch({ type: 'phase', phase: 'solder' }) }, 'Back to soldering'),
           joined(world, pad.id).map((p) => h('button', { type: 'button', class: 'btn', 'data-f': `bridge:${p.id}`, onclick: () => dispatch({ type: 'select', joint: p.id }) }, `See the bridge from ${padLabel(p)}`))),
         samples.length ? h('figure', { class: 'sbp-trace' }, traceChart(samples, LIQUIDUS[world.alloy])) : null,

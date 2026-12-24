@@ -22,10 +22,10 @@ const MORE_KEYS: [key: string, does: string][] = [
   ['Esc', 'Go back to the game area, or close a window'],
 ];
 const TOUCH = [
-  'The tool is above your finger, so that you can see it. Slide to aim.',
-  'Lift your finger to rest the tip on the joint.',
-  'Then touch below the joint and hold to feed solder. Lift your finger to stop.',
-  'Press Lift to take the iron away.',
+  'Tap a joint to rest the tip there.',
+  'Slide to aim with the mark above your finger.',
+  'Hold on the joint to feed solder wire.',
+  'Use the Lift button to lift the iron.',
   'Move two fingers to move or zoom the view.',
 ];
 

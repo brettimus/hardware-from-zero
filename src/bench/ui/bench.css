@@ -2,9 +2,10 @@
  * Solder Bench: shell layout and heads-up display. Class prefix: sb-
  * Colours come from the site tokens. Yellow marks what is current or in hand.
  * Pink is the antistatic bag: the coach bubble and the project kits.
- * .sb-shell is a size container, so all breakpoints follow the game area and not the window.
+ * .sb-shell is a size container, so all breakpoints follow the game area and not the window. The limits of the compact
+ * layout are only in shell.ts.
  */
-.sb-shell { position: relative; width: 100%; height: 100%; overflow: hidden; container: sb / size; background: var(--panel); font-size: 1rem; line-height: 1.45; --sb-dur: 180ms; }
+.sb-shell { position: relative; width: 100%; height: 100%; overflow: clip; container: sb / size; background: var(--panel); font-size: 1rem; line-height: 1.45; --sb-dur: 180ms; }
 @media (prefers-reduced-motion: reduce) { .sb-shell { --sb-dur: 0ms; } }
 .sb-shell[data-motion='reduced'] { --sb-dur: 0ms; }
 .sb-shell[data-motion='full'] { --sb-dur: 180ms; }
@@ -253,22 +254,25 @@ label.sb-set { cursor: pointer; }
 @container sb (min-width: 1200px) { .sb-shell:not([data-panel-open]) .sb-grid { grid-template-columns: 15.4rem minmax(0, 1fr) 15.4rem auto; } }
 
 /* ---- low height, for example a phone on its side */
-@container sb (max-height: 620px) and (min-width: 721px) {
-  .sb-left, .sb-right { padding-top: 0.5rem; }
-  .sb-tool { min-height: 44px; }
-  .sb-tray .sb-card-title, .sb-iron > .sb-card-title, .sb-wire, .sb-temp-now, .sb-tip-advice, .sb-heat-mark { display: none; }
-  .sb-tools { margin-top: 0; }
-  .sb-tip { min-height: 0; grid-template-columns: 2.4rem 1fr; }
-  .sb-tip-pic svg { height: 2.4rem; }
-  .sb-iron { gap: 0.4rem; padding: 0.5rem; }
+@container sb (max-height: 620px) {
+  :where(.sb-shell:not([data-slim])) {
+    .sb-left, .sb-right { padding-top: 0.5rem; }
+    .sb-tool { min-height: 44px; }
+    .sb-tray .sb-card-title, .sb-iron > .sb-card-title, .sb-wire, .sb-temp-now, .sb-tip-advice, .sb-heat-mark { display: none; }
+    .sb-tools { margin-top: 0; }
+    .sb-tip { min-height: 0; grid-template-columns: 2.4rem 1fr; }
+    .sb-tip-pic svg { height: 2.4rem; }
+    .sb-iron { gap: 0.4rem; padding: 0.5rem; }
+  }
 }
 
 /*
- * ---- compact: phones, a phone on its side, and a zoomed window. COMPACT in shell.ts has the same limits.
+ * ---- compact: phones, a phone on its side, and a zoomed window. shell.ts sets data-compact and the other layout attributes.
+ * :where() keeps the weight of each selector as it is without the attribute.
  * One slim top bar, rows of controls with no titles, and the board in the free part. The advice stands under the board,
  * so that the Lift button does not move when advice appears.
  */
-@container sb ((max-width: 720px) or (max-height: 479.98px)) {
+:where(.sb-shell[data-compact]) {
   .sb-grid { grid-template: auto auto minmax(0, 1fr) auto auto auto auto auto / minmax(0, 1fr); }
   .sb-left, .sb-right, .sb-bottom { display: contents; }
   .sb-top { grid-area: 1 / 1; }
@@ -278,8 +282,8 @@ label.sb-set { cursor: pointer; }
   .sb-tray { grid-area: 6 / 1; }
   .sb-panel { grid-area: 7 / 1; }
   .sb-action { grid-area: 8 / 1; }
-  .sb-shell[data-panel-open] :is(.sb-iron, .sb-tray, .sb-heat) { display: none; }
-  .sb-wide-only, .sb-shell .sb-act kbd, .sb-tool kbd, .sb-action kbd, .sb-shell .sb-wallet { display: none; }
+  &.sb-shell[data-panel-open] :is(.sb-iron, .sb-tray, .sb-heat) { display: none; }
+  .sb-wide-only, &.sb-shell .sb-act kbd, .sb-tool kbd, .sb-action kbd, &.sb-shell .sb-wallet { display: none; }
 
   .sb-bar { gap: 0.5rem; min-height: 45px; padding-inline: 0.6rem 0.2rem; }
   .sb-title { flex: none; }
@@ -312,7 +316,7 @@ label.sb-set { cursor: pointer; }
   .sb-action .btn { padding-inline: 0.7rem; font-size: 0.95rem; }
   .sb-hand, .sb-action[data-iron-down] .btn { display: none; }
   /* The open sheet has the same buttons in its foot. */
-  .sb-shell[data-panel-open]:not([data-sheet-down]) .sb-action .btn { display: none; }
+  &.sb-shell[data-panel-open]:not([data-sheet-down]) .sb-action .btn { display: none; }
 
   .sb-coach { max-width: none; border-width: 1.5px 0 0; border-radius: 0; }
   .sb-coach p { flex: 1; min-width: 0; padding: 0.62rem 0 0.5rem 0.75rem; font-size: 0.93rem; line-height: 1.3; }
@@ -325,51 +329,53 @@ label.sb-set { cursor: pointer; }
   .sb-heat-bar { height: 0.7rem; margin-top: 0.2rem; }
 
   /* The sheet. The handle stays at its top. */
-  .sb-shell:not([data-phase='shop']) .sb-grid .sb-panel { width: 100%; max-height: 48cqh; border: 0; border-top: 1.5px solid var(--ink); border-radius: 12px 12px 0 0; animation-name: sb-up; }
-  .sb-shell:not([data-phase='shop']) .sb-panel:has(> .sbp) { scroll-padding-block: 3.3rem 4.4rem; }
+  &.sb-shell:not([data-phase='shop']) .sb-grid .sb-panel { width: 100%; max-height: 48cqh; border: 0; border-top: 1.5px solid var(--ink); border-radius: 12px 12px 0 0; animation-name: sb-up; }
+  &.sb-shell:not([data-phase='shop']) .sb-panel:has(> .sbp) { scroll-padding-block: 3.3rem 4.4rem; }
   .sb-panel > .sbp { padding: 0.2rem 0.9rem 0; }
-  .sb-shell:not([data-phase='shop']) .sb-handle { display: flex; }
-  .sb-shell[data-sheet-down] .sb-panel > :not(.sb-handle) { display: none; }
-  .sb-shell[data-sheet-down] .sb-handle-icon { rotate: 180deg; }
-  .sb-shell .sbp > .sbp-foot { padding-block: 0.4rem; margin-inline: -0.9rem; padding-inline: 0.9rem; }
-  .sb-shell .sbp > .sbp-foot .btn { padding-inline: 0.55rem; font-size: 0.95rem; }
+  &.sb-shell:not([data-phase='shop']) .sb-handle { display: flex; }
+  &.sb-shell[data-sheet-down] .sb-panel > :not(.sb-handle) { display: none; }
+  &.sb-shell[data-sheet-down] .sb-handle-icon { rotate: 180deg; }
+  &.sb-shell .sbp > .sbp-foot { padding-block: 0.4rem; margin-inline: -0.9rem; padding-inline: 0.9rem; }
+  &.sb-shell .sbp > .sbp-foot .btn { padding-inline: 0.55rem; font-size: 0.95rem; }
   .sb-panel .sbp-slot { grid-template-columns: 2.4rem 1fr; }
   .sb-panel .sbp-slot > :nth-child(3) { grid-column: 2; justify-self: start; }
   .sb-panel .sbp-row { display: grid; justify-items: start; gap: 0.4rem; }
 }
 /* On its side: the iron and the tools share a row, the temperatures use the top bar, and the sheet stands at the right. */
-@container sb (max-height: 479.98px) and (min-width: 560px) {
-  .sb-grid { grid-template: auto minmax(0, 1fr) auto auto auto / minmax(0, 1fr) auto; }
-  .sb-top { grid-area: 1 / 1 / 2 / -1; }
-  .sb-heat { grid-area: 1 / 1 / 2 / -1; place-self: center end; margin-right: 11.2rem; width: calc(100% - 21.5rem); max-width: 26rem; padding: 0.15rem 0.5rem 0.3rem; border: 0; }
-  .sb-coach { grid-area: 3 / 1 / 4 / -1; }
-  .sb-iron { grid-area: 4 / 1; }
-  .sb-tray { grid-area: 4 / 2; padding: 1px 0.4rem; border-color: var(--ink); }
-  .sb-iron { padding-block: 1px; }
-  .sb-iron :is(.sb-act, .sb-swap, .sb-temp, .sb-temp button) { height: 44px; min-height: 44px; }
-  .sb-action { grid-area: 5 / 1 / 6 / -1; padding-block: 0 env(safe-area-inset-bottom); }
-  /* The strip is lower than its buttons. They reach over its top edge, so that a finger can hit them. */
-  .sb-coach:not([data-open]) { height: 30px; align-items: flex-end; }
-  .sb-coach:not([data-open]) p { padding-block: 0 0.3rem; }
-  .sb-coach:not([data-open]) :is(.sb-coach-more, .sb-coach-close) { place-items: end center; padding-bottom: 0.35rem; }
-  .sb-temp { flex: 0 1 9.5rem; }
-  .sb-acts { flex: 1; }
-  .sb-act { flex: 1; }
-  .sb-shell:not([data-phase='shop']) .sb-grid .sb-panel { grid-area: 2 / 2 / -1 / 3; width: min(50cqw, 25rem); max-height: none; border: 0; border-left: 1.5px solid var(--ink); border-radius: 0; animation-name: sb-side; }
-  .sb-shell[data-panel-open]:not([data-phase='shop']) :is(.sb-action, .sb-coach) { grid-column: 1 / 2; }
-  .sb-shell[data-sheet-down]:not([data-phase='shop']) .sb-grid .sb-panel { width: 48px; }
-  .sb-shell[data-sheet-down] .sb-handle > span:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .sb-shell .sb-handle-icon { rotate: -90deg; }
-  .sb-shell[data-sheet-down] .sb-handle-icon { rotate: 90deg; }
-  .sb-shell[data-sheet-down] .sb-handle { height: 100%; padding: 0; justify-content: center; border: 0; }
+@container sb (min-width: 560px) {
+  :where(.sb-shell[data-short]) {
+    .sb-grid { grid-template: auto minmax(0, 1fr) auto auto auto / minmax(0, 1fr) auto; }
+    .sb-top { grid-area: 1 / 1 / 2 / -1; }
+    .sb-heat { grid-area: 1 / 1 / 2 / -1; place-self: center end; margin-right: 11.2rem; width: calc(100% - 21.5rem); max-width: 26rem; padding: 0.15rem 0.5rem 0.3rem; border: 0; }
+    .sb-coach { grid-area: 3 / 1 / 4 / -1; }
+    .sb-iron { grid-area: 4 / 1; }
+    .sb-tray { grid-area: 4 / 2; padding: 1px 0.4rem; border-color: var(--ink); }
+    .sb-iron { padding-block: 1px; }
+    .sb-iron :is(.sb-act, .sb-swap, .sb-temp, .sb-temp button) { height: 44px; min-height: 44px; }
+    .sb-action { grid-area: 5 / 1 / 6 / -1; padding-block: 0 env(safe-area-inset-bottom); }
+    /* The strip is lower than its buttons. They reach over its top edge, so that a finger can hit them. */
+    .sb-coach:not([data-open]) { height: 30px; align-items: flex-end; }
+    .sb-coach:not([data-open]) p { padding-block: 0 0.3rem; }
+    .sb-coach:not([data-open]) :is(.sb-coach-more, .sb-coach-close) { place-items: end center; padding-bottom: 0.35rem; }
+    .sb-temp { flex: 0 1 9.5rem; }
+    .sb-acts { flex: 1; }
+    .sb-act { flex: 1; }
+    &.sb-shell:not([data-phase='shop']) .sb-grid .sb-panel { grid-area: 2 / 2 / -1 / 3; width: min(50cqw, 25rem); max-height: none; border: 0; border-left: 1.5px solid var(--ink); border-radius: 0; animation-name: sb-side; }
+    &.sb-shell[data-panel-open]:not([data-phase='shop']) :is(.sb-action, .sb-coach) { grid-column: 1 / 2; }
+    &.sb-shell[data-sheet-down]:not([data-phase='shop']) .sb-grid .sb-panel { width: 48px; }
+    &.sb-shell[data-sheet-down] .sb-handle > span:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    &.sb-shell .sb-handle-icon { rotate: -90deg; }
+    &.sb-shell[data-sheet-down] .sb-handle-icon { rotate: 90deg; }
+    &.sb-shell[data-sheet-down] .sb-handle { height: 100%; padding: 0; justify-content: center; border: 0; }
+  }
 }
-/* Narrow: every control keeps 44 px, and the gaps give way. */
-@container sb ((max-width: 379.98px) or ((max-height: 479.98px) and (max-width: 639.98px))) {
+:where(.sb-shell[data-tight]) {
+  /* Narrow: every control keeps 44 px, and the gaps give way. */
   .sb-iron, .sb-acts { gap: 2px; }
   .sb-iron { padding-inline: 2px; }
   .sb-act { min-width: 44px; padding-inline: 0.2rem; font-size: 0.92rem; }
   .sb-tip { min-width: 2.2rem; }
-  .sb-temp, .sb-shell .sb-temp { flex: 1 1 8.2rem; min-width: 0; }
+  .sb-temp, &.sb-shell .sb-temp { flex: 1 1 8.2rem; min-width: 0; }
   .sb-temp-value { font-size: 0.9rem; }
   .sb-swap { min-width: 44px; }
 }

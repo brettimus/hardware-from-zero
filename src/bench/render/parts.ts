@@ -5,7 +5,7 @@
  * materials only while it needs them: ghost, lit, or scorched.
  */
 import {
-  AdditiveBlending, CanvasTexture, Color, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, Sprite, SpriteMaterial,
+  AdditiveBlending, Box3, CanvasTexture, Color, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, Sprite, SpriteMaterial, Vector3,
 } from 'three';
 import type { Material } from 'three';
 import type { BoardDef, OutputState, PackageId, PartType, SlotDef } from '../contract';
@@ -13,6 +13,7 @@ import type { Mats } from './api';
 import { Bag, type Model, type Tag } from './parts/geo';
 import type { Ctx } from './parts/common';
 import { isStiff } from './parts/leads';
+import { buildDamage } from './parts/damage';
 import * as tht from './parts/tht';
 import * as smd from './parts/smd';
 
@@ -30,7 +31,9 @@ export interface PartView {
   setTrimmed(padIndex: number, trimmed: boolean): void;
   /** Light the part, make it blink, or show it burnt. Null switches it off. */
   setOutput(o: OutputState | null): void;
-  /** Scorched look of an overheated part. */
+  /** World position of the middle of the top of the part. */
+  top(): Vector3;
+  /** Look of a part that heat or too much current destroyed: a black body with its damage, and soot on the board. */
   setDamaged(on: boolean): void;
   /** Advance the blink. t is in seconds. */
   tick(t: number): void;
@@ -206,6 +209,9 @@ export function buildPart(type: PartType, slot: SlotDef, board: BoardDef, mats: 
     return { sprite, pool, mats: [sm, pm] as [SpriteMaterial, MeshBasicMaterial] };
   };
 
+  // Soot, cracks and an open can. Created when the part first fails.
+  let marks: { group: Group; dispose(): void } | null = null;
+
   const burnt = () => out?.kind === 'led' && !!out.burnt;
   const glowing = () => !!model.light && !burnt() && !ghost && ((out?.kind === 'led' && out.on) || (out?.kind === 'wave' && out.ok));
 
@@ -237,6 +243,9 @@ export function buildPart(type: PartType, slot: SlotDef, board: BoardDef, mats: 
       it.mesh.renderOrder = ghost ? 4 : it.tag === 'lens' ? 2 : 0; // a preview draws over the silkscreen
       it.mesh.castShadow = !ghost && (!it.mat.transparent || it.tag === 'lens');
     }
+    const spoilt = dark && !ghost;
+    if (spoilt && !marks) turn.add((marks = buildDamage(type, model.meshes, mats)).group);
+    if (marks) marks.group.visible = spoilt;
     if (on && !halo) halo = makeHalo();
     if (halo) halo.sprite.visible = halo.pool.visible = on;
     shine();
@@ -281,11 +290,19 @@ export function buildPart(type: PartType, slot: SlotDef, board: BoardDef, mats: 
     setTrimmed(padIndex, v) { if (v && !isStiff(type.package)) trimmed.add(padIndex); else trimmed.delete(padIndex); showTails(); },
     setOutput(o) { out = o; dress(); },
     setDamaged(v) { if (v !== damaged) { damaged = v; dress(); } },
+    top() {
+      const b = new Box3();
+      turn.updateWorldMatrix(true, false);
+      for (const it of items) if (it.tag !== 'lead') { it.mesh.geometry.computeBoundingBox(); b.union(it.mesh.geometry.boundingBox!); }
+      if (b.isEmpty()) return group.getWorldPosition(new Vector3());
+      return turn.localToWorld(new Vector3((b.min.x + b.max.x) / 2, b.max.y, (b.min.z + b.max.z) / 2));
+    },
     tick(t) { time = t; shine(); },
     dispose() {
       group.removeFromParent();
       variants.forEach((m) => m.dispose());
       variants.clear();
+      marks?.dispose();
       if (halo) {
         halo.pool.geometry.dispose(); halo.mats.forEach((m) => m.dispose());
         if (--glowRefs === 0) { glowTex?.dispose(); glowTex = null; }

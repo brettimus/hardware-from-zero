@@ -66,21 +66,21 @@ function run(ctx: CircuitCtx): TestResult {
 
   if (short) {
     symptoms.push({
-      text: 'The supply is at its current limit.', area: 'Look between lead 1 (VCC) and lead 2 (GND).',
-      cause: 'Solder joins VCC to GND. This is a short circuit. Press Retry this joint for both joints, and use less solder wire.', refs: ['J1'],
+      text: 'The supply is at its current limit.', area: 'Look between J1 pad 1 (VCC) and J1 pad 2 (GND).',
+      cause: 'Solder joins VCC to GND. This is a short circuit. Go back to Inspect, press Try again on both joints, and use less solder wire.', refs: ['J1'],
     });
   } else if (joined.length) {
     const [a, b] = joined[0];
     symptoms.push({
-      text: 'The tester finds two leads that are joined.', area: `Look between leads ${a} and ${b}.`,
-      cause: `Solder joins ${NETS[a - 1]} to ${NETS[b - 1]}. This is a bridge. Press Retry this joint for both joints, and use less solder wire.`, refs: ['J1'],
+      text: 'The tester finds two leads that are joined.', area: `Look between J1 pad ${a} and J1 pad ${b}.`,
+      cause: `Solder joins ${NETS[a - 1]} to ${NETS[b - 1]}. This is a bridge. Go back to Inspect, press Try again on both joints, and use less solder wire.`, refs: ['J1'],
     });
   }
   if (open.length) {
     const many = open.length > 1;
     symptoms.push({
-      text: `${many ? `${open.length} leads do` : 'One lead does'} not conduct.`, area: `Measure from each lead to its test point. Look at lead${many ? 's' : ''} ${open.join(', ')}.`,
-      cause: `The solder does not bond to both the pad and the lead at ${open.map((k) => `J1 pad ${k}`).join(', ')}. Press Retry this joint, heat the pad and the lead together, and then feed the solder wire.`, refs: ['J1'],
+      text: `${many ? `${open.length} leads do` : 'One lead does'} not conduct.`, area: `Measure from each lead to its test point. Look at ${open.map((k) => `J1 pad ${k}`).join(', ')}.`,
+      cause: `The solder does not bond to both the pad and the lead at ${open.map((k) => `J1 pad ${k}`).join(', ')}. Go back to Inspect, press Try again on each of these joints, heat the pad and the lead together, and then feed the solder wire.`, refs: ['J1'],
     });
   }
   const powered = !open.includes(1) && !open.includes(2);
@@ -115,7 +115,7 @@ export const practiceProject: ProjectDef = {
     { id: 'practice-tip', when: 'fed-tip', text: 'The solder melted on the tip. Its flux, which helps solder to bond, burns off there. Touch the wire to the pad and the lead.' },
     { id: 'practice-lift', when: 'first-lift', text: 'Keep the board still until the solder is solid. This takes 1 to 3 seconds.' },
     { id: 'practice-freeze', when: 'first-freeze', text: 'The solder is solid. A good joint has smooth sides that rise from the pad to the lead.' },
-    { id: 'practice-bad', when: 'first-bad-joint', text: 'This joint is not good yet. Press Inspect joints and read the cause. Then press Retry this joint.' },
+    { id: 'practice-bad', when: 'first-bad-joint', text: 'This joint is not good yet. Read the cause on the result card. Then press Try again.' },
     { id: 'practice-dirty', when: 'tip-dirty', text: 'The tip is dark with oxide and passes little heat. Wipe it, and then melt a little solder on it. This is called tinning.' },
     { id: 'practice-inspect', when: 'first-inspect', text: 'Select a joint to see its temperatures and its grade. Judge the shape, not the shine.' },
     { id: 'practice-before', when: 'before-power', text: 'Measure from VCC to GND first. The meter must not beep on this board.' },

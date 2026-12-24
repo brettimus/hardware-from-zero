@@ -99,9 +99,10 @@ test('a free retry removes the solder from a joint', async ({ page }) => {
   await clickBoard(page, J);
   expect((await state(page)).selection.joint).toBe(J);
   // The inspection first asks for the player's own opinion about some joints.
+  await step(page, 0);
   const skip = button(page, /^Skip these questions/);
   if (await skip.isVisible()) await skip.click();
-  await button(page, 'Retry this joint').click();
+  await button(page, 'Try again').click();
   expect((await state(page)).joints[J]).toMatchObject({ solder: 0, phase: 'none' });
 });
 

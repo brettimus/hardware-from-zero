@@ -73,10 +73,15 @@ export function announce(live: HTMLElement, text: string): void {
 }
 
 /**
- * The compact layout: one slim top bar, and rows of controls with no titles. bench.css has the same limits in its
- * container queries.
+ * The compact layout: one slim top bar, and rows of controls with no titles. It applies up to this width, or below this
+ * height, in px. These are the only copies of the limits. The shell writes its layout as attributes, and the CSS files
+ * use only the attributes: data-slim (width), data-short (height), data-compact (one of the two), data-tight (very little room).
  */
-export const COMPACT = { width: 720, height: 480 };
+const COMPACT = { width: 720, height: 480 };
+function layoutOf(w: number, h: number): Record<'slim' | 'short' | 'compact' | 'tight', boolean> {
+  const slim = w <= COMPACT.width, short = h < COMPACT.height;
+  return { slim, short, compact: slim || short, tight: w < 380 || (short && w < 640) };
+}
 
 /** Open the sheet that holds this element, when the player had closed it to its handle. */
 export function openSheet(inside: HTMLElement): void {
@@ -93,6 +98,8 @@ export interface Shell {
   panel: HTMLElement;
   /** aria-live="polite". */
   live: HTMLElement;
+  /** True in the compact layout. */
+  readonly compact: boolean;
   setPanelOpen(open: boolean): void;
   /**
    * Width in px of the overlays along each edge of the canvas. Use it to centre the joint in the free part.
@@ -120,6 +127,16 @@ export function createShell(root: HTMLElement): Shell {
   );
   root.append(shell);
 
+  function layout(): void {
+    const { width, height } = shell.getBoundingClientRect();
+    if (!width || !height) return;
+    for (const [name, on] of Object.entries(layoutOf(width, height))) shell.toggleAttribute(`data-${name}`, on);
+  }
+  layout();
+  // This observer is older than the ones of the game, so the attributes are correct when the game measures the controls.
+  const sizes = new ResizeObserver(layout);
+  sizes.observe(shell);
+
   /** Close the sheet to its handle, or open it. Only the compact layout shows the handle. */
   function setDown(down: boolean): void {
     if (down === shell.hasAttribute('data-sheet-down')) return;
@@ -135,6 +152,7 @@ export function createShell(root: HTMLElement): Shell {
 
   return {
     canvas, top, left, right, bottom, panel, live,
+    get compact() { return shell.hasAttribute('data-compact'); },
     setPanelOpen(open) {
       setDown(false);
       if (open === !panel.hidden) return;
@@ -146,7 +164,7 @@ export function createShell(root: HTMLElement): Shell {
     },
     insets() {
       const box = shell.getBoundingClientRect();
-      const compact = box.width <= COMPACT.width || box.height < COMPACT.height;
+      const compact = shell.hasAttribute('data-compact');
       const rect = (n: Element | null) => { const r = n?.getBoundingClientRect(); return r?.height ? r : null; };
       const sheet = rect(panel);
       // On a phone on its side the sheet stands at the right.
@@ -161,7 +179,7 @@ export function createShell(root: HTMLElement): Shell {
         left: 0,
       };
     },
-    destroy() { shell.remove(); },
+    destroy() { sizes.disconnect(); shell.remove(); },
   };
 }
 

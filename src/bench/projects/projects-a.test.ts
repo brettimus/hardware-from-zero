@@ -178,7 +178,7 @@ describe('practice', () => {
   it('works in both directions of the header', () => {
     expect(test(p).works).toBe(true);
     const r = test(p, { flip: ['J1'], open: ['J1.2'] });
-    expect(broken(r).symptoms[0].area).toContain('lead 2');
+    expect(broken(r).symptoms[0].area).toContain('J1 pad 2');
   });
   it('names the open pins', () => {
     const r = broken(test(p, { open: ['J1.3', 'J1.5'] }));

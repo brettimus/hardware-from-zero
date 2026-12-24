@@ -38,7 +38,7 @@ test('a joint with real touches: aim, rest the iron, hold to feed, lift with the
 test('the Lift button works while the first finger is still on the board', async ({ page }) => {
   const J = 'J1.1';
   const touch = await Touchscreen.open(page);
-  // A quick tap acts at the finger, and the iron goes to the usual place on that joint.
+  // A touch that does not move acts at the finger, and the iron goes to the usual place on that joint.
   await touch.tap(await onCanvas(page, await point(page, J)));
   expect((await state(page)).iron).toMatchObject({ where: 'down', joint: J });
   await stepUntil(page, { joint: J, hot: 235 }, 4);
@@ -52,10 +52,24 @@ test('the Lift button works while the first finger is still on the board', async
   expect((await state(page)).feed.active).toBe(false);
 });
 
+test('a still finger rests the iron at the joint after any time', async ({ page }) => {
+  const J = 'J1.1';
+  const touch = await Touchscreen.open(page);
+  const at = await onCanvas(page, await point(page, J));
+  await touch.start(at);
+  await page.waitForTimeout(900);
+  // Less than 10 px is not a move.
+  await touch.move({ x: at.x + 4, y: at.y - 3 });
+  await page.waitForTimeout(300);
+  expect((await state(page)).iron.where).not.toBe('down');
+  await touch.end();
+  expect((await state(page)).iron).toMatchObject({ where: 'down', joint: J });
+});
+
 test('a finger directly on the joint also feeds the joint', async ({ page }) => {
   const J = 'J1.1';
   const touch = await Touchscreen.open(page);
-  // A quick tap acts at the finger, and the iron goes to the usual place on that joint.
+  // A touch that does not move acts at the finger, and the iron goes to the usual place on that joint.
   await touch.tap(await onCanvas(page, await point(page, J)));
   expect((await state(page)).iron).toMatchObject({ where: 'down', joint: J });
   await stepUntil(page, { joint: J, hot: 235 }, 4);

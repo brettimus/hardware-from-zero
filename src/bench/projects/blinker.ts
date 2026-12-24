@@ -351,7 +351,7 @@ export const blinkerProject: ProjectDef = {
     { id: 'blinker-start', when: 'start-solder', text: 'Solder the socket without the IC. Start with one corner lead, check that the socket is flat, and then solder the other leads.' },
     { id: 'blinker-tip', when: 'fed-tip', text: 'The solder melted on the tip. Touch the wire to the pad and the lead.' },
     { id: 'blinker-dirty', when: 'tip-dirty', text: 'The tip is dark with oxide. Wipe it, and then tin it.' },
-    { id: 'blinker-bad', when: 'first-bad-joint', text: 'Press Inspect joints to read the cause. For too much solder or a bridge, use flux and braid. Lift the braid and the iron together.' },
+    { id: 'blinker-bad', when: 'first-bad-joint', text: 'Read the cause on the result card. For too much solder or a bridge, use flux and braid. Lift the braid and the iron together.' },
     { id: 'blinker-inspect', when: 'first-inspect', text: 'Look between the joints of the socket. Two neighbours must not share solder.' },
     { id: 'blinker-before', when: 'before-power', text: 'Measure from VCC to GND first. U1 goes into its socket now, with the power off and its notch at the notch in the print. Then check the direction of C1 again.' },
     { id: 'blinker-fail', when: 'power-fail', text: 'Switch the power off. What the LED does tells you where to look first.' },

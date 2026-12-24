@@ -1,4 +1,19 @@
-/** Test hooks: window.__bench. Active with debug=1 in the URL, or when a test robot controls the browser. */
+/**
+ * Test hooks: window.__bench. Active with debug=1 in the URL, or when a test robot controls the browser.
+ *
+ * The bots play a project to the end in this order. It works in one script, with no waits:
+ *
+ *   const { bot, dispatch } = __bench;
+ *   bot.buyAnswers();                                // does nothing in a project with no shop
+ *   bot.placeAnswers();                              // all parts that get soldered
+ *   dispatch({ type: 'phase', phase: 'solder' });
+ *   bot.solderAll();
+ *   bot.plugAnswers();                               // parts that push into a socket, after its joints are solid
+ *   dispatch({ type: 'phase', phase: 'inspect' });
+ *   dispatch({ type: 'phase', phase: 'test' });
+ *   dispatch({ type: 'power', on: true });
+ *   dispatch({ type: 'finish' });                    // 3 stars
+ */
 import type { Action, Pt } from '../contract';
 import { getPart } from '../data/parts';
 import { needList } from '../game/market';
@@ -38,6 +53,28 @@ export function createDebug(host: DebugHost) {
     if (g.view().phase !== 'solder') g.dispatch({ type: 'phase', phase: 'solder' });
     if (g.view().phase !== 'solder') throw new Error(`Cannot solder now: ${g.view().prompt}`);
     if (g.view().side !== g.project.board.solderSide) g.dispatch({ type: 'flip' });
+  };
+
+  /** All joints of a socket are solid, so its part can go in. */
+  const socketSolid = (ref: string | undefined): boolean => {
+    const g = game(), v = g.view(), pads = g.project.board.pads.filter((p) => p.slot === ref);
+    return !!ref && !!v.placed[ref] && pads.every((p) => { const j = v.world?.joints[p.id]; return j?.phase === 'solid' && j.solder > 0; });
+  };
+  /** Put the correct part in these places, in the correct direction. */
+  const placeIn = (mount: 'solder' | 'plug') => {
+    const g = game();
+    if (g.view().phase !== 'place') g.dispatch({ type: 'phase', phase: 'place' });
+    for (const s of g.project.board.slots) {
+      if (s.mount !== mount) continue;
+      const have = g.view().placed[s.ref];
+      if (have?.partId === s.answer && !g.view().world?.partHeat[s.ref]?.damaged) {
+        if (have.flipped) g.dispatch({ type: 'turn', ref: s.ref });
+        continue;
+      }
+      if (have) g.dispatch({ type: 'unplace', ref: s.ref });
+      g.dispatch({ type: 'place', ref: s.ref, partId: s.answer, flipped: false });
+      if (!g.view().placed[s.ref]) throw new Error(`Cannot place ${s.ref}: ${g.view().prompt}`);
+    }
   };
 
   return {
@@ -99,19 +136,23 @@ export function createDebug(host: DebugHost) {
         }
         g.draw();
       },
-      /** Put the correct part in each place, in the correct direction. A chip waits in the bag until its socket is soldered: call this again then. */
+      /** Put the correct part in each place, in the correct direction. A part for a socket stays in the bag until the socket is soldered. */
       placeAnswers() {
-        const g = game(), { slots } = g.project.board;
-        if (g.view().phase !== 'place') g.dispatch({ type: 'phase', phase: 'place' });
-        for (const s of [...slots].sort((a, b) => +(a.mount === 'plug') - +(b.mount === 'plug'))) {
-          const have = g.view().placed[s.ref];
-          if (have && have.partId !== s.answer) g.dispatch({ type: 'unplace', ref: s.ref });
-          else if (have) { if (have.flipped) g.dispatch({ type: 'turn', ref: s.ref }); continue; }
-          g.dispatch({ type: 'place', ref: s.ref, partId: s.answer });
-          if (!g.view().placed[s.ref] && s.mount !== 'plug') throw new Error(`Cannot place ${s.ref}: ${g.view().prompt}`);
-        }
-        g.draw();
+        placeIn('solder');
+        const plugs = game().project.board.slots.filter((s) => s.mount === 'plug');
+        if (plugs.length && plugs.every((s) => socketSolid(s.into))) placeIn('plug');
+        game().draw();
       },
+      /** Push the parts into their soldered sockets. Goes to the place phase. Does nothing on a board with no socket. */
+      plugAnswers() {
+        const plugs = game().project.board.slots.filter((s) => s.mount === 'plug');
+        if (!plugs.length) return;
+        const open = plugs.find((s) => !socketSolid(s.into));
+        if (open) throw new Error(`Cannot push ${open.ref} into ${open.into}: the socket is not soldered. Call solderAll() first.`);
+        placeIn('plug');
+        game().draw();
+      },
+      /** Make every joint good. Goes to the solder phase. After it, any phase can follow in the same script. */
       solderAll() { toSolder(); return game().silently(() => solderAll(world())); },
       goodJoint(id: string) { toSolder(); return game().silently(() => { const r = goodJoint(world(), id); world().ironHome(); return r; }); },
       badJoint(id: string, kind: BadKind) { toSolder(); return game().silently(() => { const r = badJoint(world(), id, kind); world().ironHome(); return r; }); },

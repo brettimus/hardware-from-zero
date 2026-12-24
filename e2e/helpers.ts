@@ -209,20 +209,17 @@ export class Touchscreen {
   /** Move two fingers in one event. */
   async moveBoth(a: XY, b: XY): Promise<void> { this.down.set(0, a).set(1, b); await this.send('touchMove'); }
   /** Lift one finger. The others stay down. */
-  async end(id = 0, timestamp?: number): Promise<void> {
+  async end(id = 0): Promise<void> {
     const p = this.down.get(id)!;
     this.down.delete(id);
-    await this.session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: this.down.size ? [{ ...p, id }] : [], timestamp });
+    await this.session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: this.down.size ? [{ ...p, id }] : [] });
   }
-  /** A quick tap of 60 ms. The answer to the first message can take longer than a tap may last in the game, so both events get a time. */
   async tap(p: XY, id = 0): Promise<void> {
-    const t = Date.now() / 1000;
-    this.down.set(id, p);
-    await this.send('touchStart', t);
-    await this.end(id, t + 0.06);
+    await this.start(p, id);
+    await this.end(id);
   }
-  private send(type: 'touchStart' | 'touchMove', timestamp?: number) {
-    return this.session.send('Input.dispatchTouchEvent', { type, touchPoints: [...this.down].map(([id, p]) => ({ ...p, id })), timestamp });
+  private send(type: 'touchStart' | 'touchMove') {
+    return this.session.send('Input.dispatchTouchEvent', { type, touchPoints: [...this.down].map(([id, p]) => ({ ...p, id })) });
   }
 }
 export async function centreOf(l: Locator): Promise<XY> {

@@ -75,6 +75,12 @@ export function createMarkers(stage: Stage, framing: Framing, session: ISession,
     if (n.style.width !== a) n.style.width = a;
     if (n.style.height !== b) n.style.height = b;
   };
+  /** Canvas place of the visible joint of a pad, at its real height. All marks that belong to a joint use it. */
+  const jointAt = (id: string): Pt2 => {
+    const f = joints.get(id)!, q = stage.project(f, f.lift), c = canvas.getBoundingClientRect();
+    return { x: q.x - c.left, y: q.y - c.top };
+  };
+  const near2 = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.z - b.z) < 0.02;
   const setChip = (n: HTMLElement, text: string, on: boolean | null) => {
     setHidden(n, !text);
     setText(n, on === null ? text : `${on ? '\u2713' : '\u2715'} ${text}`);
@@ -85,6 +91,8 @@ export function createMarkers(stage: Stage, framing: Framing, session: ISession,
   function updateTouch(view: SessionView, c: DOMRect, below: (p: PadDef) => Pt2, keys: boolean): void {
     const w = view.world!, { iron, feed, tip } = w;
     let at: Pt | null = null, near: PadDef | undefined;
+    /** The point is the usual place on this joint, which a key or a finger chose. The mark then stands on the joint. */
+    let snapped: string | null = null;
     const up = iron.where !== 'down' && view.hand === 'iron';
     const id = view.selection.joint;
     if (up) {
@@ -93,6 +101,7 @@ export function createMarkers(stage: Stage, framing: Framing, session: ISession,
       if (at) {
         const l = contactPreview(board, at, tip.kind);
         near = board.pads.find((p) => p.id === l.joint);
+        if (near && near2(at, session.spotPoint(near.id, 'both'))) snapped = near.id;
         setAttr(half.pad, 'data-on', l.pad ? '' : null);
         setAttr(half.lead, 'data-on', l.lead ? '' : null);
         if (near) { setChip(chips[0], 'pad', l.pad); setChip(chips[1], 'lead', l.lead); }
@@ -105,6 +114,7 @@ export function createMarkers(stage: Stage, framing: Framing, session: ISession,
       if (at) {
         const t = wireAt(board, at, iron, tip.kind);
         near = board.pads.find((p) => p.id === iron.joint);
+        if (near && t === 'joint' && near2(at, session.feedPoint(near.id))) snapped = near.id;
         setAttr(wire, 'data-on', t);
         const other = t === 'other' ? board.pads.reduce((a, b) => (padDistance(b, at!) < padDistance(a, at!) ? b : a)) : null;
         setChip(chips[0], { joint: 'Wire: joint', tip: 'Wire: iron tip', board: 'Wire: bare board', other: other ? `Wire: ${jointName(other)}, not heated` : '' }[t], t === 'joint');
@@ -115,7 +125,7 @@ export function createMarkers(stage: Stage, framing: Framing, session: ISession,
     setHidden(wire, !(at && !up));
     setHidden(tag, !at);
     if (!at) return;
-    const q = stage.project(at), x = q.x - c.left, y = q.y - c.top;
+    const q = stage.project(at), { x, y } = snapped ? jointAt(snapped) : { x: q.x - c.left, y: q.y - c.top };
     put(up ? land : wire, x, y);
     const b = near ? below(near) : { x, y: y + 24 };
     // The frame of the keyboard selection stands above the label.
@@ -136,25 +146,25 @@ export function createMarkers(stage: Stage, framing: Framing, session: ISession,
         const show = work && !!j?.hasLead && j.solder <= 0 && w!.iron.joint !== p.id;
         setHidden(n, !show);
         if (!show) continue;
-        const at = stage.project(p), box = framing.box(p.w, p.h);
-        // The ring stands outside the pad, so that it does not cover the place to heat.
+        const f = joints.get(p.id)!, at = jointAt(p.id), box = framing.box(f.w, f.h);
+        // The ring stands outside the joint, so that it does not cover the place to heat.
         const extra = near ? (p.kind === 'tht' ? 0.34 : 0.14) * k : p.kind === 'tht' ? 5 : 2;
         setAttr(n, 'data-flat', p.kind === 'tht' ? null : '');
         size(n, Math.max(near ? 15 : 9, box.w + extra * 2), Math.max(near ? 13 : 8, box.h + extra * 2));
-        put(n, at.x - c.left, at.y - c.top);
+        put(n, at.x, at.y);
       }
       const chosen = keys || view.phase === 'inspect' ? board.pads.find((p) => p.id === view.selection.joint) : undefined;
       const showPick = !!chosen && right && (work || view.phase === 'inspect' || view.phase === 'test') && w?.iron.where !== 'down';
       setHidden(pick, !showPick);
       if (showPick && chosen) {
-        const f = joints.get(chosen.id)!, at = stage.project(f), box = framing.box(f.w, f.h);
+        const f = joints.get(chosen.id)!, at = jointAt(chosen.id), box = framing.box(f.w, f.h);
         const extra = near ? (chosen.kind === 'tht' ? 0.6 : 0.3) * k : chosen.kind === 'tht' ? 11 : 6;
         // Near the board the lead stands above its pad, so the mark is taller at the top.
         const tall = near && chosen.kind === 'tht' ? (view.phase === 'inspect' ? 1.3 : 0.7) * k : 0;
         size(pick, box.w + extra * 2, box.h + extra * 2 + tall);
-        put(pick, at.x - c.left, at.y - c.top - tall / 2);
+        put(pick, at.x, at.y - tall / 2);
       }
-      const spot = (p: PadDef) => { const f = joints.get(p.id)!, q = stage.project(f); return { x: q.x - c.left, y: q.y - c.top, half: framing.box(f.w, f.h).h / 2 }; };
+      const spot = (p: PadDef) => { const f = joints.get(p.id)!; return { ...jointAt(p.id), half: framing.box(f.w, f.h).h / 2 }; };
       const below = (p: PadDef): Pt2 => { const q = spot(p); return { x: q.x, y: q.y + q.half + (near ? 0.55 * k : 14) }; };
       if (work) updateTouch(view, c, below, keys);
       else { setHidden(land, true); setHidden(wire, true); setHidden(tag, true); }

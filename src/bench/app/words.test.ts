@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { JointState, SessionView } from '../contract';
-import { inputHint, jointStateText } from './words';
+import type { JointState, PadDef, SessionView } from '../contract';
+import { inputHint, jointName, jointStateText } from './words';
 
 const view = (o: { phase?: string; prompt: string; down?: boolean; feeding?: boolean; joint?: string | null; tool?: string }) => ({
   phase: o.phase ?? 'solder', prompt: o.prompt, tool: o.tool ?? 'solder', aim: null, selection: { joint: o.joint ?? null, spot: 'both', feedTarget: 'joint' },
@@ -28,6 +28,10 @@ describe('inputHint', () => {
     expect(inputHint(view({ prompt: 'Solder flows into the joint.', down: true, feeding: true }), 'keys', near)).toBe('');
     expect(inputHint(view({ prompt: 'Enough solder. Release.', down: true, feeding: true }), 'keys', near)).toBe('release F');
   });
+});
+
+it('names a joint by its part and its pad', () => {
+  expect(jointName({ slot: 'R1', index: 2 } as PadDef)).toBe('R1 pad 2');
 });
 
 describe('jointStateText', () => {
